@@ -1,0 +1,159 @@
+<script setup lang="ts">
+import type { SpaceEditor } from '~/composables/use-space-editor'
+import { applyEdit, detailsState } from '~/lib/details'
+import { readRegion, regionText } from '~/lib/nodes/coordinates'
+import { draft, formulaText } from '~/lib/nodes/values'
+import type { Picked } from '~/lib/picker/messages'
+import type { SpaceOverrides, TextMatch, WindowMatch } from '~/types/space'
+
+// The settings that belong to one space. They're part of its graph, so undo covers them.
+const props = defineProps<{ editor: SpaceEditor }>()
+const open = defineModel<boolean>('open', { required: true })
+
+const state = computed(() => detailsState(props.editor, null))
+provideDetails(() => state.value, edit => edit.type !== 'pickTarget' && applyEdit(props.editor, edit))
+
+const sections = [
+  { id: 'apps', label: 'Apps', icon: 'i-lucide-app-window', keywords: 'windows program triggers only work in' },
+  { id: 'unexpected', label: 'Unexpected windows', icon: 'i-lucide-shield-alert', keywords: 'safety stop title allow deny' },
+  { id: 'region', label: 'Click region', icon: 'i-lucide-scan', keywords: 'safety area mouse outside' }
+]
+
+const newTitle = (): TextMatch => ({ compare: 'contains', text: '', matchCase: false })
+
+function setApps(windows: WindowMatch[] | undefined, typing = false) {
+  props.editor.setOnlyIn(windows, { mergeKey: typing ? 'onlyIn' : undefined })
+}
+
+const unexpected = computed(() => props.editor.overrides.unexpectedWindow)
+
+const MODES = [{ value: 'allow', label: 'Any other window' }, { value: 'deny', label: 'One of these windows' }]
+
+function setUnexpected(value: SpaceOverrides['unexpectedWindow'], typing = false) {
+  props.editor.setOverrides({ unexpectedWindow: value }, { mergeKey: typing ? 'unexpectedWindow' : undefined })
+}
+
+function setTitles(titles: TextMatch[], typing = false) {
+  if (unexpected.value) setUnexpected(titles.length ? { ...unexpected.value, titles } : undefined, typing)
+}
+
+const region = computed(() => props.editor.overrides.clickRegion)
+
+function setRegion(text: string | undefined, typing = false) {
+  props.editor.setOverrides({ clickRegion: text === undefined ? undefined : draft(text) }, { mergeKey: typing ? 'clickRegion' : undefined })
+}
+
+function onPick(picked: Picked) {
+  if (picked.kind === 'region') setRegion(regionText(picked.box, picked.from))
+}
+</script>
+
+<template>
+  <SettingsDialog
+    v-model:open="open"
+    title="Space settings"
+    :sections="sections"
+  >
+    <template #apps>
+      <SettingsRow
+        label="Only work in some apps"
+        note="Triggers do nothing while another window is active."
+      >
+        <USwitch
+          :model-value="!!editor.onlyIn"
+          aria-label="Only work in some apps"
+          @update:model-value="setApps($event ? [{ exe: { compare: 'equals', text: '', matchCase: false } }] : undefined)"
+        />
+        <template
+          v-if="editor.onlyIn"
+          #more
+        >
+          <InputsWindowMatches
+            :value="editor.onlyIn"
+            removable
+            @edit="setApps"
+            @done="editor.seal()"
+          />
+        </template>
+      </SettingsRow>
+    </template>
+
+    <template #unexpected>
+      <SettingsRow
+        label="Stop on an unexpected window"
+        note="Running flows stop when it becomes active."
+      >
+        <USwitch
+          :model-value="!!unexpected"
+          aria-label="Stop on an unexpected window"
+          @update:model-value="setUnexpected($event ? { mode: 'allow', titles: [newTitle()] } : undefined)"
+        />
+      </SettingsRow>
+      <template v-if="unexpected">
+        <SettingsRow label="Stop on">
+          <USelect
+            :model-value="unexpected.mode"
+            :items="MODES"
+            size="sm"
+            class="w-52"
+            aria-label="Stop on"
+            @update:model-value="setUnexpected({ ...unexpected, mode: $event as 'allow' | 'deny' })"
+          />
+        </SettingsRow>
+        <div class="space-y-2">
+          <InputsTextMatch
+            v-for="(title, index) in unexpected.titles"
+            :key="index"
+            :label="unexpected.mode === 'allow' ? 'Allowed title' : 'Title to stop on'"
+            :value="title"
+            suggest="title"
+            @edit="(value, typing) => setTitles(unexpected!.titles.with(index, value), typing)"
+            @done="editor.seal()"
+            @remove="setTitles(unexpected!.titles.toSpliced(index, 1))"
+          />
+          <UButton
+            label="Add a title"
+            icon="i-lucide-plus"
+            class="text-sm/4"
+            size="sm"
+            color="neutral"
+            variant="ghost"
+            @click="setTitles([...unexpected.titles, newTitle()])"
+          />
+        </div>
+      </template>
+    </template>
+
+    <template #region>
+      <SettingsRow
+        label="Only click inside an area"
+        note="Clicks outside it are skipped."
+      >
+        <USwitch
+          :model-value="!!region"
+          aria-label="Only click inside an area"
+          @update:model-value="setRegion($event ? '' : undefined)"
+        />
+        <template
+          v-if="region"
+          #more
+        >
+          <UFieldGroup class="w-full">
+            <DetailsFormula
+              :rule="{ type: 'region' }"
+              :value="formulaText(region)"
+              placeholder="[0, 0, 400, 300]"
+              aria-label="Area"
+              @edit="setRegion($event, true)"
+            />
+            <InputsCoordinateButtons
+              kind="region"
+              :current="readRegion(formulaText(region))"
+              @pick="onPick"
+            />
+          </UFieldGroup>
+        </template>
+      </SettingsRow>
+    </template>
+  </SettingsDialog>
+</template>
