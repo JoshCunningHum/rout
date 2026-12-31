@@ -833,7 +833,7 @@ function linePath({ fromX, fromY, toX, toY, fromHandle }: ConnectionLineProps) {
   const ends = fromHandle?.type === 'target'
     ? { sourceX: toX, sourceY: toY, targetX: fromX, targetY: fromY }
     : { sourceX: fromX, sourceY: fromY, targetX: toX, targetY: toY }
-  return wirePath(ends, () => nodeBoxes.value)
+  return wirePath(ends, nodeBoxes.value)
 }
 
 const hoveredId = shallowRef<string | null>(null)

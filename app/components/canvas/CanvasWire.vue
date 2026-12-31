@@ -6,7 +6,7 @@ const props = defineProps<EdgeProps>()
 defineOptions({ inheritAttrs: false })
 const canvas = useCanvas()
 
-const path = computed(() => wirePath(props, () => canvas.nodeBoxes.value))
+const path = computed(() => wirePath(props, canvas.nodeBoxes.value))
 </script>
 
 <template>
