@@ -1,210 +1,388 @@
-// The graph a space stores in the database. See docs/design/node-structure.md.
+import type { PickBox } from '~/lib/picker/geometry'
 
-export interface ScreenPoint {
+// The graph a space stores in the database. See docs/design/node-structure.md.
+// Only the kinds the editor can add are here.
+
+// Values. See docs/design/values.md.
+
+export type ValueType = 'text' | 'number' | 'boolean' | 'position' | 'region' | 'color' | 'list'
+
+// What a position is measured from. See docs/design/windows-and-screens.md.
+export type Origin
+  = | { kind: 'screen', screenId: string }
+    | { kind: 'window' }
+    | { kind: 'desktop' }
+
+export interface PositionLiteral {
   x: number
   y: number
+  origin: Origin
 }
 
-// Values
+export interface RegionLiteral {
+  left: number
+  top: number
+  right: number
+  bottom: number
+  origin: Origin
+}
 
-export type LiteralValue = string | number | boolean | ScreenPoint
+export type LiteralValue = string | number | boolean | PositionLiteral | RegionLiteral | LiteralValue[]
 
 export type Value
-  = | { kind: 'literal', value: LiteralValue }
+  = | { kind: 'literal', type: ValueType, value: LiteralValue }
     | { kind: 'variable', variableId: string }
-    // Where the cursor is when the node runs.
-    | { kind: 'mousePosition' }
-
-export type VariableType = 'text' | 'number' | 'boolean' | 'position'
+    | { kind: 'operation', operator: string, operands: Value[] }
+    | { kind: 'call', function: string, args: Value[] }
+    | { kind: 'condition', condition: Condition }
+    // The text as typed. Until there is a formula parser, every formula is saved like this.
+    | { kind: 'draft', text: string }
 
 export interface Variable {
   id: string
   name: string
-  type: VariableType
+  type: ValueType
   initial: LiteralValue
 }
 
-export type ConditionOperator = '=' | '!=' | '<' | '<=' | '>' | '>='
+// Conditions. See docs/design/conditions.md.
 
-export interface Condition {
+export type ConditionOperator
+  = '==' | '!=' | '<' | '<=' | '>' | '>=' | 'contains' | 'notContains' | 'startsWith' | 'endsWith'
+
+export interface Compare {
+  kind: 'compare'
   left: Value
   operator: ConditionOperator
   right: Value
+  matchCase: boolean
+}
+
+export interface TextMatch {
+  compare: 'equals' | 'contains' | 'startsWith' | 'regex'
+  text: string
+  matchCase: boolean
+}
+
+// Everything set in it must match.
+export interface WindowMatch {
+  title?: TextMatch
+  exe?: TextMatch
+  class?: TextMatch
+}
+
+export type Condition
+  // Typed as one line, such as `$health < 30 && !$paused`.
+  = | { kind: 'formula', value: Value }
+    | Compare
+    | { kind: 'activeWindow', windows: WindowMatch[] }
+    | { kind: 'group', match: 'all' | 'any' | 'none', conditions: Condition[] }
+
+// The id is also the output's handle, so renaming or reordering rows never moves a wire.
+export interface Branch {
+  id: string
+  label?: string
+  condition: Condition
+}
+
+export interface Case {
+  id: string
+  label?: string
+  operator: ConditionOperator
+  comparand: Value
+  matchCase: boolean
+}
+
+// Nodes
+
+interface NodeBase<Kind extends string> {
+  id: string
+  kind: Kind
+  // Shown instead of the kind's name.
+  label?: string
+  // A disabled node cuts the flow there.
+  enabled: boolean
+  // On the canvas, also inside a group.
+  position: { x: number, y: number }
+  // The group it's in.
+  parentId?: string
 }
 
 export type KeyModifier = 'ctrl' | 'alt' | 'shift' | 'win'
-export type MouseButton = 'left' | 'right' | 'middle'
-
-// Actions: one input, one output. These are the only nodes a stack can hold.
-
-interface NodeIdentity<Kind extends string> {
-  id: string
-  kind: Kind
-}
-
-export interface PressKeyAction extends NodeIdentity<'pressKey'> {
-  key: string
-  modifiers: KeyModifier[]
-  holdMs?: Value
-}
-
-export interface TypeTextAction extends NodeIdentity<'typeText'> {
-  text: Value
-}
-
-export interface ClickAction extends NodeIdentity<'click'> {
-  button: MouseButton
-  count: Value
-  // Clicks at the cursor when missing.
-  at?: Value
-}
-
-export interface MoveMouseAction extends NodeIdentity<'moveMouse'> {
-  to: Value
-}
-
-export interface DragAction extends NodeIdentity<'drag'> {
-  button: MouseButton
-  from: Value
-  to: Value
-}
-
-export interface ScrollAction extends NodeIdentity<'scroll'> {
-  direction: 'up' | 'down' | 'left' | 'right'
-  amount: Value
-}
-
-export interface WaitAction extends NodeIdentity<'wait'> {
-  ms: Value
-}
-
-export interface SetVariableAction extends NodeIdentity<'setVariable'> {
-  variableId: string
-  operation: 'set' | 'add'
-  value: Value
-}
-
-// Code written for one backend; it can't run on the others.
-export interface ScriptAction extends NodeIdentity<'script'> {
-  backend: 'ahk'
-  code: string
-}
-
-export type Action
-  = | PressKeyAction
-    | TypeTextAction
-    | ClickAction
-    | MoveMouseAction
-    | DragAction
-    | ScrollAction
-    | WaitAction
-    | SetVariableAction
-    | ScriptAction
+export type MouseButton = 'left' | 'right' | 'middle' | '4' | '5'
+export type PressMode = 'down' | 'up'
+// Replaying a saved path is a third motion, which needs recorded paths first.
+export type MouseMotion = 'jump' | 'glide'
 
 // Triggers
 
 // Without an incoming edge, a trigger starts a flow. With one, the flow pauses there until the
 // trigger happens. waitTimeoutMS only applies to the second case.
-interface TriggerBase<Kind extends string> extends NodeIdentity<Kind> {
-  // How long the flow waits for this trigger. If it doesn't happen in time, the flow ends.
+interface TriggerBase<Kind extends string> extends NodeBase<Kind> {
   // -1 waits forever, 0 doesn't wait: the input must already be held down.
   waitTimeoutMS: number
 }
 
-export interface TriggerKey extends TriggerBase<'triggerKey'> {
+export interface TriggerKeyNode extends TriggerBase<'triggerKey'> {
   // Neovim key notation: `gd` is g then d, `<C-s>` is Ctrl+S.
   keys: string
 }
 
-// In screen pixels. Can be negative: monitors left of or above the main one are.
-export interface ScreenRange {
-  minX: number
-  maxX: number
-  minY: number
-  maxY: number
-}
-
-export interface TriggerMouse extends TriggerBase<'triggerMouse'> {
+export interface TriggerMouseNode extends TriggerBase<'triggerMouse'> {
   button: MouseButton
   modifiers: KeyModifier[]
-  // Works anywhere on screen when missing.
-  range?: ScreenRange
-  // true: only inside the range. false: only outside it. Unused without a range.
-  insideRange: boolean
+  // Where it works. Anywhere when missing.
+  where?: 'anywhere' | 'inside' | 'outside'
+  // A region. Kept while unused, so switching back restores it.
+  range?: Value
 }
 
-export type Trigger = TriggerKey | TriggerMouse
+// Actions. See docs/design/actions.md.
+
+export interface ClickNode extends NodeBase<'click'> {
+  button: MouseButton
+  count: Value
+  // Clicks at the cursor when missing.
+  at?: Value
+  modifiers: KeyModifier[]
+  mode: 'click' | PressMode
+  holdMs?: Value
+  gapMs?: Value
+}
+
+export interface DragNode extends NodeBase<'drag'> {
+  button: MouseButton
+  // Starts at the cursor when missing.
+  from?: Value
+  to: Value
+  modifiers: KeyModifier[]
+  motion: MouseMotion
+}
+
+export interface MoveMouseNode extends NodeBase<'moveMouse'> {
+  to: Value
+  motion: MouseMotion
+}
+
+export interface ScrollNode extends NodeBase<'scroll'> {
+  direction: 'up' | 'down' | 'left' | 'right'
+  amount: Value
+  at?: Value
+  modifiers: KeyModifier[]
+}
+
+export interface PressKeysNode extends NodeBase<'pressKeys'> {
+  // Same notation as TriggerKeyNode.
+  keys: string
+  mode: 'press' | PressMode
+  holdMs?: Value
+  gapMs?: Value
+}
+
+export interface TypeTextNode extends NodeBase<'typeText'> {
+  text: Value
+  gapMs?: Value
+  method: 'type' | 'paste'
+}
+
+export interface WaitNode extends NodeBase<'wait'> {
+  ms: Value
+}
+
+export interface SetVariableNode extends NodeBase<'setVariable'> {
+  // Missing until one is picked.
+  variableId?: string
+  value: Value
+}
+
+export interface LogNode extends NodeBase<'log'> {
+  level: 'info' | 'warning' | 'error'
+  message: Value
+}
+
+export interface FocusWindowNode extends NodeBase<'focusWindow'> {
+  // Tried in order.
+  find: WindowMatch[]
+  waitTimeoutMS: number
+}
+
+export interface FocusScreenNode extends NodeBase<'focusScreen'> {
+  // By name, as in formulas: `main` is the main screen. Missing until one is picked.
+  screen?: string
+}
+
+export interface OpenProgramNode extends NodeBase<'openProgram'> {
+  path: Value
+  args: Value[]
+  workingDir?: Value
+  waitForExit: boolean
+}
+
+export interface RunCommandNode extends NodeBase<'runCommand'> {
+  shell: 'cmd' | 'powershell'
+  command: Value
+  hidden: boolean
+  saveOutputTo?: string
+  waitTimeoutMS: number
+}
+
+// Code written for one backend; it can't run on the others.
+export interface ScriptNode extends NodeBase<'script'> {
+  backend: 'ahk'
+  code: string
+}
+
+// Detection. See docs/design/detection.md. `screenshotId` and `target` come with screenshots.
+
+// Set up on a screenshot. See lib/nodes/detection.ts.
+interface ScreenshotSetup {
+  screenshotId?: string
+  // What to find, in pixels of the screenshot. Unlike `region`, it isn't a place on the screen.
+  target?: PickBox
+}
+
+interface DetectionBase<Kind extends string> extends NodeBase<Kind> {
+  // -1 looks forever, 0 checks once.
+  waitTimeoutMS: number
+  // A position variable.
+  savePositionTo?: string
+}
+
+export interface DetectImageNode extends DetectionBase<'detectImage'>, ScreenshotSetup {
+  // The whole screen when missing.
+  region?: Value
+  // 0 (exact) to 100.
+  tolerance: Value
+}
+
+export interface DetectPixelNode extends DetectionBase<'detectPixel'> {
+  at: Value
+  color: Value
+  tolerance: Value
+}
+
+export interface DetectTextNode extends DetectionBase<'detectText'>, ScreenshotSetup {
+  // A regular expression. Any text counts as found when missing.
+  text?: Value
+  region?: Value
+  matchCase: boolean
+  // A text variable.
+  saveTextTo?: string
+}
 
 // Control flow
 
-export interface IfNode extends NodeIdentity<'if'> {
-  condition: Condition
+export interface IfNode extends NodeBase<'if'> {
+  // Checked from first to last. `else` is always there and isn't stored.
+  branches: Branch[]
 }
 
-export type LoopRepeat
-  = | { kind: 'count', count: Value }
-    | { kind: 'forever' }
-    | { kind: 'while', condition: Condition }
-
-export interface LoopNode extends NodeIdentity<'loop'> {
-  repeat: LoopRepeat
+export interface SwitchNode extends NodeBase<'switch'> {
+  value: Value
+  cases: Case[]
 }
 
-export type EndNode = NodeIdentity<'end'>
+export interface LoopNode extends NodeBase<'loop'> {
+  // `count` and `condition` are kept while unused, so switching back restores them.
+  repeat: {
+    kind: 'count' | 'forever' | 'while'
+    count: Value
+    condition: Condition
+  }
+}
+
+export type EndNode = NodeBase<'end'>
 
 // Continues the flow at another node's input, like an edge without the wire.
-export interface GoToNode extends NodeIdentity<'goTo'> {
+export interface GoToNode extends NodeBase<'goTo'> {
   // Missing until one is picked, or after the target is deleted.
   target?: { nodeId: string, handleId: string }
 }
 
-// Containers
+// Notes
 
-export interface StackNode extends NodeIdentity<'stack'> {
-  // Run from first to last.
-  items: Action[]
+export interface CommentNode extends NodeBase<'comment'> {
+  text: string
+  size: { width: number, height: number }
 }
 
+export type GroupColor = 'red' | 'orange' | 'yellow' | 'green' | 'teal' | 'blue' | 'purple' | 'pink'
+
+// Only a box on the canvas. It fits its nodes. One that is off turns off everything inside.
+export interface GroupNode extends NodeBase<'group'> {
+  // Gray when missing.
+  color?: GroupColor
+  // The smallest it gets, starting at `position`. Set with the handles.
+  size?: { width: number, height: number }
+}
+
+// Functions
+
 export interface FunctionPoint {
-  // Also the handle id that edges connect to.
+  // The handle edges connect to, on the box and on every call.
   id: string
   label: string
-  // Inputs sit on the left border, outputs on the right.
+  // Inputs are on the left border, and outputs on the right.
   direction: 'in' | 'out'
-  // Percentage of the box height, 0 to 100.
+  // How far down the border it is, in percent.
   offset: number
 }
 
-// The box on the canvas. Nodes inside it have its id as their parentId.
-export interface FunctionNode extends NodeIdentity<'function'> {
-  name: string
-  size: { width: number, height: number }
+// A box like a group, whose nodes can be used again by calling it. The label is its name.
+export interface FunctionNode extends NodeBase<'function'> {
+  color?: GroupColor
+  size?: { width: number, height: number }
   points: FunctionPoint[]
 }
 
-export interface FunctionCallNode extends NodeIdentity<'functionCall'> {
+export interface FunctionCallNode extends NodeBase<'functionCall'> {
   functionId: string
 }
 
 // Graph
 
-export type CanvasNode = (
-  | Trigger
-  | Action
-  | IfNode
-  | LoopNode
-  | EndNode
-  | GoToNode
-  | StackNode
-  | FunctionNode
-  | FunctionCallNode
-) & {
-  // Relative to the function box when parentId is set.
-  position: { x: number, y: number }
-  parentId?: string
+// A space's own version of some settings. One that is missing is off, until there is a settings page to
+// set it for every space. See docs/design/settings.md, Per space.
+export interface SpaceOverrides {
+  // Running flows stop when a window breaks the rule.
+  unexpectedWindow?: { mode: 'allow' | 'deny', titles: TextMatch[] }
+  // A region. Clicks outside it are skipped.
+  clickRegion?: Value
 }
 
+export type CanvasNode
+  = | TriggerKeyNode
+    | TriggerMouseNode
+    | ClickNode
+    | DragNode
+    | MoveMouseNode
+    | ScrollNode
+    | PressKeysNode
+    | TypeTextNode
+    | DetectImageNode
+    | DetectPixelNode
+    | DetectTextNode
+    | WaitNode
+    | IfNode
+    | SwitchNode
+    | LoopNode
+    | GoToNode
+    | EndNode
+    | SetVariableNode
+    | LogNode
+    | FocusWindowNode
+    | FocusScreenNode
+    | OpenProgramNode
+    | RunCommandNode
+    | ScriptNode
+    | CommentNode
+    | GroupNode
+    | FunctionNode
+    | FunctionCallNode
+
 export type NodeKind = CanvasNode['kind']
+
+export type NodeOf<Kind extends NodeKind> = Extract<CanvasNode, { kind: Kind }>
 
 export interface GraphEdge {
   id: string
@@ -212,6 +390,8 @@ export interface GraphEdge {
   sourceHandle: string
   target: string
   targetHandle: string
+  // Drawn as two nodes snapped together, without a wire.
+  stacked?: boolean
 }
 
 export interface SpaceGraph {
@@ -220,4 +400,7 @@ export interface SpaceGraph {
   variables: Variable[]
   nodes: CanvasNode[]
   edges: GraphEdge[]
+  // The triggers only work while one of these is active. Everywhere when missing.
+  onlyIn?: WindowMatch[]
+  overrides?: SpaceOverrides
 }

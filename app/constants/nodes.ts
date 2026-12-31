@@ -1,57 +1,42 @@
-import type { Action, NodeKind } from '~/types/space'
-
 // Version written to new graphs (SpaceGraph.version).
 export const GRAPH_VERSION = 1
 
-// Smallest gap in px between two points on the same side of a function box.
-export const FUNCTION_POINT_MIN_GAP = 10
+// The dots of the background are two of these apart, and an arrow key moves nodes by one. In px.
+export const GRID = 10
 
-// The nodes a stack can hold: exactly one input and one output. Keyed by kind, so a new action
-// that is missing here is a type error.
-const STACKABLE: Record<Action['kind'], true> = {
-  pressKey: true,
-  typeText: true,
-  click: true,
-  moveMouse: true,
-  drag: true,
-  scroll: true,
-  wait: true,
-  setVariable: true,
-  script: true
-}
+// How CanvasNode.vue draws a node, in px. Stacks need it to place the nodes below each other.
+export const NODE_SIZE = { width: 200, title: 40, row: 20, end: 10 }
 
-export const STACKABLE_KINDS = Object.keys(STACKABLE) as Action['kind'][]
+// Around the nodes in a group, and more on top for its name. In px.
+export const GROUP_SPACE = { padding: 20, title: 24 }
 
-// Groups for the UI, in display order. Not saved in the graph, so they can change freely.
+// Inside a function box: room at the sides for the names of its points, and where those can be. In px.
+export const FUNCTION_POINT = { side: 64, top: 52, bottom: 20, gap: 24 }
+
+// A function without nodes.
+export const FUNCTION_SIZE = { width: 400, height: 200 }
+
+// Between a node and its form, and between the form and the edges of the canvas. In px on the screen.
+export const FORM_GAP = 16
+export const FORM_MARGIN = 8
+
+// How far the lower part moves down when a stack is broken, so the split shows.
+export const BREAK_GAP = 20
+
+// Groups for the UI, in display order. Not saved in the graph, so they can change freely. Each has a
+// color in main.css, and lib/nodes/registry.ts says which kinds belong to it.
 export const NODE_CATEGORIES = [
   { id: 'trigger', label: 'Triggers' },
-  { id: 'keyboard', label: 'Keyboard' },
   { id: 'mouse', label: 'Mouse' },
+  { id: 'keyboard', label: 'Keyboard' },
+  { id: 'detection', label: 'Detection' },
   { id: 'flow', label: 'Flow' },
   { id: 'data', label: 'Data' },
-  { id: 'group', label: 'Groups' },
-  { id: 'script', label: 'Script' }
+  { id: 'windows', label: 'Windows' },
+  { id: 'system', label: 'System' },
+  { id: 'groups', label: 'Groups' },
+  { id: 'script', label: 'Script' },
+  { id: 'notes', label: 'Notes' }
 ] as const
 
 export type NodeCategory = typeof NODE_CATEGORIES[number]['id']
-
-export const NODE_CATEGORY: Record<NodeKind, NodeCategory> = {
-  triggerKey: 'trigger',
-  triggerMouse: 'trigger',
-  pressKey: 'keyboard',
-  typeText: 'keyboard',
-  click: 'mouse',
-  moveMouse: 'mouse',
-  drag: 'mouse',
-  scroll: 'mouse',
-  wait: 'flow',
-  if: 'flow',
-  loop: 'flow',
-  goTo: 'flow',
-  end: 'flow',
-  setVariable: 'data',
-  stack: 'group',
-  function: 'group',
-  functionCall: 'group',
-  script: 'script'
-}

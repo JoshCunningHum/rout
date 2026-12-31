@@ -1,0 +1,642 @@
+import type { NodeCategory } from '~/constants/nodes'
+import type { FormulaType } from '~/lib/formula/functions'
+import type { CanvasNode, ConditionOperator, FunctionNode, FunctionPoint, KeyModifier, MouseButton, NodeKind, NodeOf, Value, ValueType } from '~/types/space'
+import { conditionText, draft, emptyCondition, operatorText, screenText, valueText, windowText } from './values'
+
+// The single place that describes each kind of node. Adding a kind means adding its type to
+// types/space.ts and one entry here: the canvas, the add menu and the details panel read the rest.
+
+// A point of a node, for its outputs as well as its inputs.
+export interface NodeOutput {
+  // The handle edges connect to.
+  id: string
+  label: string
+  // Colors its point and wire, for an output that says whether it worked.
+  tone?: 'success' | 'failure'
+}
+
+export interface ChoiceOption {
+  value: string
+  label: string
+  // Shown instead of the label, which becomes a tooltip.
+  icon?: string
+  short?: string
+}
+
+export interface NodeField {
+  // Where the value is in the node. Dots go deeper: `repeat.count`.
+  path: string
+  label: string
+  input:
+    | 'text' | 'number' | 'choice' | 'switch' | 'keys' | 'variable' | 'node' | 'branches'
+    // Formulas. The ones after the first have help for one type of value.
+    | 'formula' | 'numberFormula' | 'position' | 'region' | 'color' | 'program' | 'condition'
+    // Several formulas, each of the type in `wants`.
+    | 'formulas'
+    // Ways to find a window.
+    | 'windows'
+    // One of the connected screens.
+    | 'screen'
+    | 'regex'
+    // One of the colors in `options`.
+    | 'swatch'
+    // The points of a function, and which one a call uses.
+    | 'points' | 'function'
+    // Opens the dialog of a detection node.
+    | 'detectionSetup'
+  // For numbers.
+  min?: number
+  max?: number
+  step?: number
+  // For `formula`: the type it has to give. Any type without it.
+  wants?: FormulaType
+  // For `variable`: the type it has to be, also for one created here. Without it, a new one follows the
+  // node's value.
+  creates?: ValueType
+  // For `choice` and `swatch`.
+  options?: ChoiceOption[]
+  // For `choice`: the value is a list, and any number of options can be picked.
+  multiple?: boolean
+  // For `text`: more than one line.
+  multiline?: boolean
+  // For `text`: shown in the code font.
+  code?: boolean
+  // A short note under the field.
+  help?: string
+  // The value can be left out.
+  optional?: boolean
+  // Shown only when this holds.
+  when?: (node: CanvasNode) => boolean
+}
+
+// What a node needs to know about the rest of the space.
+export interface SummaryContext {
+  variableName: (id: string) => string | undefined
+  nodeTitle: (id: string) => string | undefined
+  functionOf: (id: string) => FunctionNode | undefined
+}
+
+const NO_CONTEXT: SummaryContext = { variableName: () => undefined, nodeTitle: () => undefined, functionOf: () => undefined }
+
+export interface NodeDefinition<Node extends CanvasNode = CanvasNode> {
+  label: string
+  icon: string
+  category: NodeCategory
+  // Left out of the add menu, since it's made in another way.
+  hidden?: boolean
+  // More words to find it by in the add menu.
+  keywords?: string
+  // The kind's own fields for a new node.
+  defaults: () => Omit<Node, 'id' | 'kind' | 'label' | 'enabled' | 'position'>
+  inputs: (node: Node, context: SummaryContext) => NodeOutput[]
+  outputs: (node: Node, context: SummaryContext) => NodeOutput[]
+  // One line at most. Empty shows nothing.
+  summary: (node: Node, context: SummaryContext) => string
+  fields: NodeField[]
+}
+
+const IN = (): NodeOutput[] => [{ id: 'in', label: 'In' }]
+const out = (): NodeOutput[] => [{ id: 'out', label: 'Done' }]
+const outOrFailed = (): NodeOutput[] => [
+  { id: 'out', label: 'Done', tone: 'success' },
+  { id: 'failed', label: 'Failed', tone: 'failure' }
+]
+const foundOrNot = (): NodeOutput[] => [
+  { id: 'found', label: 'Found', tone: 'success' },
+  { id: 'notFound', label: 'Not found', tone: 'failure' }
+]
+
+// In the order they have on the border.
+const pointsOf = (node: FunctionNode | undefined, direction: FunctionPoint['direction']): NodeOutput[] =>
+  (node?.points ?? []).filter(point => point.direction === direction).sort((a, b) => a.offset - b.offset)
+    .map(({ id, label }) => ({ id, label }))
+
+export const choices = (options: Record<string, string>, icons: Record<string, string> = {}): ChoiceOption[] =>
+  Object.entries(options).map(([value, label]) => ({ value, label, icon: icons[value] }))
+
+const colorField: NodeField = { path: 'color', label: 'Color', input: 'swatch', optional: true, options: choices({ gray: 'Gray', red: 'Red', orange: 'Orange', yellow: 'Yellow', green: 'Green', teal: 'Teal', blue: 'Blue', purple: 'Purple', pink: 'Pink' }) }
+
+const BUTTONS: Record<MouseButton, string> = { left: 'Left', right: 'Right', middle: 'Middle', 4: 'Button 4', 5: 'Button 5' }
+const MODIFIERS: Record<KeyModifier, string> = { ctrl: 'Ctrl', alt: 'Alt', shift: 'Shift', win: 'Win' }
+export const OPERATORS: Record<ConditionOperator, string> = {
+  '==': '==',
+  '!=': '!=',
+  '<': '<',
+  '<=': '<=',
+  '>': '>',
+  '>=': '>=',
+  'contains': 'contains',
+  'notContains': 'doesn\'t contain',
+  'startsWith': 'starts with',
+  'endsWith': 'ends with'
+}
+
+const buttonField: NodeField = {
+  path: 'button',
+  label: 'Button',
+  input: 'choice',
+  // A list, since an object would put 4 and 5 first.
+  options: [
+    { value: 'left', label: 'Left', icon: 'i-lucide-mouse-left' },
+    { value: 'right', label: 'Right', icon: 'i-lucide-mouse-right' },
+    // Its line is the wheel.
+    { value: 'middle', label: 'Middle', icon: 'i-lucide-mouse' },
+    { value: '4', label: 'Mouse Button 4', short: 'MB4' },
+    { value: '5', label: 'Mouse Button 5', short: 'MB5' }
+  ]
+}
+const modifiersField: NodeField = { path: 'modifiers', label: 'Held keys', input: 'choice', options: choices(MODIFIERS), multiple: true }
+const motionField: NodeField = { path: 'motion', label: 'Motion', input: 'choice', options: choices({ jump: 'Jump', glide: 'Glide' }) }
+const holdField: NodeField = { path: 'holdMs', label: 'Hold (ms)', input: 'numberFormula', min: 0, step: 10, optional: true }
+const gapField: NodeField = { path: 'gapMs', label: 'Gap (ms)', input: 'numberFormula', min: 0, step: 10, optional: true }
+const timeoutField: NodeField = { path: 'waitTimeoutMS', label: 'Wait up to (ms)', input: 'number', min: -1, help: '-1 waits forever, 0 doesn\'t wait' }
+const setupField: NodeField = { path: 'setup', label: 'Setup', input: 'detectionSetup' }
+const regionField: NodeField = { path: 'region', label: 'Where to look', input: 'region', optional: true }
+const toleranceField: NodeField = { path: 'tolerance', label: 'Tolerance (0 to 100)', input: 'numberFormula', min: 0, max: 100 }
+const savePositionField: NodeField = { path: 'savePositionTo', label: 'Save position to', input: 'variable', creates: 'position', optional: true }
+
+// `Ctrl + Shift + Left`
+function pressed(modifiers: KeyModifier[], button: MouseButton) {
+  return [...modifiers.map(modifier => MODIFIERS[modifier]), BUTTONS[button]].join(' + ')
+}
+
+// `prefix value`, or nothing when the value is empty.
+function prefixed(prefix: string, value: Value | undefined) {
+  const text = valueText(value)
+  return text && `${prefix} ${text}`
+}
+
+function joined(...parts: string[]) {
+  return parts.filter(Boolean).join(' ')
+}
+
+export const NODES: { [Kind in NodeKind]: NodeDefinition<NodeOf<Kind>> } = {
+  triggerKey: {
+    label: 'Key trigger',
+    icon: 'i-lucide-keyboard',
+    category: 'trigger',
+    keywords: 'hotkey shortcut start',
+    defaults: () => ({ keys: '', waitTimeoutMS: -1 }),
+    inputs: IN,
+    outputs: out,
+    summary: node => node.keys,
+    fields: [{ path: 'keys', label: 'Keys', input: 'keys' }, timeoutField]
+  },
+  triggerMouse: {
+    label: 'Mouse trigger',
+    icon: 'i-lucide-mouse',
+    category: 'trigger',
+    keywords: 'button click start',
+    defaults: () => ({ button: 'left', modifiers: [], where: 'anywhere', waitTimeoutMS: -1 }),
+    inputs: IN,
+    outputs: out,
+    summary: node => joined(
+      pressed(node.modifiers, node.button),
+      node.where === 'inside' ? prefixed('in', node.range) : node.where === 'outside' ? prefixed('outside', node.range) : ''
+    ),
+    fields: [
+      buttonField,
+      modifiersField,
+      { path: 'where', label: 'Where', input: 'choice', options: choices({ anywhere: 'Anywhere', inside: 'Inside', outside: 'Outside' }) },
+      { path: 'range', label: 'Area', input: 'region', when: node => node.kind === 'triggerMouse' && !!node.where && node.where !== 'anywhere' },
+      timeoutField
+    ]
+  },
+
+  click: {
+    label: 'Click',
+    icon: 'i-lucide-mouse-pointer-click',
+    category: 'mouse',
+    keywords: 'press button double',
+    defaults: () => ({ button: 'left', count: draft('1'), modifiers: [], mode: 'click' }),
+    inputs: IN,
+    outputs: out,
+    summary: (node) => {
+      const count = valueText(node.count)
+      return joined(
+        pressed(node.modifiers, node.button),
+        node.mode === 'click' ? '' : node.mode,
+        node.mode === 'click' && count && count !== '1' ? `× ${count}` : '',
+        prefixed('at', node.at)
+      )
+    },
+    fields: [
+      buttonField,
+      { path: 'mode', label: 'Mode', input: 'choice', options: choices({ click: 'Click', down: 'Hold down', up: 'Let go' }) },
+      { path: 'count', label: 'Count', input: 'numberFormula', min: 1, when: node => node.kind === 'click' && node.mode === 'click' },
+      { path: 'at', label: 'At', input: 'position', optional: true },
+      modifiersField,
+      holdField,
+      gapField
+    ]
+  },
+  drag: {
+    label: 'Drag',
+    icon: 'i-lucide-grab',
+    category: 'mouse',
+    keywords: 'drop hold move',
+    defaults: () => ({ button: 'left', to: draft(), modifiers: [], motion: 'jump' }),
+    inputs: IN,
+    outputs: out,
+    summary: node => joined(prefixed('from', node.from), prefixed('to', node.to)),
+    fields: [
+      buttonField,
+      { path: 'from', label: 'From', input: 'position', optional: true },
+      { path: 'to', label: 'To', input: 'position' },
+      modifiersField,
+      motionField
+    ]
+  },
+  moveMouse: {
+    label: 'Move mouse',
+    icon: 'i-lucide-mouse-pointer-2',
+    category: 'mouse',
+    keywords: 'cursor position',
+    defaults: () => ({ to: draft(), motion: 'jump' }),
+    inputs: IN,
+    outputs: out,
+    summary: node => prefixed('to', node.to),
+    fields: [{ path: 'to', label: 'To', input: 'position' }, motionField]
+  },
+  scroll: {
+    label: 'Scroll',
+    icon: 'i-lucide-arrow-up-down',
+    category: 'mouse',
+    keywords: 'wheel',
+    defaults: () => ({ direction: 'down', amount: draft('1'), modifiers: [] }),
+    inputs: IN,
+    outputs: out,
+    summary: node => joined(node.direction, valueText(node.amount), prefixed('at', node.at)),
+    fields: [
+      { path: 'direction', label: 'Direction', input: 'choice', options: choices({ up: 'Up', down: 'Down', left: 'Left', right: 'Right' }, { up: 'i-lucide-arrow-up', down: 'i-lucide-arrow-down', left: 'i-lucide-arrow-left', right: 'i-lucide-arrow-right' }) },
+      { path: 'amount', label: 'Amount', input: 'numberFormula', min: 1 },
+      { path: 'at', label: 'At', input: 'position', optional: true },
+      modifiersField
+    ]
+  },
+
+  pressKeys: {
+    label: 'Press keys',
+    icon: 'i-lucide-command',
+    category: 'keyboard',
+    keywords: 'hotkey shortcut hold send',
+    defaults: () => ({ keys: '', mode: 'press' }),
+    inputs: IN,
+    outputs: out,
+    summary: node => joined(node.keys, node.mode === 'press' ? '' : node.mode),
+    fields: [
+      { path: 'keys', label: 'Keys', input: 'keys' },
+      { path: 'mode', label: 'Mode', input: 'choice', options: choices({ press: 'Press', down: 'Hold down', up: 'Let go' }) },
+      holdField,
+      gapField
+    ]
+  },
+  typeText: {
+    label: 'Type text',
+    icon: 'i-lucide-type',
+    category: 'keyboard',
+    keywords: 'write paste',
+    defaults: () => ({ text: draft(), method: 'type' }),
+    inputs: IN,
+    outputs: out,
+    summary: node => valueText(node.text),
+    fields: [
+      { path: 'text', label: 'Text', input: 'formula', wants: 'text' },
+      { path: 'method', label: 'Method', input: 'choice', options: choices({ type: 'Type', paste: 'Paste' }) },
+      gapField
+    ]
+  },
+
+  detectImage: {
+    label: 'Find image',
+    icon: 'i-lucide-image',
+    category: 'detection',
+    keywords: 'detect screen search',
+    defaults: () => ({ tolerance: draft('10'), waitTimeoutMS: 0 }),
+    inputs: IN,
+    outputs: foundOrNot,
+    summary: node => prefixed('in', node.region),
+    fields: [setupField, regionField, toleranceField, timeoutField, savePositionField]
+  },
+  detectPixel: {
+    label: 'Find pixel',
+    icon: 'i-lucide-pipette',
+    category: 'detection',
+    keywords: 'detect color screen',
+    defaults: () => ({ at: draft(), color: draft(), tolerance: draft('10'), waitTimeoutMS: 0 }),
+    inputs: IN,
+    outputs: foundOrNot,
+    summary: node => joined(valueText(node.color), prefixed('at', node.at)),
+    fields: [
+      { path: 'at', label: 'At', input: 'position' },
+      { path: 'color', label: 'Color', input: 'color' },
+      toleranceField,
+      timeoutField,
+      savePositionField
+    ]
+  },
+  detectText: {
+    label: 'Find text',
+    icon: 'i-lucide-scan-text',
+    category: 'detection',
+    keywords: 'detect ocr read screen',
+    defaults: () => ({ matchCase: false, waitTimeoutMS: 0 }),
+    inputs: IN,
+    outputs: foundOrNot,
+    summary: node => joined(valueText(node.text), prefixed('in', node.region)),
+    fields: [
+      setupField,
+      { path: 'text', label: 'Text to find (regex)', input: 'regex', optional: true },
+      { path: 'matchCase', label: 'Match case', input: 'switch' },
+      regionField,
+      timeoutField,
+      { path: 'saveTextTo', label: 'Save text to', input: 'variable', creates: 'text', optional: true },
+      savePositionField
+    ]
+  },
+
+  wait: {
+    label: 'Wait',
+    icon: 'i-lucide-timer',
+    category: 'flow',
+    keywords: 'delay sleep pause',
+    defaults: () => ({ ms: draft('500') }),
+    inputs: IN,
+    outputs: out,
+    summary: (node) => {
+      const ms = valueText(node.ms)
+      return ms && `${ms} ms`
+    },
+    fields: [{ path: 'ms', label: 'Time (ms)', input: 'numberFormula', min: 0, step: 50 }]
+  },
+  if: {
+    label: 'If',
+    icon: 'i-lucide-split',
+    category: 'flow',
+    keywords: 'condition else branch',
+    defaults: () => ({ branches: [{ id: crypto.randomUUID(), condition: emptyCondition() }] }),
+    inputs: IN,
+    outputs: node => [
+      ...node.branches.map((branch, index) => ({
+        id: branch.id,
+        label: branch.label || conditionText(branch.condition).trim() || `Condition ${index + 1}`
+      })),
+      { id: 'else', label: 'Else' }
+    ],
+    summary: () => '',
+    fields: [{ path: 'branches', label: 'Branches', input: 'branches' }]
+  },
+  switch: {
+    label: 'Switch',
+    icon: 'i-lucide-list-tree',
+    category: 'flow',
+    keywords: 'case branch condition',
+    defaults: () => ({
+      value: draft(),
+      cases: [{ id: crypto.randomUUID(), operator: '==', comparand: draft(), matchCase: false }]
+    }),
+    inputs: IN,
+    outputs: node => [
+      ...node.cases.map((item, index) => {
+        const comparand = valueText(item.comparand)
+        return {
+          id: item.id,
+          label: item.label || (comparand && `${operatorText(item.operator)} ${comparand}`) || `Case ${index + 1}`
+        }
+      }),
+      { id: 'else', label: 'Default' }
+    ],
+    summary: node => valueText(node.value),
+    fields: [
+      { path: 'value', label: 'Value', input: 'formula' },
+      { path: 'cases', label: 'Cases', input: 'branches' }
+    ]
+  },
+  loop: {
+    label: 'Loop',
+    icon: 'i-lucide-repeat',
+    category: 'flow',
+    keywords: 'repeat while forever times',
+    defaults: () => ({ repeat: { kind: 'count', count: draft('5'), condition: emptyCondition() } }),
+    inputs: IN,
+    outputs: () => [{ id: 'body', label: 'Body' }, { id: 'done', label: 'Done' }],
+    summary: ({ repeat }) => {
+      if (repeat.kind === 'forever') return 'forever'
+      if (repeat.kind === 'while') return joined('while', conditionText(repeat.condition).trim())
+      const count = valueText(repeat.count)
+      return count && `${count} times`
+    },
+    fields: [
+      { path: 'repeat.kind', label: 'Repeat', input: 'choice', options: choices({ count: 'Times', forever: 'Forever', while: 'While' }) },
+      { path: 'repeat.count', label: 'Times', input: 'numberFormula', min: 1, when: node => node.kind === 'loop' && node.repeat.kind === 'count' },
+      { path: 'repeat.condition', label: 'While', input: 'condition', when: node => node.kind === 'loop' && node.repeat.kind === 'while' }
+    ]
+  },
+  goTo: {
+    label: 'Go to',
+    icon: 'i-lucide-corner-down-right',
+    category: 'flow',
+    keywords: 'jump continue',
+    defaults: () => ({}),
+    inputs: IN,
+    outputs: () => [],
+    summary: (node, { nodeTitle }) => (node.target && nodeTitle(node.target.nodeId)) ?? '',
+    fields: [{ path: 'target', label: 'Target', input: 'node', optional: true }]
+  },
+  end: {
+    label: 'End',
+    icon: 'i-lucide-circle-stop',
+    category: 'flow',
+    keywords: 'stop finish',
+    defaults: () => ({}),
+    inputs: IN,
+    outputs: () => [],
+    summary: () => '',
+    fields: []
+  },
+
+  setVariable: {
+    label: 'Set variable',
+    icon: 'i-lucide-variable',
+    category: 'data',
+    keywords: 'var store save assign',
+    defaults: () => ({ value: draft() }),
+    inputs: IN,
+    outputs: out,
+    summary: (node, { variableName }) => {
+      const name = node.variableId && variableName(node.variableId)
+      return name ? joined(`$${name} =`, valueText(node.value)) : valueText(node.value)
+    },
+    fields: [
+      { path: 'variableId', label: 'Variable', input: 'variable', optional: true },
+      { path: 'value', label: 'Value', input: 'formula' }
+    ]
+  },
+  log: {
+    label: 'Log',
+    icon: 'i-lucide-scroll-text',
+    category: 'data',
+    keywords: 'print message debug',
+    defaults: () => ({ level: 'info', message: draft() }),
+    inputs: IN,
+    outputs: out,
+    summary: node => valueText(node.message),
+    fields: [
+      { path: 'level', label: 'Level', input: 'choice', options: choices({ info: 'Info', warning: 'Warning', error: 'Error' }, { info: 'i-lucide-info', warning: 'i-lucide-triangle-alert', error: 'i-lucide-circle-x' }) },
+      { path: 'message', label: 'Message', input: 'formula' }
+    ]
+  },
+
+  focusWindow: {
+    label: 'Focus window',
+    icon: 'i-lucide-app-window',
+    category: 'windows',
+    keywords: 'activate switch app',
+    defaults: () => ({
+      find: [{ title: { compare: 'contains', text: '', matchCase: false } }],
+      waitTimeoutMS: 0
+    }),
+    inputs: IN,
+    outputs: outOrFailed,
+    summary: node => windowText(node.find[0]),
+    fields: [{ path: 'find', label: 'Window to find', input: 'windows' }, timeoutField]
+  },
+  focusScreen: {
+    label: 'Focus screen',
+    icon: 'i-lucide-monitor',
+    category: 'windows',
+    keywords: 'monitor display',
+    defaults: () => ({}),
+    inputs: IN,
+    outputs: outOrFailed,
+    summary: node => node.screen ? screenText(node.screen) : '',
+    fields: [{ path: 'screen', label: 'Screen', input: 'screen' }]
+  },
+
+  openProgram: {
+    label: 'Open program',
+    icon: 'i-lucide-rocket',
+    category: 'system',
+    keywords: 'run launch start app exe',
+    defaults: () => ({ path: draft(), args: [], waitForExit: false }),
+    inputs: IN,
+    outputs: outOrFailed,
+    summary: node => valueText(node.path),
+    fields: [
+      { path: 'path', label: 'Program', input: 'program' },
+      { path: 'args', label: 'Arguments', input: 'formulas', wants: 'text', help: 'Each one is passed separately, so spaces need no extra quotes.' },
+      { path: 'workingDir', label: 'Start in', input: 'formula', wants: 'text', optional: true },
+      { path: 'waitForExit', label: 'Wait until it closes', input: 'switch' }
+    ]
+  },
+  runCommand: {
+    label: 'Run command',
+    icon: 'i-lucide-terminal',
+    category: 'system',
+    keywords: 'shell powershell cmd',
+    defaults: () => ({ shell: 'powershell', command: draft(), hidden: true, waitTimeoutMS: -1 }),
+    inputs: IN,
+    outputs: outOrFailed,
+    summary: node => valueText(node.command),
+    fields: [
+      { path: 'shell', label: 'Shell', input: 'choice', options: choices({ powershell: 'PowerShell', cmd: 'cmd' }) },
+      { path: 'command', label: 'Command', input: 'formula', wants: 'text' },
+      { path: 'hidden', label: 'Hide its window', input: 'switch' },
+      { path: 'saveOutputTo', label: 'Save output to', input: 'variable', creates: 'text', optional: true },
+      timeoutField
+    ]
+  },
+
+  script: {
+    label: 'Script',
+    icon: 'i-lucide-code',
+    category: 'script',
+    keywords: 'ahk autohotkey code custom',
+    defaults: () => ({ backend: 'ahk', code: '' }),
+    inputs: IN,
+    outputs: out,
+    summary: node => node.code.trim().split('\n')[0] ?? '',
+    fields: [{ path: 'code', label: 'AutoHotkey v2 code', input: 'text', multiline: true, code: true }]
+  },
+
+  group: {
+    label: 'Group',
+    icon: 'i-lucide-group',
+    category: 'groups',
+    hidden: true,
+    defaults: () => ({}),
+    inputs: () => [],
+    outputs: () => [],
+    summary: () => '',
+    fields: [colorField]
+  },
+
+  function: {
+    label: 'Function',
+    icon: 'i-lucide-square-function',
+    category: 'groups',
+    keywords: 'new procedure reuse box',
+    defaults: () => ({ points: [{ id: crypto.randomUUID(), label: 'in', direction: 'in', offset: 50 }] }),
+    // Every point has both an input and an output, one on each side of the border.
+    inputs: node => node.points.map(({ id, label }) => ({ id, label })),
+    outputs: node => node.points.map(({ id, label }) => ({ id, label })),
+    summary: () => '',
+    fields: [{ path: 'points', label: 'Points', input: 'points' }, colorField]
+  },
+
+  functionCall: {
+    label: 'Call a function',
+    icon: 'i-lucide-corner-down-right',
+    category: 'groups',
+    keywords: 'run use procedure',
+    defaults: () => ({ functionId: '' }),
+    inputs: (node, { functionOf }) => pointsOf(functionOf(node.functionId), 'in'),
+    outputs: (node, { functionOf }) => pointsOf(functionOf(node.functionId), 'out'),
+    summary: () => '',
+    fields: [{ path: 'functionId', label: 'Function', input: 'function' }]
+  },
+
+  comment: {
+    label: 'Comment',
+    icon: 'i-lucide-sticky-note',
+    category: 'notes',
+    keywords: 'note text',
+    defaults: () => ({ text: '', size: { width: 200, height: 100 } }),
+    inputs: () => [],
+    outputs: () => [],
+    summary: node => node.text,
+    fields: [{ path: 'text', label: 'Text', input: 'text', multiline: true }]
+  }
+}
+
+export const NODE_KINDS = Object.keys(NODES) as NodeKind[]
+
+// The entry for a node or kind, typed for any node.
+export function definitionOf(kind: NodeKind): NodeDefinition {
+  return NODES[kind] as unknown as NodeDefinition
+}
+
+// A call is named after its function, which only `context` knows.
+export function nodeTitle(node: CanvasNode, context = NO_CONTEXT): string {
+  const called = node.kind === 'functionCall' ? context.functionOf(node.functionId) : undefined
+  return node.label || (called && nodeTitle(called)) || definitionOf(node.kind).label
+}
+
+// Without `context`, a call has no points.
+export function nodeInputs(node: CanvasNode, context = NO_CONTEXT): NodeOutput[] {
+  return definitionOf(node.kind).inputs(node, context)
+}
+
+export function nodeOutputs(node: CanvasNode, context = NO_CONTEXT): NodeOutput[] {
+  return definitionOf(node.kind).outputs(node, context)
+}
+
+export function createNode(kind: NodeKind, position: { x: number, y: number }): CanvasNode {
+  return {
+    ...definitionOf(kind).defaults(),
+    id: crypto.randomUUID(),
+    kind,
+    enabled: true,
+    position
+  } as CanvasNode
+}
