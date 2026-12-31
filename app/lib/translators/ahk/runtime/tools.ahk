@@ -21,12 +21,16 @@ class RoutTool {
     from := region ? region.from : "main"
     if region {
       place := from = "" || from = "window" ? "window" : from = "desktop" ? from : "screen:" from
-      for index, number in region.numbers
-        place .= (index = 1 ? ":" : ",") Round(number)
+      for index, side in region.numbers
+        place .= (index = 1 ? ":" : ",") Round(side)
       options.Push("--region", place)
     }
     options.Push("--wait", String(wait))
-    answer := RoutTool.Run(flow, options)
+    return RoutTool.Found(RoutTool.Run(flow, options), from)
+  }
+
+  ; What an answer of routd says, with the position from the corner of `from`.
+  static Found(answer, from) {
     if answer.code = 1
       return ""
     if answer.code != 0
