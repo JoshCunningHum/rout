@@ -7,6 +7,7 @@ import { converted } from '~/lib/nodes/conditions'
 import { definitionOf, nodeInputs, nodeTitle, type NodeField, type SummaryContext } from '~/lib/nodes/registry'
 import { formulaProblem, nodeProblems, patternProblem, variableProblems, windowsProblem } from '~/lib/nodes/validation'
 import { conditionText, formulaText, stripBrackets, windowText } from '~/lib/nodes/values'
+import { unknownKeys } from '~/lib/translators/ahk/keys'
 import type { CanvasNode, Condition, IfNode, NodeOf, SpaceGraph, Value, Variable } from '~/types/space'
 import { conflictsOf } from './conflicts'
 import { follow, type Flow, type Reach } from './reach'
@@ -183,6 +184,7 @@ export function problemsOf(graph: SpaceGraph, flow: Flow, reach: Reach, reachabl
     const add = (code: ProblemCode, messages: string[]) =>
       errors.push(...messages.map((message): Problem => ({ severity: 'error', code, message, nodeId: node.id, counts })))
     add('mistake', nodeProblems(node, variables))
+    if (node.kind === 'triggerKey' || node.kind === 'pressKeys') add('mistake', unknownKeys(node.keys).map(key => `Keys: AutoHotkey has no key ${key}`))
     add('empty', emptyProblems(node))
     add('link', linkProblems(node, flow.nodes))
     if (node.kind === 'goTo' && node.target) {
