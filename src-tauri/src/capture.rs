@@ -4,6 +4,7 @@
 //! (`app/pages/pick.vue`). Pictures only stay in memory, and only for as long as the pick takes, since a
 //! screenshot can show private things.
 
+use crate::recording::STOP_KEY;
 use screen::{check_permission, unique_names};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -23,7 +24,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use xcap::{Monitor, Window, image::RgbaImage};
 
 /// Also in `capabilities/picker.json`.
-const LABEL: &str = "picker-";
+pub const LABEL: &str = "picker-";
 const WAIT_LABEL: &str = "picker-wait";
 /// Also shown in `PickerWait.vue`.
 const CAPTURE_KEY: &str = "Ctrl+Alt+F11";
@@ -105,7 +106,7 @@ struct Session {
 pub struct Picker(Mutex<Option<Session>>);
 
 impl Picker {
-    fn send(&self, event: Event) {
+    pub fn send(&self, event: Event) {
         if let Some(session) = self.0.lock().unwrap().as_ref() {
             let _ = session.events.send(event);
         }
@@ -240,7 +241,7 @@ impl Restore {
 impl Drop for Restore {
     fn drop(&mut self) {
         *self.app.state::<Picker>().0.lock().unwrap() = None;
-        for key in [CAPTURE_KEY, "Escape"] {
+        for key in [CAPTURE_KEY, "Escape", STOP_KEY] {
             // Fails when it wasn't registered, which is fine.
             let _ = self.app.global_shortcut().unregister(key);
         }
@@ -308,7 +309,7 @@ fn start_session(app: &AppHandle) -> Result<Receiver<Event>> {
     let picker = app.state::<Picker>();
     let mut session = picker.0.lock().unwrap();
     if session.is_some() {
-        return Err("Something is already being picked".to_string());
+        return Err("Something is already being picked or recorded".to_string());
     }
     let (events, receiver) = channel();
     *session = Some(Session {
@@ -354,7 +355,7 @@ pub fn wait_for_key(app: &AppHandle, events: &Receiver<Event>) -> Result<bool> {
     Ok(true)
 }
 
-fn cancel_when_closed(window: &WebviewWindow) {
+pub fn cancel_when_closed(window: &WebviewWindow) {
     let app = window.app_handle().clone();
     window.on_window_event(move |event| {
         if matches!(event, WindowEvent::Destroyed) {
@@ -647,7 +648,7 @@ fn make_opaque(picture: &mut RgbaImage) -> bool {
 }
 
 /// Other programs' windows, from front to back, without the system's own bars and backgrounds.
-fn open_windows() -> Result<Vec<Window>> {
+pub fn open_windows() -> Result<Vec<Window>> {
     let own = std::process::id();
     Ok(Window::all()
         .map_err(text)?

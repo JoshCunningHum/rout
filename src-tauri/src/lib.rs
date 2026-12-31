@@ -1,6 +1,7 @@
 mod apps;
 mod capture;
 mod detection;
+mod recording;
 mod screenshots;
 #[cfg(target_os = "macos")]
 mod window_picture;
@@ -40,7 +41,11 @@ pub fn run() {
             screenshots::screenshot_picture,
             screenshots::delete_screenshots,
             detection::test_detection,
-            detection::read_target
+            detection::read_target,
+            recording::start_recording,
+            recording::screen_areas,
+            recording::is_recording,
+            recording::stop_recording
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

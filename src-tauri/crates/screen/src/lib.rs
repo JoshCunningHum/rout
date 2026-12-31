@@ -105,6 +105,21 @@ fn in_pixels(x: i32, y: i32, width: u32, height: u32, scale: f64) -> Rect {
     }
 }
 
+/// From the system's own units to real pixels on the whole desktop.
+pub fn point_in_pixels(screens: &[Screen], x: f64, y: f64) -> (f64, f64) {
+    let scale = screens
+        .iter()
+        .find(|Screen { area, scale, .. }| {
+            let (x, y) = (x * scale, y * scale);
+            x >= f64::from(area.left)
+                && x < f64::from(area.right)
+                && y >= f64::from(area.top)
+                && y < f64::from(area.bottom)
+        })
+        .map_or(1.0, |screen| screen.scale);
+    (x * scale, y * scale)
+}
+
 /// The names formulas use. The main screen is always `main`.
 pub fn unique_names(screens: &[(bool, String)]) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
