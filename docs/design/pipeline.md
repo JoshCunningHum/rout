@@ -293,10 +293,14 @@ class Space_b12564a1 {
 - **Formulas** use AHK's own operators only where both types are known and AHK does the same. Everything else goes through
   `RoutValue`, for [the same results everywhere](./values.md#functions).
 - **Image and text detection** call [`routd`](./tools.md) without a window, and the panic key ends that too.
+- **Moving the mouse** sends real mouse input, since some games ignore a cursor that is only put somewhere, and then makes sure that it's
+  on the exact pixel. Glides and recorded paths follow the clock with a high-resolution timer, because AHK's `Sleep` takes at least 10 ms.
+- **Dragging** with a jump moves a few pixels first. Many programs only see a drag then.
+- **The wheel** turns one notch at a time, 20 ms apart.
 - **A mistake** while running ends the flow and shows a notification with the name of the step.
 - **Log** does nothing in an exported script.
 
-Not translated yet: key sequences, time triggers, drag, scroll, gliding and recorded paths, pixels, windows and screens, programs,
+Not translated yet: key sequences, time triggers, pixels, windows and screens, programs,
 commands, files, script nodes, the click region, and unexpected windows.
 
 Before running, rout checks the script with AHK's

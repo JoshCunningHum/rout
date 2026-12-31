@@ -248,6 +248,5 @@ memory until the recording ends, and never logs them.
 ## To verify in AHK
 
 - Holding a key or button down across steps while other input is sent.
-- How closely a saved path can keep its timing. AHK's normal `Sleep` is too coarse for 2 ms steps, so this needs a more
-  precise timer.
+- How closely a saved path can keep its timing in a game. The self-test checks it in a window of its own.
 - Pasting without losing what was on the clipboard, including images.
