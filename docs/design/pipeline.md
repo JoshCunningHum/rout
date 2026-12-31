@@ -192,6 +192,13 @@ classDiagram
 The platform picks the translator. `supports` tells the editor which nodes to offer, and the analyzer which ones to
 report.
 
+**Calculating with positions and regions:** the program only says `+` with a position on both sides, and each translator
+works out the numbers. AHK has no such type, so its translator adds small helper functions to the script. See
+[the rules](./values.md#calculating-with-positions-and-regions).
+
+- Each side is worked out once, so `random()` or `mouse_position()` in it gives one result for all numbers.
+- The tree already holds the order of the operators. The translator adds the parentheses its language needs to keep it.
+
 | | AHK v2 (Windows) | Karabiner (macOS, later) |
 | --- | --- | --- |
 | Output | An `.ahk` script | Rules in Karabiner's JSON config |

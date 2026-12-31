@@ -1,36 +1,36 @@
 # Tools
 
-Some things AHK can't do, or can't do well enough. For those, rout ships small programs of its own, and scripts reach them
-through `routd`.
+Some things AHK can't do, or can't do well enough. `routd` does those itself, and scripts reach them through its commands.
 
 ```mermaid
 flowchart LR
   ahk["AHK script"] -- command --> routd["routd"]
   other["Another platform's script"] -- command --> routd
+  app["rout app, for Test now"] -- command --> routd
   routd -- result --> ahk
   routd -- result --> other
-  routd --> capture["rout-capture"]
-  routd --> match["rout-match"]
-  routd --> ocr["rout-ocr"]
+  routd -- result --> app
 ```
 
-A script only knows `routd`'s commands and never which program does the work. A tool can be replaced without changing the
+A script only knows the commands and never what does the work, so an engine can be replaced without changing the
 translators or rebuilding any script.
 
-| Tool | Job | Used by | Suggested engine |
-| --- | --- | --- | --- |
-| `rout-capture` | Takes a picture of a screen, window or region, as fast as possible | Both tools below, and [detection setup](./detection.md#setting-one-up) | Windows' own capture APIs |
-| `rout-match` | Finds an image inside another, and says how close the match is | `detectImage` | OpenCV template matching |
-| `rout-ocr` | Reads text and says where it is | `detectText` | PP-OCR mobile, see [Text recognition](./detection.md#text-recognition) |
+| Job | Used by | Engine |
+| --- | --- | --- |
+| Capture a region | Both jobs below | `xcap`, which uses GDI on Windows |
+| Find an image | `detectImage` | Our own [exact search](./detection.md#finding-an-image) |
+| Read text | `detectText` | PP-OCR through ONNX Runtime, see [Text recognition](./detection.md#text-recognition) |
 
-The engines are *proposed* and need testing. Everything AHK already does well stays in AHK: keys, mouse, windows, and
-single pixels for `detectPixel`.
+They are all inside `routd` rather than separate programs. There is nothing to pass between them, and one file to ship with
+an export. The cost is that a crash in the text engine takes `routd` down with it. If that happens in practice, it can move to
+a program of its own behind the same command.
+
+Everything AHK already does well stays in AHK: keys, mouse, windows, and single pixels for `detectPixel`.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `routd capture` | Take a picture and save it as a file. For the editor |
 | `routd find-image` | Capture, then search for an image |
 | `routd read-text` | Capture, then read the text, or look for a given text |
 
@@ -38,8 +38,19 @@ single pixels for `detectPixel`.
 routd find-image --image base.png --region screen:main,330,130,630,340 --tolerance 10 --wait 2000
 ```
 
+| Option | For | Meaning |
+| --- | --- | --- |
+| `--image` | image | The picture to find |
+| `--tolerance` | image | 0 to 100, and 10 when missing |
+| `--closest` | image | Also say where the closest one is when it isn't found. A bit slower |
+| `--text` | text | A [regular expression](./values.md#regular-expressions). Any text when missing |
+| `--match-case` | text | Uppercase and lowercase are different |
+| `--region` | both | `window:`, `desktop:` or `screen:NAME:`, then left, top, right and bottom. The main screen when missing |
+| `--wait` | both | In ms. `-1` is forever, and `0` when missing looks once |
+| `--in` | both | Look in this picture instead of on the screen, with a `picture:` region. For the editor |
+
 `--wait` is the node's `waitTimeoutMS`. `routd` does the repeated checking itself, so a script makes one call and gets one
-answer, however long the search takes. The panic key and stopping the space cancel it.
+answer, however long the search takes. Closing the command cancels it.
 
 ## Results
 
@@ -49,7 +60,10 @@ The answer is plain text, one `name=value` per line. AHK v2 has no JSON reader b
 found=1
 x=485
 y=240
-score=97
+width=90
+height=60
+score=97.4
+ms=3
 ```
 
 | Exit code | Meaning | In the flow |
@@ -61,24 +75,26 @@ score=97
 - `x` and `y` are the center of the match, measured from the same [origin](./windows-and-screens.md#positions) as the
   region.
 - `score` is how close the match is, from 0 to 100. A match counts when it's at least 100 minus the `tolerance`.
-- `read-text` adds `text=`, with line breaks written as `\n`.
+- `read-text` adds `text=` with everything it read, and `match=` with the part that matched. `x` and `y` are the center of
+  that part. Line breaks are written as `\n`, and a backslash as `\\`.
+- `ms` is how long the last look took.
+- An image that is larger than the region is an error.
 - New names can be added later. Existing ones never change their meaning, so older scripts and exports keep working.
 
 ## Keeping it fast
 
-- `routd` starts a tool when it's first needed and keeps it running, so models are loaded only once. It stops them when no
-  enabled space uses them.
-- Only the region is captured, not the whole screen.
-- Pictures pass between the tools through shared memory. During a run they are never written to disk.
+- A command starts `routd serve` when it isn't running, and the models stay loaded after the first use. Until `routd` also
+  runs scripts, it stops by itself after 10 unused minutes.
+- Only the region is captured, not the whole screen. Pictures are never written to disk or logged.
+- While waiting, a picture that is the same as the last one isn't searched again, and only the lines of text that changed
+  are read again.
 - Starting `routd` for each command costs some time as well. Every script calls it through one small helper function, so
   if that turns out too slow, the function can talk to `routd`'s pipe directly, with the same commands and results.
 
-If a tool crashes, `routd` starts it again and the command that was running returns an error.
-
 ## Exported scripts
 
-An export has to work without rout installed. If it uses `detectImage` or `detectText`, its folder also contains `routd`
-and the tools it needs. The script starts that copy for itself, and it closes with the script. Exports without them stay a
+An export has to work without rout installed. If it uses `detectImage` or `detectText`, its folder also contains `routd`.
+The script starts that copy for itself, and it closes with the script. Exports without them stay a
 single `.ahk`.
 
 ## Other platforms
@@ -90,6 +106,7 @@ branch on the answer the way AHK does. The result may have to come back as a Kar
 
 - How long one command takes from start to answer, compared with using the pipe.
 - Reading a command's output in AHK without a console window flashing up.
-- Which capture API is fastest, and which ones work with full-screen games.
-- How fast a 4K region is searched, and whether `score` behaves well for small images.
-- Whether virus scanners object to the tools.
+- How long a capture takes, and whether it works with full-screen games. A faster one can replace it in the `screen` library.
+- How fast a 4K region is searched.
+- That other accounts on the computer can't open the pipe.
+- Whether virus scanners object to `routd`.

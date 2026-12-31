@@ -2,6 +2,11 @@
 
 Things we want but aren't designing or building for now.
 
+## To do in the editor
+
+- [ ] **Pasting a detection node into another space** drops its screenshot. Copy the file instead
+- [ ] **Recording** actions. Needs `routd`
+
 ## Triggers
 
 For now there are only keyboard, mouse and time triggers.

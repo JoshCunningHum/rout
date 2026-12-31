@@ -6,8 +6,8 @@ Detection nodes look at the screen and leave through `found` or `notFound`.
 | --- | --- | --- |
 | `screenshotId` | image, text | The screenshot the boxes were drawn on. Optional for text |
 | `region?` | image, text | Where to look. Without it, the whole screen |
-| `target` | image, text | What to find: a smaller box inside `region`. Optional for text |
-| `text?` | text | The text to find. Without it, any text counts as found |
+| `target` | image, text | What to find: a smaller box inside `region`, in pixels of the screenshot. Optional for text |
+| `text?` | text | The text to find, as a [regular expression](./values.md#regular-expressions). Without it, any text counts as found |
 | `at`, `color` | pixel | The point to check and its color |
 | `tolerance` | image, pixel | How different a match may be, from 0 (exact) to 100 |
 | `matchCase` | text | Off by default |
@@ -21,12 +21,12 @@ Image and text nodes are set up from a screenshot:
 
 ```mermaid
 flowchart LR
-  select["Select the node"] --> key["Press the capture key"]
-  key --> which["Pick the screen, if there are several"]
-  which --> look["Draw where to look"]
+  open["Open the dialog"] --> which["Choose a screen or an open window"]
+  which --> take["Take a screenshot"]
+  take --> look["Draw where to look"]
   look --> find["Draw what to find"]
   find --> test["Test"]
-  test -. not right .-> key
+  test -. not right .-> take
 ```
 
 ```svg
@@ -54,15 +54,17 @@ flowchart LR
 </svg>
 ```
 
-1. **Select the node.** While it's selected, rout listens for the [capture key](./settings.md#detection), even when the
-   game is in front.
-2. **Press the key.** The screenshot is saved for this node. With several screens, rout asks which one to use.
-3. **Draw where to look**, which becomes `region`.
-4. **Draw what to find** inside it, which becomes `target`.
-5. **Take it again** as often as needed.
+1. **Open the dialog** with the button at the top of the node's form.
+2. **Choose what to capture:** a screen, or one of the open windows. This works even if the space and its triggers aren't
+   limited to that application.
+3. **Take a screenshot.** For a screen, rout's own windows hide first. It can also wait for the
+   [capture key](./settings.md#detection), to capture a certain moment while the game is in front.
+4. **Draw where to look**, which becomes `region`.
+5. **Draw what to find** inside it, which becomes `target`. Zoom in with the buttons or Ctrl and the mouse wheel.
+6. **Take it again** as often as needed. This keeps `target` when the new screenshot has the same size.
 
-The node can also be set to capture one application instead of a screen, picked from the open windows. This works even if
-the space and its triggers aren't limited to that application.
+A node that is copied to another space loses its screenshot and `target` there, since the screenshot belongs to the first
+space.
 
 ### The screenshot is only a basis
 
@@ -72,35 +74,62 @@ to it. For that, use a [guard](./node-structure.md#guards) or `onlyIn`.
 At run time only the boxes and the cut-out target matter: `detectImage` searches the live screen for the part inside `target`, and `detectText`
 reads the live screen inside `region`.
 
-*Proposed details:*
-
-- With several screens, all of them are captured when the key is pressed, and the question comes after. The moment isn't
-  lost while choosing.
-- Boxes are measured from what was captured: that screen, or the active window for an application. See
-  [Positions](./windows-and-screens.md#positions).
-- For `detectText`, the text inside `target` is read once and filled in as `text`, to correct if needed.
-- Taking it again keeps the boxes when the new screenshot has the same size.
+- `region` is measured from what was captured: that screen, or the active window for an application. One that was already
+  measured from something else keeps that. See [Positions](./windows-and-screens.md#positions).
+- For `detectText`, the text inside `target` is read and filled in as `text`, to correct if needed. Moving the box
+  afterwards keeps a corrected text, and drawing a new one replaces it.
 
 ## Testing
 
-*Proposed.* "Test now" in the dialog runs the detection once without running the space. It uses the same
+"Test now" in the dialog runs the detection once without running the space. It uses the same
 [command](./tools.md#commands) as the finished script, on the live screen, and shows whether it matched, where, how
 closely, and how long it took. A close miss therefore shows which tolerance would have worked. Changing the tolerance or
 a box and testing again takes a moment, with no need to start the flow.
 
+It looks once, while rout's windows are hidden. A region or tolerance that is calculated while the script runs can't be
+tested.
+
+## Finding an image
+
+The image has to be on the screen at the same size as on the screenshot. That makes a search possible that is exact and still
+fast (`src-tauri/crates/detect/src/image.rs`):
+
+- Every position is compared at full size and in color, so nothing is missed by scaling down. A position is dropped as soon
+  as it can't be the best anymore.
+- The image is split into tiles of 8 × 8 pixels, and the **worst tile** decides the score. With an average, one changed
+  digit on a large button would hardly count.
+- The best position wins. If several are equally good, it's the topmost one, then the leftmost.
+
 ## Text recognition
 
-AHK has no text recognition, so `detectText` uses the `rout-ocr` [tool](./tools.md).
+AHK has no text recognition, so `routd` reads the text with two small PP-OCR models: `PP-OCRv6_det_tiny` finds the lines, and
+`en_PP-OCRv5_rec_mobile` reads them. It reads English letters, digits, and common signs.
 
-| Engine | For | Against |
+On 158 made-up pictures of game text, small, outlined, faint, and on busy backgrounds:
+
+| Engine | Read without a mistake |
+| --- | --- |
+| **PP-OCR, v6 tiny and v5 English** | 153 |
+| PP-OCR, v5 mobile and v5 English | 152 |
+| PP-OCR, v6 small for both | 149, and slower |
+| PP-OCR, v6 tiny for both | 145 |
+| Tesseract | 109 |
+
+The models are under the Apache License 2.0, which fits version 3 of the GPL but not version 2. rout is "version 2 or later",
+so a build that contains them is distributed under version 3.
+
+## Speed
+
+Measured on an M5 Mac, without capturing the screen. Windows isn't measured yet.
+
+| | Usual | Slowest |
 | --- | --- | --- |
-| **PP-OCR mobile**, through ONNX Runtime | Small, and made for text in pictures, so it suits game screens | Comes as a separate helper program |
-| Tesseract | Well known | Made for scanned pages, weaker on game screens |
-| Windows' own OCR | Nothing to ship | Windows only, and depends on the installed languages |
+| Image, 800 × 600 region | 0.3 to 0.8 ms | 23 ms, a large plain image on an almost empty screen |
+| Image, whole 4K screen | 0.7 to 5.8 ms | 18 ms |
+| Text, one short line | 8 ms | 13.5 ms for large text |
+| Text, 800 × 600 region | 78 ms | 94 ms |
 
-*Proposed.* PP-OCR mobile. Small regions matter even more here than for images.
-
-To check before choosing: the model's size and licence, how well it reads small game text at 4K, and its speed.
+Run `bench_image` and `bench_text` in `src-tauri/crates/detect/examples` to measure again.
 
 ## To test on Windows
 

@@ -94,5 +94,12 @@ Two safety settings often depend on the app being automated, so a space can repl
 - Stop on an unexpected window
 - Click region
 
+They are in the space's own settings, along with the apps it works in ([`onlyIn`](./node-structure.md#space)). The gear on
+the canvas opens them.
+
+::: warning Ahead of the code
+There is no page for the settings of every space yet, so one that a space doesn't set is off.
+:::
+
 A space uses the setting from here until it sets its own, which can also be "off". Its choices are saved in the space's
 `overrides`.

@@ -88,7 +88,7 @@ Use `pressKeys` for hotkeys and game keys, and `typeText` for writing.
 | Kind | Parameters | Priority |
 | --- | --- | --- |
 | `focusWindow` ✗ | `find`, `waitTimeoutMS` | First |
-| `focusScreen` ✗ | `screenId` | First |
+| `focusScreen` ✗ | `screen` | First |
 
 [Windows and screens](./windows-and-screens.md) explains how they are found.
 
@@ -178,7 +178,13 @@ Raw code for one [translator](./pipeline.md#translators), such as AHK v2, for an
 **First.** Recording creates a [stack](./node-structure.md#stacks) of the normal actions above, so everything stays editable.
 That is why keys have `timings` and the mouse has saved paths.
 
-A popup asks what to record before it starts. The choices are saved in [Settings](./settings.md) for all spaces:
+The add menu starts one in three ways:
+
+- **Record** starts at once, with the last choices.
+- **Switch to and record** focuses an app first. It asks which one the first time.
+- **Record...** opens a popup with the choices below and the app to switch to.
+
+The choices are saved in [Settings](./settings.md) for all spaces:
 
 | Option | When off |
 | --- | --- |

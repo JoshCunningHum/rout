@@ -23,6 +23,7 @@ erDiagram
     text name
     integer position
     integer enabled
+    integer trigger_count
     json graph
     integer created_at
     integer updated_at
@@ -65,6 +66,9 @@ erDiagram
   }
 ```
 
+`trigger_count` is how many [triggers](./node-structure.md#triggers) start a flow in the space. It's counted on every save, so
+the sidebar can show it without reading graphs.
+
 ## Folders
 
 - Folders nest to any depth. An empty `parent_id` or `folder_id` means the top level.
@@ -85,13 +89,13 @@ Logs go away with their space, and after the number of days in [Settings](./sett
 The [screenshots](./detection.md) behind detection nodes are files in the app data folder, and the table only describes
 them. That keeps graphs small, along with saves and the [undo history](./undo-redo.md).
 
-- `captured_at` is the screen size and scaling at the time, to warn when they
-  [no longer match](./windows-and-screens.md#changing-resolution).
+- `captured_at` is where the screen and the windows on it were at the time. It tells where a `region` is on the
+  screenshot, and can be used to warn when the size [no longer matches](./windows-and-screens.md#changing-resolution).
 - `source` is the screen or application it was taken from.
 - The part inside a node's `target` is cut out when the script is built, for `routd` to search with. Exports contain only those parts, never whole
   screenshots, which can show private things.
 - Taking a screenshot again adds a new one, so undo can bring the old one back. Unused ones are deleted when the space
-  closes.
+  closes. Deleting a space deletes its screenshots too.
 
 ## Mouse paths
 

@@ -1,12 +1,12 @@
 # First editor: canvas, spaces sidebar, node details
 
-> Approved, not built yet. Start with "Where things stand", then follow the steps in order. The design pages in
-> `docs/design/` are the source of truth. Where they and the code disagree, the docs win.
+> All steps are built. Next: the user tries it, see "Verification". The design pages in `docs/design/` are the source of
+> truth. Where they and the code disagree, the docs win.
 
 ::: warning UI only
 This plan is the interface and the node canvas, plus saving what you draw. Don't build anything that runs or checks a
-space: no analyzer, problems list, formula parser, translator, script, `routd`, tools, or screenshots. Fields accept any
-text, and nothing is validated beyond what wiring needs.
+space: no analyzer, problems list, translator, script, `routd`, tools, or screenshots. Fields accept any
+text. Added later on request: conditions are checked for mistakes while typing.
 :::
 
 ## Context
@@ -30,7 +30,8 @@ judge **how it feels**: adding, wiring, changing and deleting nodes, quickly, wi
 | --- | --- |
 | Which nodes | The "First" list, see step 3 |
 | Saving | The real database, with browser storage under `just web` |
-| Wires | They only start from a node's input or output points. Dropping one on empty canvas cancels it |
+| Wires | They only start from a node's input or output points. Dropping one on empty canvas opens the add menu, and the new node is wired to it. Green and red ones come from outputs that say whether it worked |
+| Menus | Rows touch each other and the edges, with only a line between groups. Set once in `app/app.config.ts` |
 | Layout | Free-form. No automatic layout, no forced direction |
 
 Inputs sit on the left of a node and outputs on the right, as in the docs' drawings. That is only where the points are, not
@@ -104,7 +105,7 @@ a rule for where nodes go.
 `fields` lists simple inputs: text, number, choice, switch, keys, formula, variable, node, branches. The details panel is
 drawn from it, so no node needs a panel of its own.
 
-**Not now:** time trigger, stacks, groups, functions, screenshots, the condition editor with groups, and Next or Later
+**Not now:** time trigger, screenshots, the condition editor with groups, and Next or Later
 actions.
 
 ### 4. Editing core
@@ -128,21 +129,26 @@ Keep this part free of Vue Flow, so it can be tested without a browser.
 - One `CanvasNode` draws every kind from the registry, following "What a node shows": icon and category color, title, one
   line of summary, and named outputs. A disabled node is dimmed.
 - Points are easy to hit: a larger invisible area around a small dot, and a generous snapping distance.
-- Dot grid background, minimap, and zoom controls. Position and zoom are remembered per space in `localStorage`.
-- Snap to a small grid. Hold Alt while dragging to duplicate.
+- Dot grid background, minimap, and zoom controls. A space opens with everything in view.
+- Nodes move freely, without snapping. Hold Alt while dragging to duplicate.
 - An empty space shows one hint: "Double-click anywhere to add a node".
 
 **Mouse and trackpad**
 
 | Gesture | Result |
 | --- | --- |
-| Double-click the canvas | Add menu, at that spot |
-| Drag on the canvas | Select with a box |
+| Double-click the canvas, or inside a group | Add menu, at that spot. In a group, the new node joins it |
+| Drag on the canvas | Select with a box. With several nodes in it, a menu offers to group them or make them a function |
+| Drop a node on a group | Add it to the group |
 | Space + drag, middle drag, or two fingers | Pan |
 | Pinch, or Ctrl/Cmd + wheel | Zoom at the cursor |
 | Drag from an output to an input, or the reverse | Wire |
-| Drag the end of a wire | Reconnect. Dropping it on the canvas removes it |
-| Double-click a node | Open the details panel on its first field |
+| Drag on the canvas while picking a Go to's target | Pan |
+| Drop a wire on a function's border | Add a point there, already wired |
+| Drag or double-click the name of a point | Move it along the border, or rename it |
+| Drag a wire | Reconnect. The end nearest to the mouse stays, the other one moves. Dropping it on the canvas cancels. A right-click there while dragging opens the add menu, and the new node takes the place of the end that moves |
+| Double-click a node | Open its form beside it, on the first field |
+| Double-click a node's name | Rename it in place |
 | Right-click | Menu for the canvas, node or wire |
 
 **Keyboard** (`defineShortcuts`; ignored while typing in a field)
@@ -158,7 +164,7 @@ Keep this part free of Vue Flow, so it can be tested without a browser.
 | `F2` | Rename the node in place |
 | `E` | Turn the selection on or off |
 | `Shift+1`, `Shift+2`, `Ctrl/Cmd+0` | Fit everything, fit the selection, 100% |
-| `Ctrl/Cmd+B`, `Ctrl/Cmd+I` | Toggle the left and right sidebars |
+| `Ctrl/Cmd+B` | Toggle the sidebar |
 | `?` | List the shortcuts |
 
 - The add menu is a searchable list grouped by category. Arrows and Enter pick, and the last used nodes come first. The new
@@ -178,6 +184,9 @@ Keep this part free of Vue Flow, so it can be tested without a browser.
 - Collapsed, it shows icons only. Route: `/spaces/[id]`. `/` opens the last used space, or creates the first one.
 
 ### 7. Right sidebar and its own window
+
+> Replaced: there is no right sidebar anymore. A node's form floats beside it (`CanvasNodeForm.vue`), each node can have
+> its own window (`use-details-windows.ts`), and variables are behind a button in the canvas toolbar.
 
 - `app/components/details/NodeDetails.vue` draws the `fields` of the selected node, with its title and on/off switch.
 - Nothing selected: the space's name and its variables (add, rename, type, initial value, delete). Several selected: the
@@ -218,6 +227,5 @@ since feedback on the feel may change them. Step 8 grows along the way.
 
 ## To decide after trying it
 
-- Should dropping a wire on empty canvas open the add menu?
 - Should a node dropped onto a wire insert itself into it?
 - Should points be allowed on any side of a node?

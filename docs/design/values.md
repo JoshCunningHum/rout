@@ -20,8 +20,8 @@ Formulas look like JavaScript, with `$` in front of variables.
 | `text` | `'gg wp'` | Single or double quotes |
 | `number` | `42`, `0.5` | |
 | `boolean` | `true` | Also the result of any condition |
-| `position` | `position(100, 200)` | Knows [what it's measured from](./windows-and-screens.md#positions) |
-| `region` | `region(0, 0, 400, 300)` | Left, top, right, bottom, measured like a position |
+| `position` | `[100, 200]`, `position(100, 200)` | Knows [what it's measured from](./windows-and-screens.md#positions) |
+| `region` | `[0, 0, 400, 300]`, `region(0, 0, 400, 300)` | Left, top, right, bottom, measured like a position |
 | `color` | `#ff8800` | |
 | `list` | `[1, 2, 3]` | Can hold any type, including other lists |
 
@@ -34,10 +34,11 @@ initial value when the script [restarts](./running.md#editing-a-live-space).
 
 | Operators | Work on |
 | --- | --- |
-| `+` | Two numbers, two positions, or joining when either side is text |
-| `-` | Two numbers or two positions |
-| `*` `/` `%` | Numbers. `*` and `/` also scale a position by a number |
+| `+` | Two numbers, two positions, two regions, or joining when either side is text |
+| `-` | Two numbers, two positions or two regions. In front of one, it turns the sign around |
+| `*` `/` `%` | Numbers. `*` and `/` also scale a position or region by a number |
 | `==` `!=` | Two values of the same type. Text ignores upper and lower case |
+| `contains` `startsWith` `endsWith` | Text, such as `$title contains 'Ranked'` |
 | `<` `<=` `>` `>=` | Numbers |
 | `&&` `\|\|` `!` | Booleans |
 | `$list[0]` | One item of a list, counted from 0 |
@@ -47,6 +48,26 @@ Joining turns the other side into text, whatever its type: `'At ' + $pos` gives 
 That is the only automatic conversion, which is where rout differs from JavaScript. `'5' * 2` and `'5' == 5` are errors
 that suggest `to_number()`. Text read from the screen looks like a number easily, and a silent mix-up is hard to find.
 
+They are worked out in the usual order: `( )`, then `*` `/` `%`, then `+` `-`, then comparisons, `&&` and `||`. Operators
+in the same group go from left to right.
+
+### Calculating with positions and regions
+
+`[x, y]` is a position and `[left, top, right, bottom]` a region. Each number can be a formula of its own:
+
+```txt
+$mouse_pos + [-10, $offset]
+([0, 0] + $target) / 2
+$area + [-5, -5, 5, 5]
+```
+
+- `+` and `-` work on each number with its counterpart, so both sides need the same size.
+- `*` and `/` apply one number to all of them.
+- In a calculation, `[ ]` takes over what the other side is measured from. On its own, it's measured from the focused
+  window, like `position(x, y)`.
+- The same text is a list where nothing asks for a position or region, such as in `length([1, 2, 3])`.
+- The wrong number of values, or a value that isn't a number, is a mistake.
+
 ## Functions
 
 | Group | Functions |
@@ -55,11 +76,13 @@ that suggest `to_number()`. Text read from the screen looks like a number easily
 | Text | `length(text)` `upper(text)` `lower(text)` `trim(text)` `replace(text, find, with)` `slice(text, start, end)` |
 | Matching | `equals_exact(a, b)` `regex_test(text, pattern)` `regex_match(text, pattern, group)` |
 | Convert | `to_text(value)` `to_number(text, fallback)` |
-| Position | `position(x, y)` `get_x(pos)` `get_y(pos)` `distance(a, b)` |
-| Region | `region(left, top, right, bottom)` `center(region)` `width(region)` `height(region)` `random_point(region)` `contains_point(region, pos)` |
+| Position | `position(x, y, from)` `get_x(pos)` `get_y(pos)` `distance(a, b)` |
+| Region | `region(left, top, right, bottom, from)` `center(region)` `width(region)` `height(region)` `random_point(region)` `contains_point(region, pos)` |
 | Color | `red(color)` `green(color)` `blue(color)` |
 | List | `length(list)` `push(list, item)` `set_at(list, index, item)` `remove_at(list, index)` `includes(list, item)` `join(list, separator)` `split(text, separator)` |
 | Live | `mouse_position()` `pixel_color(pos)` `key_down(key)` `active_window_title()` `active_window_exe()` `now()` `hour()` `minute()` `weekday()` |
+
+`from` can be left out. See [Positions](./windows-and-screens.md#positions).
 
 Functions return a new value and never change a variable. Only Set Var does. To add to a list, set
 `$list` to `push($list, 5)`.
@@ -78,6 +101,18 @@ The field works like a code editor:
 - Inside a function, a hint shows its parameters.
 - Mistakes are underlined while typing, with the reason.
 - Types that fit the field are listed first. A `wait` offers numbers before text.
+
+## What is checked
+
+Every field is checked while editing (`app/lib/nodes/validation.ts`). A mistake is still saved as typed. The field shows
+the reason, and the node gets a red mark.
+
+- A formula has to give the type its field needs, so a text variable in a position field is an error.
+- A plain number has to be within the field's limits. What a formula gives is only known when it runs.
+- A case of a Switch has to fit its operator and the Switch's value.
+- "Save … to" needs a variable of the type that is saved.
+- A variable's name has letters, digits and `_`, doesn't start with a digit, and is used once.
+- Something empty isn't marked, so a new node doesn't start out with errors.
 
 ## How it's stored
 

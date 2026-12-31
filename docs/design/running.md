@@ -12,21 +12,22 @@ flowchart LR
   daemon -- state and logs --> app
   daemon --> s1["Script: space A"]
   daemon --> s2["Script: space B"]
-  daemon --> tools["Tools"]
 ```
 
 | | rout app | `routd` |
 | --- | --- | --- |
-| Job | Editor, analyzer, translators, settings | Starts, stops and watches scripts, and runs their [tools](./tools.md) |
+| Job | Editor, analyzer, translators, settings | Starts, stops and watches scripts, and [finds images and text](./tools.md) for them |
 | Built with | Tauri and Nuxt | A small Rust program with no window, only a tray icon |
 | Runs | While the window is open | From sign-in, or the first launch, until you quit |
 
 - **Signing in** to Windows starts `routd` and the enabled spaces, without the window. This can be turned off in
   [Settings](./settings.md#general).
 - **Closing the window** ends the app and frees its memory. Enabled spaces keep running.
-- **Quitting rout**, from the app or the tray icon, stops every script and tool, and then `routd`. Nothing is left behind.
+- **Quitting rout**, from the app or the tray icon, stops every script, and then `routd`. Nothing is left behind.
 
 ### Commands
+
+> For now only `serve`, `quit`, `find-image` and `read-text` exist. A command starts `routd serve` when it isn't running.
 
 `routd` is one program with two uses: `routd serve` is the daemon, and the other commands send it a request and exit.
 
@@ -38,8 +39,8 @@ flowchart LR
 | `routd panic` | Same as pressing the panic key |
 | `routd status` | List the spaces and their states |
 | `routd watch` | Keep printing state changes and log lines as JSON, for the app |
-| `routd quit` | Stop every script and tool, then the daemon |
-| `routd capture`, `find-image`, `read-text` | Used by scripts and the editor. See [Tools](./tools.md#commands) |
+| `routd quit` | Stop every script, then the daemon |
+| `routd find-image`, `read-text` | Used by scripts and the editor. See [Tools](./tools.md#commands) |
 
 - Commands travel over a local pipe that only your user account can open, not a network port.
 - `routd` can't translate a graph. The app saves each finished script in the app data folder, and `routd` only runs

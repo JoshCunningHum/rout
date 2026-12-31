@@ -25,7 +25,7 @@ Apache 2.0.
 
 | Area | Problem in Macronaut | What rout should do |
 | --- | --- | --- |
-| Output | Scripts are its own JSON files | Export a space as an `.ahk` that runs without rout, in a folder with [`routd` and its tools](./design/tools.md#exported-scripts) when it uses image or text detection |
+| Output | Scripts are its own JSON files | Export a space as an `.ahk` that runs without rout, in a folder with [`routd`](./design/tools.md#exported-scripts) when it uses image or text detection |
 | Triggers | Hotkeys and a Play button | Trigger nodes: keyboard, mouse and time. Others are in the [backlog](./backlog.md) |
 | Variables | No global variables for things like a saved mouse position | Variables that any node in the space can read and write (positions, text, numbers, and so on) |
 | Coordinate picker | Buggy; no full multi-monitor support | Picker that works across every screen |
@@ -91,7 +91,7 @@ versioned JSON, so older spaces can be migrated. See [Storage](./design/storage.
 | --- | --- |
 | Desktop shell | Tauri v2 (Rust) |
 | Background process | `routd`, a small Rust program that runs the scripts |
-| [Tools](./design/tools.md) | `rout-capture`, `rout-match` and `rout-ocr`, called through `routd` |
+| [Tools](./design/tools.md) | Finding images and text, through `routd`'s commands |
 | UI | Nuxt 4 as a static SPA, Nuxt UI, Tailwind CSS |
 | Node editor | Vue Flow v2 (`@xyflow/vue`) |
 | Database | SQLite through `tauri-plugin-sql`, with Drizzle ORM |
@@ -106,7 +106,7 @@ TypeScript that can be tested anywhere, while pickers, detection and running nee
 
 ## Open questions
 
-- **Engines for the tools:** [suggested](./design/tools.md), not tested yet.
+- **Finding images and text:** [built](./design/detection.md#speed) and measured on a Mac, not tested on Windows yet.
 - **Licence check:** before the first release, check what bundling AHK requires and that every dependency's licence fits.
 
 ## Not in scope for now

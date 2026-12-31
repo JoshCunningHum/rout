@@ -36,9 +36,15 @@ The same type is used in three places:
 | A space's [`onlyIn`](./node-structure.md#space) | Any of them may be active |
 | The active window [condition](./conditions.md) | Any of them may be active |
 
-The editor has a picker that lists the open windows and fills these fields in.
+The editor has a picker that lists the open windows. It fills in the program only, since titles often change while a window
+is open. The titles of open windows are suggested while typing. The class is typed by hand for now.
 
 ## Screens
+
+::: warning Ahead of the code
+Screens are remembered by name for now, the same one formulas use. Two identical monitors are only told apart by their
+order, so they can swap. The list of every screen rout has seen, and names you can change, come later.
+:::
 
 rout remembers every screen it has seen, along with a name you can change. Nodes point at the remembered screen, never at
 "screen 2", because Windows can renumber screens when something is plugged in.
@@ -60,13 +66,26 @@ go to it. If the screen has no window, only the cursor moves.
 
 A position is `x`, `y` and an `origin`, the place it's measured from:
 
-| Origin | Good for |
-| --- | --- |
-| A screen | Full-screen games. The default when picking a point |
-| The active window | Apps and games in a window that can move |
-| The whole desktop | Points that don't belong to either |
+| Origin | In a formula | Good for |
+| --- | --- | --- |
+| The window that is focused when the script runs | `position(40, 80)` | Apps and games in a window that can move. The default |
+| A screen | `position(1200, 640, 'main')`, or its name, such as `'DELL U2720Q'` | Full-screen games |
+| The whole desktop | `position(-500, 200, 'desktop')` | Points that don't belong to either |
 
-Regions work the same way, including a mouse trigger's `range` and a detection's `region`.
+Regions work the same way, including a mouse trigger's `range` and a detection's `region`: `region(left, top, right, bottom, 'main')`.
+`right` and `bottom` are the first pixels outside.
+
+### Picking
+
+The buttons at a coordinate field hide rout, freeze every screen as a picture, and let you click a point or draw an area on
+it. The picture can also be taken with the [capture key](./settings.md#detection), or of a single window. Pictures only stay
+in memory while picking.
+
+The window under the point is what it's measured from, unless the bar at the bottom says Screen or Desktop. An area belongs
+to the window under its center.
+
+`main` is always the main screen. Other screens go by their own name, and a second one with the same name gets ` 2`. Names you
+can change come with the [`screens`](./storage.md#screens) table.
 
 - On the desktop, `x` and `y` can be negative, because a screen can sit left of or above the main one.
 - Calculations keep the origin of the first position, so `$pos + position(10, 0)` stays on the same screen.
@@ -80,6 +99,8 @@ captured at, and the analyzer warns when the current screen differs.
 
 ## To verify in AHK
 
+- That a window's corner is the same for the picker and for AHK. The picker leaves out the invisible border that Windows
+  puts around a window, and AHK may count it.
 - How to read a screen's hardware identity, including in an exported script.
 - That positions stay correct when screens use different scaling.
 - Whether activating a window always works, since Windows can refuse to change focus.

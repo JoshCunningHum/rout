@@ -7,8 +7,9 @@ The types are in `app/types/space.ts`, the shared constants in `app/constants/no
 `app/lib/db/schema.ts`.
 
 ::: warning Ahead of the code
-`enabled`, groups, comments, detection, `onlyIn`, node labels, [conditions](./conditions.md) with branches, 
-[formulas](./values.md) and most [actions](./actions.md) are designed here but not in the code yet.
+The code has the nodes marked **First** in [Actions](./actions.md), plus If, Switch, Loop, Go to, End, groups, functions,
+calls and comments. `triggerTime` is designed here but not in the code yet. [Formulas](./values.md) are saved as the text you typed. Conditions are
+already checked for mistakes (`app/lib/formula/`), but nothing is saved as a tree yet.
 :::
 
 ## Space
@@ -98,18 +99,11 @@ classDiagram
   class TriggerMouse {
     button
     modifiers
-    range?: ScreenRange
-    insideRange
+    where
+    range?: Value
   }
   class TriggerTime {
     schedule
-  }
-  class ScreenRange {
-    origin
-    minX
-    maxX
-    minY
-    maxY
   }
   class Action {
     <<abstract>>
@@ -135,15 +129,16 @@ classDiagram
     target?
   }
   class Group {
-    size
+    color?
+    size?
   }
   class Comment {
     text
     size
   }
   class FunctionBox {
-    name
-    size
+    color?
+    size?
     points: FunctionPoint[]
   }
   class FunctionPoint {
@@ -159,7 +154,6 @@ classDiagram
   Trigger <|-- TriggerKey
   Trigger <|-- TriggerMouse
   Trigger <|-- TriggerTime
-  TriggerMouse *-- "0..1" ScreenRange
   CanvasNode <|-- Action
   CanvasNode <|-- Detection
   Detection <|-- DetectImage
@@ -184,7 +178,7 @@ classDiagram
 | Kind | Inputs | Outputs | Stackable | Fields |
 | --- | --- | --- | --- | --- |
 | `triggerKey` | `in` (optional) | `out` | no | `keys`, `waitTimeoutMS` |
-| `triggerMouse` | `in` (optional) | `out` | no | `button`, `modifiers`, `range?`, `insideRange`, `waitTimeoutMS` |
+| `triggerMouse` | `in` (optional) | `out` | no | `button`, `modifiers`, `where`, `range?`, `waitTimeoutMS` |
 | `triggerTime` | `in` (optional) | `out` | no | `schedule`, `waitTimeoutMS` |
 | [Actions](./actions.md) | `in` | `out`, and `failed` if they can fail | without `failed` | [listed here](./actions.md) |
 | `detectImage` | `in` | `found`, `notFound` | no | `screenshotId`, `target`, `region?`, `tolerance` |
@@ -195,9 +189,9 @@ classDiagram
 | `loop` | `in` | `body`, `done` | no | `repeat` (count, forever, while) |
 | `end` | `in` | none | no | none |
 | `goTo` | `in` | none | no | `target?` (node and input) |
-| `group` | none | none | no | `size` |
+| `group` | none | none | no | `color?`, `size?` |
 | `comment` | none | none | no | `text`, `size` |
-| `function` | its `in` points | its `out` points | no | `name`, `size`, `points` |
+| `function` | its `in` points | its `out` points | no | `color?`, `size?`, `points` |
 | `functionCall` | the function's `in` points | the function's `out` points | no | `functionId` |
 
 Handles are worked out from the kind (or the function's points, or an If or Switch's rows), never stored. Later
@@ -211,8 +205,9 @@ Nodes stay small on the canvas, like a function call: enough to follow the flow,
 - **one line** of summary at most, such as `<C-s>` or `Wait 500 ms`
 - its **outputs by name**, when it has more than one
 
-Everything else is edited in a dialog, opened by double-clicking the node. If, Switch, detection and script nodes need it
-most. The dialog isn't part of the graph.
+Everything else is edited in a form beside the node, opened with a double-click or the Edit button below it. The form can
+also open in its own window, which stays on that node, so several nodes can be edited at the same time.
+The more complex ones, such as If, Switch, detection and script nodes, get a dialog later. Neither is part of the graph.
 
 ### Categories
 
@@ -246,6 +241,7 @@ What leads into a trigger decides what it does:
 
 A space can have as many triggers as needed. The editor lists every trigger that starts a flow, and picking one moves the
 canvas to it. The list shows the trigger's `label`, or its keys or button when it has none.
+A Go to counts as a wire here. The sidebar shows how many there are next to each space.
 
 ### Guards
 
@@ -318,9 +314,8 @@ Sequences use AHK's default behavior, with no option to change it for now:
 
 `button` can be left, right, middle, 4 or 5.
 
-`range` limits where the click counts, as `minX`, `maxX`, `minY` and `maxY`, measured from an
-[origin](./windows-and-screens.md#positions) such as a screen or the active window. With `insideRange` on, the trigger only
-fires inside that area; with it off, only outside. Without a range it fires anywhere.
+`where` is `anywhere`, `inside` or `outside`. The last two use `range`, a region measured from an
+[origin](./windows-and-screens.md#positions) such as a screen or the focused window.
 
 ### Time
 
@@ -376,7 +371,27 @@ in the same space.
 ```
 
 Points are part of the box, not nodes. Each one is stored in the box's `points` with a label, a direction and an
-`offset`, its position as a percentage of the box height. Dragging a point along the border only changes its `offset`.
+`offset`, its position as a percentage of the box height. Moving a point along the border only changes its `offset`.
+
+The box works like a [group](#groups-and-comments): it fits its nodes, and nodes join and leave it in the same ways. Its
+name is its `label`. Unlike a group, it stays when it's empty.
+
+**Points come from wires.** After every change, the editor (`app/lib/editor/functions.ts`) looks at both ends of each wire:
+
+- One that crosses the border is split in two, with a point in between. That covers creating a function from nodes,
+  dropping a wired node into it, and wiring straight across.
+- Wires to the same input point share one point. Wires to different inputs of the same node each get their own.
+- A point without any wires is used before a new one is added. A new function has one input, `in`, and no output.
+- When both ends are on the same side again, such as after a node leaves, the two halves become one wire. The point stays.
+
+Points can also be added by dropping a wire on the border, or in the form of the function.
+
+**Calls** have the name and points of their function, so they follow every change to it. A point that is removed takes its
+wires on the box and on every call with it. When a call switches to another function, wires stay on points with the same
+label. A call to a deleted function is an error, and has no points.
+
+**Replace with a call** puts a call where the box is and moves every outside wire to it, along with any Go to that
+continues there. The box then has no wires outside, and can go anywhere.
 
 Functions have no parameters. They read and write the space's variables.
 
@@ -384,6 +399,16 @@ Functions have no parameters. They read and write the space's variables.
 
 A **group** only tidies the canvas. It is a container like the function box, but without points, a name to call or any
 effect on the script. Edges cross its border freely, and moving it moves what's inside.
+
+- **Members:** a node names its group in `parentId`. Positions are always on the canvas itself, so joining, leaving and
+  stacking never have to convert them. A stack is always in one group as a whole.
+- **Size:** the box is worked out from its nodes, with room around them, so it grows and shrinks with them. `size`,
+  starting at `position`, is the smallest it gets, and is only there after using its handles.
+- **Joining:** dropping, adding, pasting or stacking a node there. Dragging a member outward makes the group bigger, so
+  leaving goes through the node's menu or its form.
+- **Copies** bring everything inside and the wires between them, but not the wires to other nodes.
+- **Deleting** it deletes everything inside, and ungrouping only removes the box. An empty group is removed.
+- **Color:** a name such as `blue`, so a theme can pick the shade. Missing is gray.
 
 | | Holds | Runs as | Reusable |
 | --- | --- | --- | --- |
@@ -408,7 +433,7 @@ Fields that can change while a flow runs hold a formula, such as `$laps + 1`. Se
 These hold for every saved graph. The editor has to enforce them.
 
 - **Function points:** inputs sit on the left border and outputs on the right, as in the draft. `offset` is a
-  percentage of the box height. Points on one side stay at least 10 px apart, which also limits how far the box
+  percentage of the box height. Points on one side are drawn at least 24 px apart, which also limits how far the box
   can shrink.
 - **Function wiring:** a point joins outside to inside. For an `in` point, the outside edge targets it and an
   inside edge starts from it; an `out` point is the reverse. No edge crosses the border any other way.
@@ -419,23 +444,45 @@ These hold for every saved graph. The editor has to enforce them.
 - **Go to:** the target is any input in the same space, including an earlier one or one inside a stack. It can't cross a
   function's border in either direction.
 
+## Wires
+
+- A wire going forward is a curve. One going back to an earlier node has square turns and passes above, below or between
+  the nodes on its way. Only its level part avoids nodes.
+- The outputs `found` and `out` next to a `failed` are green, `notFound` and `failed` are red, and the rest is gray.
+
 ## Stacks
 
 A stack is only a way to draw a chain: the nodes snap together and the wires between them are hidden. Underneath they are
 still ordinary nodes and edges, so stacking never changes what a script does.
 
 - An edge with `stacked` on is drawn as two nodes snapped together. There is no stack node.
-- Only nodes with exactly one input and one output can be stacked. That leaves out actions with a `failed` output.
-- Only the first node of a stack can have other wires coming in. To jump into the middle, use a Go to.
-- The first node's `position` places the whole stack. The others are drawn below it, in order.
-- **Breaking a stack** removes the edge at the gap, so the two parts end up unconnected. The lower part gets the position
-  it was drawn at.
+- Nodes with one input and one output can be anywhere in a stack. Triggers can only be the first, and Go to and End only
+  the last. Nodes with several outputs can't be stacked, which leaves out actions with a `failed` output.
+- Only the first node shows its input and only the last its output, so no other wires go into the middle. To jump there,
+  use a Go to.
+- The first node's `position` places the whole stack. The others are drawn below it, in order, and their own saved
+  positions don't count.
+- Dragging any node moves the whole stack. A whole stack can be dropped onto another one.
+- A node has to be dragged over another one before the ghost shows. Getting close isn't enough.
+- **Breaking a stack** removes the edge at the gap, with the × buttons that show on hover. The two parts end up
+  unconnected, and the lower one moves down 20 px. Deleting a node in the middle also splits it, and both parts stay put.
+
+Dropping a node or a stack on another moves the target's wires to it:
+
+| Dropped | The target's wires | The dropped one's own wires |
+| --- | --- | --- |
+| On top | Wires into the target now go into the dropped one | Output removed. Input kept only if the target had none |
+| At the bottom | The target's output now leaves from the dropped one | Input removed. Output kept only if the target had none |
+| In between | Stay | All removed |
+
+A Go to or End at the bottom has no output to take over, so the target's output wire is removed.
 
 ## Storage
 
 The graph is one JSON value, typed `SpaceGraph`, in the space's row. [Storage](./storage.md) covers the tables. Saving is
 a single write, which avoids the SQL plugin's lack of transactions across calls. `graph.version` lets
-us migrate old graphs. The shape maps directly onto Vue Flow: `kind` becomes `type`, `parentId` is the same.
+us migrate old graphs. The shape maps directly onto Vue Flow: `kind` becomes `type`, `parentId` stays
+out of it, since positions are on the canvas and not inside the [group](#groups-and-comments).
 
 ## Known limits
 

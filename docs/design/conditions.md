@@ -61,7 +61,8 @@ A condition is one of:
 
 `($health < 60) AND ($mode == 2 OR game.exe is active)` is an `all` group holding a compare and an `any` group.
 
-Short combinations can also be typed in one row with `&&`, `||` and `!`. Groups are easier to read once there are more than
+Short combinations can also be typed in one row with `&&`, `||` and `!`. Text can also be compared with
+`contains`, `startsWith` and `endsWith` there. Groups are easier to read once there are more than
 two or three.
 
 Loops that run "while" something is true use the same conditions.
@@ -105,6 +106,12 @@ kind.
 
 On the canvas, both nodes [stay compact](./node-structure.md#what-a-node-shows): a title and one named output per branch.
 The conditions are edited in a dialog, which isn't a node.
+
+::: warning Ahead of the code
+There is no dialog yet. Branches are edited in the node's form, where a condition is typed as one
+[formula](./values.md), such as `$health < $low + 50 && !$paused`. Mistakes show under it, but it's saved either way. A loop's
+"while" works the same. Not there yet: groups as blocks, the active window, and converting between If and Switch.
+:::
 
 ```svg
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 410" role="img" aria-label="Compact If and Switch nodes on the canvas, and the separate dialog that edits the branches of one" font-family="system-ui, sans-serif" font-size="13" fill="currentColor">
