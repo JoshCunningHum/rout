@@ -30,6 +30,10 @@ export const spaces = sqliteTable('spaces', {
   // Counted on every save, so the list doesn't have to read graphs. Empty until then for older spaces.
   triggerCount: integer('trigger_count'),
   graph: text('graph', { mode: 'json' }).$type<SpaceGraph>().notNull(),
+  // An id for every version that was exported, oldest first, also the ones from before an import.
+  versions: text('versions', { mode: 'json' }).$type<string[]>().notNull().default([]),
+  // Whether it's different from the last of them.
+  changed: integer('changed', { mode: 'boolean' }).notNull().default(true),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull()
 })
