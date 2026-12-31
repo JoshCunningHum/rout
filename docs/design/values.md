@@ -87,6 +87,13 @@ $area + [-5, -5, 5, 5]
 `?` in the editor opens a list of all of them, with what they do and an example. Those texts are in
 `app/lib/formula/functions.ts`.
 
+These work the same in every script, whatever the language behind it does:
+
+- `now()` is in milliseconds.
+- `weekday()` goes from 0 for Sunday to 6 for Saturday.
+- `random(min, max)` has decimals. `round(random(1, 6))` gives whole numbers, with 1 and 6 half as often as the others.
+- `slice(text, start, end)` counts from 0 and leaves out the character at `end`.
+
 Functions return a new value and never change a variable. Only Set Var does. To add to a list, set
 `$list` to `push($list, 5)`.
 

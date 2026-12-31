@@ -129,18 +129,30 @@ Limits come from the space's `onlyIn` and from guards.
 
 ## Optimizing
 
-Graphs are drawn to be readable, so they can repeat themselves. The optimizer removes the repetition without changing what
-the script does.
+Graphs are drawn to be readable, so they can repeat themselves. The optimizer (`app/lib/analyzer/optimize.ts`) removes the
+repetition without changing what the script does. It runs for the [program view](#reading-it) and for a script, not after
+every edit.
 
 | In the graph | In the program |
 | --- | --- |
 | Several triggers behind the same condition | One shared guard |
 | The space's `onlyIn` and a guard for the same app | Checked once |
-| Sequences with the same start, such as `gd` and `gr` | One wait for either key |
-| Functions and variables nothing uses | Left out |
+| Functions, steps and variables nothing uses | Left out |
+| `2 * 500` | `1000`. Only plain numbers, text, and true or false |
+| A variable that nothing sets | Its first value |
+| End | A step that nothing comes after |
+| A branch that can never match, such as `1 > 2` | Left out. An If with one way left becomes a link |
+| A trigger behind a guard that never holds | Left out |
+| Fixed waits after each other | One wait, unless something else leads to the second one |
 
-Ten Ifs for the same game therefore become a single `#HotIf` block in AHK. Every step keeps the `nodeId` of its node, so
-logs and highlighting still work.
+Sequences with the same start, such as `gd` and `gr`, are joined by the translator instead, since that also has to work
+between spaces.
+
+- **What can change stays:** `random()`, `mouse_position()` and any variable that something sets are never worked out, even when
+  it's only set once.
+- **Mistakes stay:** dividing by zero still ends the flow when it gets there.
+- **Script nodes** can use variables as `vars.health`, so those count as used. With something like `vars.%name%`, all of them do.
+- **Origins stay:** a joined wait keeps the ids of all its nodes, so logs and highlighting still work.
 
 ## Program
 
@@ -194,6 +206,12 @@ to change every translator. Each step keeps the ids of the nodes it came from, f
 - **A guard** is one condition. A lower output of an If also needs the rows above it to fail.
 
 There is no program when there are errors, or when nothing is reachable.
+
+### Reading it
+
+**Program** in the toolbar, also at the end of the problem list, shows the program as numbered lines: a block for each trigger with
+what it needs, one for steps that several triggers get to, then one for each function. `→ 5` is where a line goes on when that isn't the next line. **Before** and
+**After** show it without and with the optimizer. Picking a line moves the canvas to its node. With errors, it lists those instead.
 
 ## Translators
 
