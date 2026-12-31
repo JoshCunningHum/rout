@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { checkFormula } from '~/lib/formula/check'
 import { parseFormula } from '~/lib/formula/parse'
 import { cutAt, highlight } from '~/lib/formula/highlight'
+import { FUNCTION_GROUPS, FUNCTIONS } from '~/lib/formula/functions'
 import { suggest } from '~/lib/formula/suggest'
 
 const variables = [
@@ -128,6 +129,20 @@ describe('suggestions', () => {
   it('lists variables after $, and functions after letters', () => {
     expect(suggest('$he', 3, variables)).toMatchObject({ start: 0, end: 3, items: [{ insert: '$health' }] })
     expect(suggest('1 < to_n', 8, variables)?.items[0]).toMatchObject({ insert: 'to_number()', cursor: 10 })
+  })
+
+  it('explains functions and operators', () => {
+    expect(suggest('slic', 4, variables)?.items[0]?.help).toMatchObject({ title: 'slice(text: text, start: number, end?: number)', type: 'text' })
+    expect(suggest('contai', 6, variables)?.items[0]?.help?.type).toBe('boolean')
+    expect(suggest('$he', 3, variables)?.items[0]?.help).toBeUndefined()
+  })
+
+  it('has an example that works for each function, and lists none twice', () => {
+    for (const [name, { example }] of Object.entries(FUNCTIONS)) {
+      expect(checkFormula(example, []).error, example).toBeUndefined()
+      expect(example).toContain(`${name}(`)
+    }
+    expect(FUNCTION_GROUPS.flatMap(({ functions }) => Object.keys(functions))).toHaveLength(Object.keys(FUNCTIONS).length)
   })
 
   it('stays away inside quotes and after a finished word', () => {
