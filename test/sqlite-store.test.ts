@@ -52,3 +52,23 @@ describe('trigger counts', () => {
     expect(await db.select({ count: spaces.triggerCount }).from(spaces).where(eq(spaces.id, 'old'))).toEqual([{ count: 3 }])
   })
 })
+
+describe('mouse paths', () => {
+  it('belong to their space', async () => {
+    const { sqlite, db } = await openDb()
+    await migrate(sqlite)
+    const store = createSqliteStore(db)
+    const [one, other] = [await store.createSpace('One', null), await store.createSpace('Other', null)]
+    const path = (id: string) => ({ id, origin: { kind: 'window' } as const, rate: 500, points: '1,2,3,4' })
+    const placed = { ...path('d'), place: { corner: { x: 1, y: 2 }, screens: [{ name: 'main', left: 0, top: 0, width: 9, height: 9 }] } }
+    await store.savePaths(other.id, [placed])
+    expect(await store.loadPaths(other.id)).toEqual([placed])
+    await store.savePaths(one.id, [path('a'), path('b')])
+    // Again, after a save that failed halfway.
+    await store.savePaths(one.id, [path('a')])
+    await store.savePaths(other.id, [path('c')])
+    expect(await store.loadPaths(one.id)).toEqual([path('a'), path('b')])
+    await store.deletePaths(['a'])
+    expect(await store.loadPaths(one.id)).toEqual([path('b')])
+  })
+})
