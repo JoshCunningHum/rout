@@ -26,9 +26,14 @@ up: routd
 models:
     bun scripts/fetch-models.ts
 
-# Build routd, the program that does the searching, next to the app
+# Download the AutoHotkey that runs the spaces (only on Windows, skips it when it's already there)
 [group('dev')]
-routd: models
+ahk:
+    bun scripts/fetch-ahk.ts
+
+# Build routd, the program that runs the spaces and does the searching, next to the app
+[group('dev')]
+routd: models ahk
     bun scripts/build-routd.ts
 
 # Serve only the UI in a browser (no Tauri, so no database)
@@ -145,10 +150,19 @@ check: lint typecheck db-check test test-rust
 
 # Build the release app and installers for this OS
 [group('build')]
+[unix]
 build: models
     bun scripts/licenses.ts
     bun scripts/build-routd.ts --release
     bun tauri build --config src-tauri/tauri.bundle.conf.json
+
+# Build the release app and installers for this OS
+[group('build')]
+[windows]
+build: models ahk
+    bun scripts/licenses.ts
+    bun scripts/build-routd.ts --release
+    bun tauri build --config src-tauri/tauri.bundle.conf.json --config src-tauri/tauri.bundle.windows.conf.json
 
 # Remove build output (Nuxt and the Rust target folder)
 [group('build')]

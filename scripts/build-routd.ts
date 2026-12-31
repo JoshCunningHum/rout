@@ -15,6 +15,13 @@ if (existsSync(built)) spawnSync(built, ['quit'], { stdio: 'ignore' })
 const { status } = spawnSync('cargo', ['build', '-p', 'routd', ...(release ? ['--release'] : [])], { cwd: root, stdio: 'inherit' })
 if (status !== 0) process.exit(status ?? 1)
 
+// The AHK that routd runs the spaces with, from scripts/fetch-ahk.ts.
+const ahk = join(root, 'binaries/AutoHotkey64.exe')
+if (process.platform === 'win32') {
+  if (!existsSync(ahk)) throw new Error('AutoHotkey is missing. Run `bun scripts/fetch-ahk.ts` first')
+  copyFileSync(ahk, join(root, 'target', release ? 'release' : 'debug', 'AutoHotkey64.exe'))
+}
+
 if (release) {
   const { stdout } = spawnSync('rustc', ['-vV'], { encoding: 'utf8' })
   const target = /^host: (\S+)$/m.exec(stdout)?.[1]

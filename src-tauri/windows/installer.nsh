@@ -4,6 +4,27 @@
 !define VC_RUNTIME_MINOR 52
 !define VC_RUNTIME_URL "https://aka.ms/vc14/vc_redist.x64.exe"
 
+; Windows can't replace or delete a program that is running. This stops the spaces too, so no key stays held down.
+!macro QUIT_ROUTD
+  ${If} ${FileExists} "$INSTDIR\routd.exe"
+    DetailPrint "Stopping the spaces"
+    nsExec::Exec '"$INSTDIR\routd.exe" quit'
+    Pop $0
+  ${EndIf}
+!macroend
+
+!macro NSIS_HOOK_PREINSTALL
+  Push $0
+  !insertmacro QUIT_ROUTD
+  Pop $0
+!macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  Push $0
+  !insertmacro QUIT_ROUTD
+  Pop $0
+!macroend
+
 ; The runtime isn't in the installer, since the GPL only leaves out system libraries that don't come with a program.
 !macro NSIS_HOOK_POSTINSTALL
   Push $0

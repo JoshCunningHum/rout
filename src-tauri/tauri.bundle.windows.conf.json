@@ -1,0 +1,9 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "resources": {
+      "binaries/AutoHotkey64.exe": "AutoHotkey64.exe",
+      "binaries/AutoHotkey-license.txt": "licenses/AutoHotkey.txt"
+    }
+  }
+}
