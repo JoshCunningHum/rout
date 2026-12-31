@@ -1,0 +1,113 @@
+import { invoke } from '@tauri-apps/api/core'
+import { eq, inArray, isNull } from 'drizzle-orm'
+import type { Db } from '~/lib/db/client'
+import { folders, screenshots, spaces } from '~/lib/db/schema'
+import { countTriggers } from '~/lib/editor/triggers'
+import { canMoveFolder, movesOnDelete, nextPosition, type Library } from './library'
+import { emptyGraph, type SpaceStore } from './store'
+
+export function createSqliteStore(db: Db): SpaceStore {
+  // For spaces saved before there was a count.
+  async function countOlder() {
+    const older = await db.select({ id: spaces.id, graph: spaces.graph }).from(spaces).where(isNull(spaces.triggerCount))
+    for (const { id, graph } of older) {
+      await db.update(spaces).set({ triggerCount: countTriggers(graph) }).where(eq(spaces.id, id))
+    }
+  }
+
+  async function list(): Promise<Library> {
+    await countOlder()
+    const rows = await db.select({
+      id: spaces.id,
+      folderId: spaces.folderId,
+      name: spaces.name,
+      position: spaces.position,
+      enabled: spaces.enabled,
+      triggerCount: spaces.triggerCount,
+      createdAt: spaces.createdAt,
+      updatedAt: spaces.updatedAt
+    }).from(spaces).orderBy(spaces.position)
+    return {
+      folders: await db.select().from(folders).orderBy(folders.position),
+      spaces: rows.map(row => ({ ...row, triggerCount: row.triggerCount ?? 0 }))
+    }
+  }
+
+  return {
+    list,
+
+    async createFolder(name, parentId) {
+      const folder = { id: crypto.randomUUID(), parentId, name, position: nextPosition(await list(), parentId) }
+      await db.insert(folders).values(folder)
+      return folder
+    },
+    async renameFolder(id, name) {
+      await db.update(folders).set({ name }).where(eq(folders.id, id))
+    },
+    async moveFolder(id, parentId) {
+      const library = await list()
+      if (!canMoveFolder(library, id, parentId)) throw new Error('A folder can\'t move into itself')
+      await db.update(folders).set({ parentId, position: nextPosition(library, parentId) }).where(eq(folders.id, id))
+    },
+    // plugin-sql has no transactions across calls. The folder goes last, so stopping partway loses nothing.
+    async deleteFolder(id) {
+      for (const { type, id: child, parentId, position } of movesOnDelete(await list(), id)) {
+        if (type === 'folder') await db.update(folders).set({ parentId, position }).where(eq(folders.id, child))
+        else await db.update(spaces).set({ folderId: parentId, position }).where(eq(spaces.id, child))
+      }
+      await db.delete(folders).where(eq(folders.id, id))
+    },
+
+    async createSpace(name, folderId) {
+      const now = Date.now()
+      const space = {
+        id: crypto.randomUUID(),
+        folderId,
+        name,
+        position: nextPosition(await list(), folderId),
+        enabled: false,
+        triggerCount: 0,
+        createdAt: now,
+        updatedAt: now
+      }
+      await db.insert(spaces).values({ ...space, graph: emptyGraph() })
+      return space
+    },
+    async renameSpace(id, name) {
+      await db.update(spaces).set({ name }).where(eq(spaces.id, id))
+    },
+    async moveSpace(id, folderId) {
+      const position = nextPosition(await list(), folderId)
+      await db.update(spaces).set({ folderId, position }).where(eq(spaces.id, id))
+    },
+    async deleteSpace(id) {
+      const used = await db.select({ id: screenshots.id }).from(screenshots).where(eq(screenshots.spaceId, id))
+      await db.delete(screenshots).where(eq(screenshots.spaceId, id))
+      await db.delete(spaces).where(eq(spaces.id, id))
+      await invoke('delete_screenshots', { ids: used.map(({ id }) => id) })
+    },
+
+    async loadGraph(id) {
+      const [space] = await db.select({ graph: spaces.graph }).from(spaces).where(eq(spaces.id, id))
+      if (!space) throw new Error('This space no longer exists')
+      return space.graph
+    },
+    async saveGraph(id, graph) {
+      await db.update(spaces).set({ graph, updatedAt: Date.now(), triggerCount: countTriggers(graph) }).where(eq(spaces.id, id))
+    },
+
+    async loadScreenshots(spaceId) {
+      const rows = await db.select().from(screenshots).where(eq(screenshots.spaceId, spaceId))
+      return rows.map(({ id, capturedAt, source }) => ({ id, shot: capturedAt, source }))
+    },
+    async saveScreenshot(spaceId, { id, shot, source }) {
+      const { width, height } = shot
+      await db.insert(screenshots).values({ id, spaceId, fileName: `${id}.png`, width, height, capturedAt: shot, source })
+    },
+    // The files first: a row without a file is deleted the next time, but nothing would find a file without a row.
+    async deleteScreenshots(ids) {
+      await invoke('delete_screenshots', { ids })
+      await db.delete(screenshots).where(inArray(screenshots.id, ids))
+    }
+  }
+}
