@@ -53,7 +53,7 @@ class SelfTest {
 
   static Run() {
     ; Errors go to the report instead of a notification.
-    Rout.DefineProp("Report", { Call: (self, what, problem) => SelfTest.problems.Push(what ": " (problem is Error ? problem.Message : "?")) })
+    Rout.DefineProp("Report", { Call: (self, what, problem, flow := "") => SelfTest.problems.Push(what ": " (problem is Error ? problem.Message : "?")) })
     SetTimer () => SelfTest.Finish("It took too long and was stopped"), -120000
     SelfTest.Say("AutoHotkey " A_AhkVersion ", " (A_PtrSize * 8) " bit, Windows " A_OSVersion ", " MonitorGetCount() " screens")
     Rout.Start([TriggerSpace], "^!F11")
