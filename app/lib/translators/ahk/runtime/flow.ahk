@@ -1,0 +1,250 @@
+; One run of a trigger. Each step is a method of its space, and gives the next one: `s5`, `exit x1` to leave a
+; function, or nothing to end.
+class RoutFlow {
+  __New(start) {
+    this.start := start
+    this.round := Rout.round
+    this.step := ""
+    ; Where each exit of a function goes on, and the loops that are running, for each call.
+    this.calls := [{ exits: Map(), loops: [] }]
+  }
+
+  Run() {
+    this.start.isRunning := true
+    try {
+      RoutScreen.UsePixels()
+      link := this.start.trigger.first
+      while link != ""
+        link := this.Follow(link)
+    } catch RoutStop {
+      RoutInput.ReleaseAll()
+    } catch Any as problem {
+      RoutInput.ReleaseAll()
+      Rout.Report(this.start.space.title ": " this.start.space.steps.Get(this.step, "trigger"), problem)
+    } finally {
+      this.start.isRunning := false
+    }
+  }
+
+  Follow(link) {
+    this.Check()
+    if SubStr(link, 1, 5) = "exit " {
+      if this.calls.Length = 1
+        return ""
+      return this.calls.Pop().exits.Get(SubStr(link, 6), "")
+    }
+    this.step := link
+    return this.start.space.%link%(this)
+  }
+
+  ; The panic key stops a flow here.
+  Check() {
+    if this.round != Rout.round
+      throw RoutStop()
+  }
+
+  Enter(link, exits) {
+    this.calls.Push({ exits: exits, loops: [] })
+    return link
+  }
+
+  ; Loops
+
+  LoopAt(id) {
+    for index, one in this.calls[-1].loops
+      if one.id = id
+        return index
+    return 0
+  }
+
+  IsLooping(id) => this.LoopAt(id) > 0
+
+  ; Without `turns`, it goes on until something else ends it.
+  StartLoop(id, turns := "") {
+    this.calls[-1].loops.Push({ id: id, left: turns })
+  }
+
+  ; Whether there is another turn. The loops inside of this one are over.
+  Turn(id) {
+    loops := this.calls[-1].loops
+    at := this.LoopAt(id)
+    loops.Length := at
+    if loops[at].left = ""
+      return true
+    if loops[at].left > 0 {
+      loops[at].left -= 1
+      return true
+    }
+    loops.Length := at - 1
+    return false
+  }
+
+  TurnWhile(id, isTrue) {
+    if at := this.LoopAt(id)
+      this.calls[-1].loops.Length := at - 1
+    if isTrue
+      this.StartLoop(id)
+    return isTrue
+  }
+
+  ; Waiting
+
+  Wait(ms) {
+    deadline := Rout.Ticks() + ms
+    loop {
+      this.Check()
+      left := deadline - Rout.Ticks()
+      if left <= 0
+        return
+      ; Sleep can take 16 ms longer than asked, so the last part is waited out.
+      Sleep left > 32 ? Integer(Min(left - 16, 50)) : -1
+    }
+  }
+
+  ; For a trigger in the middle of a flow. False when the time is up. -1 is forever, and 0 only checks if it's held.
+  WaitFor(key, ms, region := "", isInside := true) {
+    if ms = 0
+      return RoutInput.IsHeld(key) && RoutScreen.IsMouseAt(region, isInside)
+    waiter := { isDone: false, region: region, isInside: isInside }
+    waiting := Rout.waiting[key]
+    waiting.Push(waiter)
+    deadline := Rout.Ticks() + ms
+    try {
+      while !waiter.isDone && (ms < 0 || Rout.Ticks() < deadline) {
+        this.Check()
+        Sleep 1
+      }
+    } finally {
+      for index, other in waiting {
+        if other = waiter {
+          waiting.RemoveAt(index)
+          break
+        }
+      }
+    }
+    return waiter.isDone
+  }
+
+  ; Keyboard
+
+  ; Every key is a list with what is held for it: `["Ctrl", "s"]`. `timings` has a hold and a gap for each key.
+  Press(keys, hold, gap, timings := "") {
+    for index, key in keys {
+      this.Check()
+      pressed := []
+      for name in key
+        if RoutInput.Down(name)
+          pressed.Push(name)
+      this.Wait(timings ? timings[index][1] : hold)
+      loop pressed.Length
+        RoutInput.Up(pressed[-A_Index])
+      if index < keys.Length
+        this.Wait(timings ? timings[index][2] : gap)
+    }
+  }
+
+  KeysDown(keys) {
+    this.Check()
+    for key in keys
+      for name in key
+        RoutInput.Down(name)
+  }
+
+  KeysUp(keys) {
+    this.Check()
+    loop keys.Length {
+      key := keys[-A_Index]
+      loop key.Length
+        RoutInput.Up(key[-A_Index])
+    }
+  }
+
+  Type(text, gap) {
+    text := StrReplace(text, "`r")
+    at := 1
+    while at <= StrLen(text) {
+      this.Check()
+      ; An emoji takes two places.
+      size := Ord(SubStr(text, at)) > 0xFFFF ? 2 : 1
+      character := SubStr(text, at, size)
+      SendEvent character = "`n" ? "{Enter}" : character = "`t" ? "{Tab}" : "{Raw}" character
+      at += size
+      if at <= StrLen(text)
+        this.Wait(gap)
+    }
+  }
+
+  Paste(text) {
+    if text = ""
+      return
+    this.Check()
+    before := ClipboardAll()
+    try {
+      A_Clipboard := ""
+      A_Clipboard := text
+      if !ClipWait(1)
+        throw Error("The clipboard is in use")
+      SendEvent "^v"
+      ; The app reads the clipboard a moment later.
+      this.Wait(300)
+    } finally {
+      A_Clipboard := before
+    }
+  }
+
+  ; Mouse
+
+  MoveTo(position) {
+    this.Check()
+    at := RoutScreen.OnDesktop(position)
+    if !DllCall("SetCursorPos", "Int", Round(at.x), "Int", Round(at.y))
+      throw Error("The mouse can't be moved")
+  }
+
+  ; `at` is nothing to click where the mouse is.
+  Click(button, count, at := "", modifiers := [], hold := 0, gap := 0) {
+    if at
+      this.MoveTo(at)
+    held := this.HoldAll(modifiers)
+    count := Round(count)
+    loop count {
+      this.Check()
+      RoutInput.Down(button)
+      this.Wait(hold)
+      RoutInput.Up(button)
+      if A_Index < count
+        this.Wait(gap)
+    }
+    loop held.Length
+      RoutInput.Up(held[-A_Index])
+  }
+
+  ButtonDown(button, at := "", modifiers := []) {
+    if at
+      this.MoveTo(at)
+    this.Check()
+    held := this.HoldAll(modifiers)
+    RoutInput.Down(button)
+    loop held.Length
+      RoutInput.Up(held[-A_Index])
+  }
+
+  ButtonUp(button, at := "", modifiers := []) {
+    if at
+      this.MoveTo(at)
+    this.Check()
+    held := this.HoldAll(modifiers)
+    RoutInput.Up(button)
+    loop held.Length
+      RoutInput.Up(held[-A_Index])
+  }
+
+  ; Only the ones that weren't held yet.
+  HoldAll(names) {
+    held := []
+    for name in names
+      if RoutInput.Down(name)
+        held.Push(name)
+    return held
+  }
+}

@@ -1,0 +1,123 @@
+import type { Action, Entry, Guard, Link, Program } from '~/lib/analyzer/program'
+import { splitKeys } from '~/lib/keys'
+import type { Variable } from '~/types/space'
+import type { ScriptPicture, TranslateOptions, Translation } from '../translator'
+import { ACTIONS, placeOf, type ActionContext } from './actions'
+import { hotkeyOf, mouseHotkeyOf } from './keys'
+import { comment, quoted, uniqueNames } from './text'
+import { createWriter, literalCode, windowsCode } from './values'
+
+// One space as a class of its own, so several fit in one script. `RoutFlow` in runtime/flow.ahk runs it.
+
+const indented = (lines: string[], by = 1) => lines.map(line => line && '  '.repeat(by) + line)
+
+// The id, since names can be the same or have anything in them.
+export const classNameOf = (spaceId: string) => `Space_${spaceId.replace(/\W/g, '_')}`
+
+export function translateSpace(program: Program, { space, settings, titleOf }: TranslateOptions): Translation {
+  const about = (nodeIds: string[]) => comment([...new Set(nodeIds.map(titleOf))].join(', '))
+  const variables = uniqueNames(program.variables.map(({ name }) => name), 'v_')
+  const variablesById = new Map(program.variables.map((variable, index): [string, { variable: Variable, name: string }] =>
+    [variable.id, { variable, name: `this.${variables[index]}` }]))
+  const write = createWriter(program.variables, new Map([...variablesById].map(([id, { name }]) => [id, name])))
+
+  const steps = new Map(program.steps.map(({ id }, index) => [id, `s${index + 1}`]))
+  const exits = new Map<string, string>()
+  const exitOf = (id: string) => {
+    if (!exits.has(id)) exits.set(id, `x${exits.size + 1}`)
+    return exits.get(id)!
+  }
+  const linkCode = (link: Link) => quoted(!link ? '' : 'exit' in link ? `exit ${exitOf(link.exit)}` : steps.get(link.step)!)
+
+  // Guards
+
+  const guards = new Map<Guard, string>()
+  const checks: string[] = []
+  function addCheck(code: string, note: string): string {
+    const name = `g${checks.length + 1}`
+    checks.push(`static ${name}() => ${code} ${note}`)
+    return name
+  }
+  function guardOf(guard: Guard): string {
+    if (!guards.has(guard)) {
+      const code = write.withShared(guard.shared).condition(guard.condition)
+      guards.set(guard, addCheck(code, about(guard.nodeIds)))
+    }
+    return guards.get(guard)!
+  }
+  // What has to hold for a trigger, with the place of the mouse. Empty when it always works.
+  function whenOf({ trigger, guard }: Entry): string {
+    const name = guard ? guardOf(guard) : ''
+    const place = trigger.kind === 'triggerMouse' ? placeOf(trigger, write) : undefined
+    if (!place) return name
+    return addCheck(`${name && `this.${name}() && `}RoutScreen.IsMouseAt(${place.region}, ${place.isInside})`, about([trigger.id]))
+  }
+
+  const keyOf = (trigger: Action | Entry['trigger']) => {
+    if (trigger.kind === 'triggerKey') return hotkeyOf(splitKeys(trigger.keys)[0]!)
+    if (trigger.kind === 'triggerMouse') return mouseHotkeyOf(trigger.button, trigger.modifiers)
+  }
+
+  // Steps
+
+  const pictures: ScriptPicture[] = []
+  const methods = program.steps.flatMap(({ id, nodeIds, action, next }): string[] => {
+    const name = steps.get(id)!
+    const context: ActionContext = {
+      id: name,
+      write,
+      settings,
+      to: output => linkCode(next[output]),
+      variable: id => variablesById.get(id)!,
+      addPicture({ screenshotId, target }) {
+        // The same picture is only there once.
+        const same = pictures.find(picture => picture.screenshotId === screenshotId && JSON.stringify(picture.target) === JSON.stringify(target))
+        if (same) return same
+        const picture = { file: `${space.id.replace(/\W/g, '_')}-${pictures.length + 1}.png`, screenshotId: screenshotId!, target: target! }
+        pictures.push(picture)
+        return picture
+      }
+    }
+    return ['', about(nodeIds), `static ${name}(flow) {`, ...indented(linesOf(action, context, next)), '}']
+  })
+
+  function linesOf(action: Action, context: ActionContext, next: Record<string, Link>): string[] {
+    if (action.kind === 'call') {
+      const entry = program.functions.find(({ id }) => id === action.functionId)!.entries[action.entry]
+      const ways = Object.entries(next).filter(([, link]) => link).flatMap(([exit, link]) => [quoted(exitOf(exit)), linkCode(link)])
+      return [`return flow.Enter(${linkCode(entry)}, Map(${ways.join(', ')}))`]
+    }
+    const lines = ACTIONS[action.kind] as ((action: Action, context: ActionContext) => string[]) | undefined
+    if (!lines) throw new Error(`${action.kind} can't be translated yet`)
+    return lines(action, context)
+  }
+
+  const triggers = program.entries.map(entry =>
+    `{ key: ${quoted(keyOf(entry.trigger)!)}, when: ${quoted(whenOf(entry))}, first: ${linkCode(entry.first)} }`)
+  const waits = [...new Set(program.steps.flatMap(({ action }) => keyOf(action) ?? []))]
+  const titles = program.steps.map(({ id, nodeIds }) => `${quoted(steps.get(id)!)}, ${quoted(titleOf(nodeIds[0]!))}`)
+
+  const listOf = (name: string, open: string, items: string[], close: string) =>
+    items.length ? [`static ${name} := ${open}`, ...indented(items.map((item, index) => index < items.length - 1 ? `${item},` : item)), close] : [`static ${name} := ${open}${close}`]
+
+  const lines = [
+    comment(space.name),
+    `class ${classNameOf(space.id)} {`,
+    ...indented([
+      `static title := ${quoted(space.name)}`,
+      ...program.variables.map(({ initial }, index) => `static ${variables[index]} := ${literalCode(initial)}`),
+      ...listOf('triggers', '[', triggers, ']'),
+      `static waits := [${waits.map(quoted).join(', ')}]`,
+      ...listOf('steps', 'Map(', titles, ')'),
+      `static IsActive() => ${program.onlyIn ? `RoutScreen.IsActive(${windowsCode(program.onlyIn)})` : 'true'}`,
+      ...checks,
+      ...methods
+    ]),
+    '}'
+  ]
+  return {
+    code: lines.join('\n'),
+    pictures,
+    needsRoutd: program.steps.some(({ action }) => action.kind === 'detectImage' || action.kind === 'detectText')
+  }
+}

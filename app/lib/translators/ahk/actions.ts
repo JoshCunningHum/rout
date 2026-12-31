@@ -1,0 +1,143 @@
+import type { ScriptSettings } from '~/constants/script-settings'
+import type { Action } from '~/lib/analyzer/program'
+import { splitKeys } from '~/lib/keys'
+import { formulaText } from '~/lib/nodes/values'
+import type { NodeKind, NodeOf, Value, Variable } from '~/types/space'
+import type { ScriptPicture } from '../translator'
+import { buttonOf, heldKeys, hotkeyOf, modifierNames, mouseHotkeyOf } from './keys'
+import type { Writer } from './values'
+import { quoted } from './text'
+
+// The lines of one step for each kind. The last one says where it goes on.
+
+export interface ActionContext {
+  id: string
+  write: Writer
+  settings: ScriptSettings
+  // By output: `"s5"`, or `""` when nothing is there.
+  to: (output: string) => string
+  // The variable itself and how it's reached, such as `this.v_health`.
+  variable: (id: string) => { variable: Variable, name: string }
+  addPicture: (node: NodeOf<'detectImage'>) => ScriptPicture
+}
+
+type Lines<Kind extends Action['kind']> = (action: Extract<Action, { kind: Kind }>, context: ActionContext) => string[]
+
+const listCode = (texts: string[]) => `[${texts.map(quoted).join(', ')}]`
+
+// Nothing between two commas is the default, and so is what's missing at the end.
+function call(name: string, ...args: (string | undefined)[]): string {
+  const used = args.slice(0, args.findLastIndex(arg => arg !== undefined) + 1)
+  return `flow.${name}(${used.map(arg => arg ?? '').join(', ')})`
+}
+
+// The same for a trigger that starts a flow and one in the middle.
+export function placeOf({ where, range }: NodeOf<'triggerMouse'>, write: Pick<Writer, 'value'>) {
+  if (!range || !where || where === 'anywhere') return
+  return { region: write.value(range, 'region'), isInside: where === 'inside' }
+}
+
+// What was found goes into the variables that were picked for it.
+function save(id: string | undefined, code: string, { variable }: ActionContext): string[] {
+  return id ? [`  ${variable(id).name} := ${code}`] : []
+}
+
+const found = (search: string, saves: string[], { to }: ActionContext) => [
+  `found := ${search}`,
+  'if !found',
+  `  return ${to('notFound')}`,
+  ...saves.map(line => line.trim()),
+  `return ${to('found')}`
+]
+
+export const ACTIONS: { [Kind in Action['kind']]?: Lines<Kind> } = {
+  if({ shared, branches }, { write, to }) {
+    const writer = write.withShared(shared)
+    return [...branches.flatMap(({ id, condition }) => [`if ${writer.condition(condition)}`, `  return ${to(id)}`]), `return ${to('else')}`]
+  },
+
+  loop({ repeat }, { id, write, to }) {
+    const step = quoted(id)
+    const ways = `? ${to('body')} : ${to('done')}`
+    if (repeat.kind === 'while') return [`return flow.TurnWhile(${step}, ${write.condition(repeat.condition)}) ${ways}`]
+    return [
+      `if !flow.IsLooping(${step})`,
+      `  flow.StartLoop(${step}${repeat.kind === 'count' ? `, ${write.value(repeat.count, 'number')}` : ''})`,
+      `return flow.Turn(${step}) ${ways}`
+    ]
+  },
+
+  end: () => ['return ""'],
+
+  triggerKey: ({ keys, waitTimeoutMS }, { to }) => [
+    `return flow.WaitFor(${quoted(hotkeyOf(splitKeys(keys)[0]!))}, ${waitTimeoutMS}) ? ${to('out')} : ""`
+  ],
+
+  triggerMouse(node, { write, to }) {
+    const place = placeOf(node, write)
+    const args = [quoted(mouseHotkeyOf(node.button, node.modifiers)), node.waitTimeoutMS, ...(place ? [place.region, place.isInside] : [])]
+    return [`return flow.WaitFor(${args.join(', ')}) ? ${to('out')} : ""`]
+  },
+
+  wait: ({ ms }, { write, to }) => [`flow.Wait(${write.value(ms, 'number')})`, `return ${to('out')}`],
+
+  setVariable({ variableId, value }, { write, variable, to }) {
+    const { variable: { type }, name } = variable(variableId!)
+    const code = write.value(value, type)
+    return [`${name} := ${type === 'position' || type === 'region' ? `RoutValue.Settled(${code})` : code}`, `return ${to('out')}`]
+  },
+
+  // There is no log to write to outside of rout.
+  log: (_, { to }) => [`return ${to('out')}`],
+
+  click({ button, count, at, modifiers, mode, holdMs, gapMs }, { write, to }) {
+    const number = (value: Value | undefined) => value && write.value(value, 'number')
+    const place = at && write.value(at, 'position')
+    const held = modifiers.length ? listCode(modifierNames(modifiers)) : undefined
+    const name = quoted(buttonOf(button))
+    const line = mode === 'click'
+      ? call('Click', name, number(count), place, held, number(holdMs), number(gapMs))
+      : call(mode === 'down' ? 'ButtonDown' : 'ButtonUp', name, place, held)
+    return [line, `return ${to('out')}`]
+  },
+
+  moveMouse: ({ to: target }, { write, to }) => [`flow.MoveTo(${write.value(target, 'position')})`, `return ${to('out')}`],
+
+  pressKeys({ keys, mode, holdMs, gapMs, timings }, { write, settings, to }) {
+    const presses = splitKeys(keys)
+    const list = `[${presses.map(press => listCode(heldKeys(press))).join(', ')}]`
+    if (mode !== 'press') return [`flow.${mode === 'down' ? 'KeysDown' : 'KeysUp'}(${list})`, `return ${to('out')}`]
+    const hold = holdMs ? write.value(holdMs, 'number') : String(settings.keyHoldMs)
+    const gap = gapMs ? write.value(gapMs, 'number') : String(settings.keyGapMs)
+    const rows = timings?.length
+      ? presses.map((_, index) => `[${timings[index]?.holdMs ?? settings.keyHoldMs}, ${timings[index]?.gapMs ?? settings.keyGapMs}]`)
+      : undefined
+    return [call('Press', list, hold, gap, rows && `[${rows.join(', ')}]`), `return ${to('out')}`]
+  },
+
+  typeText({ text, gapMs, method }, { write, settings, to }) {
+    const code = write.value(text, 'text')
+    const line = method === 'paste'
+      ? `flow.Paste(${code})`
+      : `flow.Type(${code}, ${gapMs ? write.value(gapMs, 'number') : settings.typingGapMs})`
+    return [line, `return ${to('out')}`]
+  },
+
+  detectImage(node, context) {
+    const { write, addPicture } = context
+    const region = node.region ? write.value(node.region, 'region') : '""'
+    const search = `RoutTool.FindImage(flow, ${quoted(addPicture(node).file)}, ${region}, ${write.value(node.tolerance, 'number')}, ${node.waitTimeoutMS})`
+    return found(search, save(node.savePositionTo, 'found.at', context), context)
+  },
+
+  detectText(node, context) {
+    const { write } = context
+    const region = node.region ? write.value(node.region, 'region') : '""'
+    // A pattern as it was typed, not a formula.
+    const pattern = quoted(formulaText(node.text))
+    const search = `RoutTool.ReadText(flow, ${pattern}, ${node.matchCase}, ${region}, ${node.waitTimeoutMS})`
+    return found(search, [...save(node.saveTextTo, 'found.text', context), ...save(node.savePositionTo, 'found.at', context)], context)
+  }
+}
+
+export const supports = (kind: NodeKind) => kind in ACTIONS || ['switch', 'goTo', 'function', 'functionCall', 'group', 'comment'].includes(kind)
