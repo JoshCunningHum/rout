@@ -119,6 +119,11 @@ test *args:
 test-watch *args:
     bunx vitest {{args}}
 
+# Write the AHK script that checks on Windows how scripts run (src-tauri/target/selftest)
+[group('check')]
+selftest:
+    bunx vite-node --config vitest.config.ts scripts/build-selftest.ts
+
 # Rust unit tests
 [group('check')]
 test-rust *args:

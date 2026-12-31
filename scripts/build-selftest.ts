@@ -1,0 +1,106 @@
+// Writes one AHK script that checks the translator on Windows: `just selftest`. It runs without rout, and with
+// routd.exe next to it, it also checks how that is called.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { SCRIPT_SETTINGS } from '../app/constants/script-settings'
+import type { Program } from '../app/lib/analyzer/program'
+import { optimize } from '../app/lib/analyzer/optimize'
+import { operation, literal, toValue } from '../app/lib/analyzer/values'
+import { draft } from '../app/lib/nodes/values'
+import { ahk } from '../app/lib/translators/ahk'
+import { HEADER, RUNTIME } from '../app/lib/translators/ahk/bundle'
+import { heldKeys, hotkeyOf } from '../app/lib/translators/ahk/keys'
+import { classNameOf } from '../app/lib/translators/ahk/space'
+import { quoted, uniqueNames } from '../app/lib/translators/ahk/text'
+import { createWriter, literalCode } from '../app/lib/translators/ahk/values'
+import type { Variable } from '../app/types/space'
+import { FLOW_CASES, log, N, programOf, rows, type Spec } from '../test/flow-cases'
+import { CASE_VARIABLES, FORMULA_CASES, FORMULA_ERRORS } from '../test/formula-cases'
+
+const TRACE: Variable = { id: 'trace', name: 'trace', type: 'text', initial: '' }
+
+// A log does nothing outside of rout, so here it adds to a variable.
+function traced(program: Program): Program {
+  const trace = { kind: 'variable' as const, variableId: TRACE.id }
+  return {
+    ...program,
+    variables: [...program.variables, TRACE],
+    steps: program.steps.map((step) => {
+      const { action } = step
+      if (action.kind !== 'log') return step
+      const value = operation('+', operation('+', trace, action.message), literal('text', ' '))
+      const { id, enabled, position } = action
+      return { ...step, action: { id, enabled, position, kind: 'setVariable' as const, variableId: TRACE.id, value } }
+    })
+  }
+}
+
+const translated = (program: Program, id: string) =>
+  ahk.translate(traced(program), { space: { id, name: id }, settings: SCRIPT_SETTINGS, titleOf: id => id }).code
+
+// Formulas
+
+const names = uniqueNames(CASE_VARIABLES.map(({ name }) => name), 'v_')
+const write = createWriter(CASE_VARIABLES, new Map(CASE_VARIABLES.map(({ id }, index) => [id, `SelfTestValues.${names[index]}`])))
+const code = (formula: string) => write.value(toValue(formula, CASE_VARIABLES), 'any')
+
+const formulas = `class SelfTestValues {
+${CASE_VARIABLES.map(({ initial }, index) => `  static ${names[index]} := ${literalCode(initial)}`).join('\n')}
+}
+
+SelfTestFormulas() {
+${FORMULA_CASES.map(([formula, gives]) => `  SelfTest.Formula(${quoted(formula)}, () => RoutValue.Text(${code(formula)}), ${quoted(gives)})`).join('\n')}
+${FORMULA_ERRORS.map(formula => `  SelfTest.Fails(${quoted(formula)}, () => ${code(formula)})`).join('\n')}
+}`
+
+// Flows, both as they are and optimized
+
+const flows = FLOW_CASES.flatMap(({ name, specs, wires, logs, endsWithMistake }, index) => {
+  const program = programOf(specs, wires)
+  return [program, optimize(program)].map((one, isOptimized) => {
+    const id = `${index + 1}_${isOptimized}`
+    return { name: `${name}${isOptimized ? ', optimized' : ''}`, className: classNameOf(id), code: translated(one, id), logs, mistakes: Number(endsWithMistake ?? false) }
+  })
+})
+
+const key = (id: string, keys: string, waitTimeoutMS = -1): Spec => [id, 'triggerKey', { keys, waitTimeoutMS }]
+const triggers = translated(programOf([
+  key('start', '<F24>'), log('a'), key('again', '<F24>', 2000), log('b'), key('late', '<F23>', 100), log('c'),
+  ['guard', 'if', rows('$n == 1')], key('one', '<F22>'), log('first'), key('two', '<F22>'), log('second'),
+  key('forever', '<F21>'), log('loop'), ['hold', 'pressKeys', { keys: '<F20>', mode: 'down' }],
+  ['repeat', 'loop', { repeat: { kind: 'forever', count: draft('1'), condition: { kind: 'formula', value: draft('true') } } }], ['rest', 'wait', { ms: draft('10') }]
+], [
+  'start > a', 'a > again', 'again > b', 'b > late', 'late > c', 'guard.r0 > one', 'one > first', 'two > second',
+  'forever > loop', 'loop > hold', 'hold > repeat', 'repeat.body > rest', 'rest > repeat'
+], { variables: [N] }), 'Triggers').replace(`class ${classNameOf('Triggers')} {`, 'class TriggerSpace {')
+
+// Keys
+
+const NAMED = ['Space', 'lt', 'CR', 'Esc', 'Tab', 'BS', 'Del', 'Insert', 'Home', 'End', 'PageUp', 'PageDown', 'Up', 'Down', 'Left', 'Right']
+const characters = Array.from({ length: 94 }, (_, index) => String.fromCharCode(33 + index))
+const keys = [
+  ...characters.map(character => character === '<' ? '<lt>' : character),
+  ...[...NAMED, ...Array.from({ length: 24 }, (_, index) => `F${index + 1}`)].flatMap(name => [`<${name}>`, `<C-A-S-D-${name}>`])
+]
+const listOf = (texts: string[]) => `[${texts.map(quoted).join(', ')}]`
+
+const script = `${[
+  '; Made with rout. Checks how its scripts work on this computer.',
+  HEADER,
+  `global SELF_TEST_KEYS := ${listOf([...new Set(keys.map(hotkeyOf))])}`,
+  `global SELF_TEST_TEXT := ${quoted('Hello "World"; {Enter} ^+!# `é` 😀\n\tsecond line')}`,
+  `global SELF_TEST_CHARACTERS := ${quoted(characters.join(''))}`,
+  `global SELF_TEST_PRESSES := [${characters.map(character => listOf(heldKeys(character))).join(', ')}]`,
+  `global SELF_TEST_FLOWS := [\n${flows.map(({ name, className, logs, mistakes }) => `  { name: ${quoted(name)}, space: ${className}, logs: ${quoted(logs)}, mistakes: ${mistakes} }`).join(',\n')}\n]`,
+  'SelfTest.Run()',
+  readFileSync(join(import.meta.dirname, 'selftest.ahk'), 'utf8').trim(),
+  formulas,
+  triggers,
+  ...flows.map(flow => flow.code),
+  RUNTIME
+].join('\n\n')}\n`
+
+const folder = join(import.meta.dirname, '../src-tauri/target/selftest')
+mkdirSync(folder, { recursive: true })
+writeFileSync(join(folder, 'rout-selftest.ahk'), script)
+console.log(`Wrote ${join(folder, 'rout-selftest.ahk')}`)
