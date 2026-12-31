@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { eq, inArray, isNull } from 'drizzle-orm'
 import type { Db } from '~/lib/db/client'
-import { folders, screenshots, spaces } from '~/lib/db/schema'
+import { folders, mousePaths, screenshots, spaces } from '~/lib/db/schema'
 import { countTriggers } from '~/lib/editor/triggers'
 import { canMoveFolder, movesOnDelete, nextPosition, type Library } from './library'
 import { emptyGraph, type SpaceStore } from './store'
@@ -83,6 +83,7 @@ export function createSqliteStore(db: Db): SpaceStore {
     async deleteSpace(id) {
       const used = await db.select({ id: screenshots.id }).from(screenshots).where(eq(screenshots.spaceId, id))
       await db.delete(screenshots).where(eq(screenshots.spaceId, id))
+      await db.delete(mousePaths).where(eq(mousePaths.spaceId, id))
       await db.delete(spaces).where(eq(spaces.id, id))
       await invoke('delete_screenshots', { ids: used.map(({ id }) => id) })
     },
@@ -108,6 +109,18 @@ export function createSqliteStore(db: Db): SpaceStore {
     async deleteScreenshots(ids) {
       await invoke('delete_screenshots', { ids })
       await db.delete(screenshots).where(inArray(screenshots.id, ids))
+    },
+
+    async loadPaths(spaceId) {
+      const rows = await db.select().from(mousePaths).where(eq(mousePaths.spaceId, spaceId))
+      return rows.map(({ id, origin, rate, points, place }) => ({ id, origin, rate, points, ...(place && { place }) }))
+    },
+    // Again after a save that failed halfway is fine.
+    async savePaths(spaceId, paths) {
+      for (const path of paths) await db.insert(mousePaths).values({ ...path, spaceId }).onConflictDoNothing()
+    },
+    async deletePaths(ids) {
+      await db.delete(mousePaths).where(inArray(mousePaths.id, ids))
     }
   }
 }

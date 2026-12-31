@@ -1,5 +1,6 @@
 import { GRAPH_VERSION } from '~/constants/nodes'
 import type { Screenshot } from '~/lib/nodes/detection'
+import type { MousePath } from '~/lib/recording/paths'
 import type { SpaceGraph } from '~/types/space'
 import type { Folder, Library, SpaceInfo } from './library'
 
@@ -28,6 +29,10 @@ export interface SpaceStore {
   saveScreenshot: (spaceId: string, screenshot: Screenshot) => Promise<void>
   // Also deletes the files.
   deleteScreenshots: (ids: string[]) => Promise<void>
+
+  loadPaths: (spaceId: string) => Promise<MousePath[]>
+  savePaths: (spaceId: string, paths: MousePath[]) => Promise<void>
+  deletePaths: (ids: string[]) => Promise<void>
 }
 
 export function emptyGraph(): SpaceGraph {

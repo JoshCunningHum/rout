@@ -106,6 +106,11 @@ export function createLocalStore(storage: Storage): SpaceStore {
     async saveScreenshot() {
       throw new Error('Screenshots only work in the app')
     },
-    async deleteScreenshots() {}
+    async deleteScreenshots() {},
+
+    // Recording only works in the app too.
+    loadPaths: async () => [],
+    async savePaths() {},
+    async deletePaths() {}
   }
 }

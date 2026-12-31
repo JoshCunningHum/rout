@@ -2,8 +2,10 @@ import type { SpaceEditor } from '~/composables/use-space-editor'
 import { isBox } from '~/lib/editor/groups'
 import { setPath } from '~/lib/editor/paths'
 import { callable, functionAround, scopeOf } from '~/lib/editor/functions'
+import { converted } from '~/lib/nodes/conditions'
 import { isDetection, type Screenshot } from '~/lib/nodes/detection'
 import { nodeInputs, nodeTitle } from '~/lib/nodes/registry'
+import { pathText } from '~/lib/recording/paths'
 import { emptyValue, newVariable } from '~/lib/nodes/variables'
 import type { CanvasNode, FunctionPoint, ValueType, Variable } from '~/types/space'
 
@@ -23,6 +25,8 @@ export interface DetailsState {
   functions: { id: string, label: string }[]
   // What detection is set up on.
   screenshot?: Screenshot
+  // How long its recorded path is. The path itself can be too large to pass around.
+  path?: string
 }
 
 export type GraphEdit
@@ -30,6 +34,8 @@ export type GraphEdit
     // Several at once, as one step.
     | { type: 'fields', id: string, values: { path: string, value: unknown }[] }
     | { type: 'rename', id: string, label: string }
+    // An If becomes a Switch, and the other way around.
+    | { type: 'convert', id: string }
     | { type: 'toggle', ids: string[] }
     // Takes them out of the group they're in.
     | { type: 'leaveGroup', ids: string[] }
@@ -53,6 +59,11 @@ export type DetailsEdit
   = | GraphEdit
     // Lets the user click the node a Go to continues at, so the canvas handles it.
     | { type: 'pickTarget', id: string }
+    // Draws where the mouse goes over the app.
+    | { type: 'showPath', id: string }
+
+// The canvas does these, and they don't change the graph.
+export const isForCanvas = (edit: DetailsEdit) => edit.type === 'pickTarget' || edit.type === 'showPath'
 
 export function detailsState(editor: SpaceEditor, nodeId: string | null): DetailsState {
   const node = editor.nodes.get(nodeId ?? '') ?? null
@@ -66,8 +77,14 @@ export function detailsState(editor: SpaceEditor, nodeId: string | null): Detail
     functions: node?.kind === 'functionCall'
       ? callable(node.parentId, editor.nodes).map(called => ({ id: called.id, label: nodeTitle(called) }))
       : [],
+    path: pathOf(editor, node),
     screenshot: node && isDetection(node) ? editor.screenshots.get(node.screenshotId ?? '') : undefined
   }
+}
+
+function pathOf({ paths }: SpaceEditor, node: CanvasNode | null) {
+  const path = node && 'pathId' in node ? paths.get(node.pathId ?? '') : undefined
+  return path && pathText(path)
 }
 
 // Every input a Go to can continue at. It can't cross the border of a function, but can use its points.
@@ -93,6 +110,8 @@ export function applyEdit(editor: SpaceEditor, edit: GraphEdit) {
       return editor.update(edit.id, 'Edit node', node => edit.values.reduce((changed, { path, value }) => setPath(changed, path, value), node))
     case 'rename':
       return editor.rename(edit.id, edit.label, { mergeKey: `rename:${edit.id}` })
+    case 'convert':
+      return editor.update(edit.id, 'Convert', node => converted(node) ?? node)
     case 'toggle':
       return editor.toggleEnabled(edit.ids)
     case 'leaveGroup':

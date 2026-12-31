@@ -5,8 +5,10 @@ import { canBeFunction, canJoin, canWire, functionOf, newPoint, outerPorts, rout
 import { boundsOf, groupBoxes, groupsAround, inGroup, isBox, isWithin, moveOutside, nodeBox, outermost, sharedGroup, withContents } from '~/lib/editor/groups'
 import { HISTORY_LIMIT, invert, mergeChanges, type Change, type HistoryEntry } from '~/lib/editor/history'
 import { canDrop, drawnPositions, dropChanges, nodeHeight, stackLinks, stackOf, type Box, type Seam } from '~/lib/editor/stacks'
+import { withPlainCases } from '~/lib/nodes/conditions'
 import { createNode, nodeInputs, nodeOutputs, nodeTitle, type SummaryContext } from '~/lib/nodes/registry'
 import { isDetection, type Screenshot } from '~/lib/nodes/detection'
+import type { MousePath } from '~/lib/recording/paths'
 import { newVariable } from '~/lib/nodes/variables'
 import type { CanvasNode, FunctionPoint, GraphEdge, NodeKind, NodeOf, SpaceGraph, SpaceOverrides, Variable, WindowMatch } from '~/types/space'
 
@@ -39,6 +41,9 @@ interface EditorOptions {
   screenshots?: Screenshot[]
   saveScreenshot?: (screenshot: Screenshot) => Promise<void>
   deleteScreenshots?: (ids: string[]) => Promise<void>
+  paths?: MousePath[]
+  savePaths?: (paths: MousePath[]) => Promise<void>
+  deletePaths?: (ids: string[]) => Promise<void>
   saveDelay?: number
 }
 
@@ -49,17 +54,22 @@ export function useSpaceEditor(graph: SpaceGraph, {
   screenshots = [],
   saveScreenshot = async () => {},
   deleteScreenshots = async () => {},
+  paths = [],
+  savePaths = async () => {},
+  deletePaths = async () => {},
   saveDelay = 500
 }: EditorOptions) {
   // Items are never changed in place: every change replaces the item and its map.
   const state = shallowReactive({
-    nodes: new Map(graph.nodes.map(node => [node.id, node])),
+    nodes: new Map(graph.nodes.map(node => [node.id, withPlainCases(node)])),
     edges: new Map(graph.edges.map(edge => [edge.id, edge])),
     variables: new Map(graph.variables.map(variable => [variable.id, variable])),
     onlyIn: graph.onlyIn,
     overrides: graph.overrides,
     // Not part of the history: undo brings back the id of an older one, so all of them stay until close().
     screenshots: new Map(screenshots.map(screenshot => [screenshot.id, screenshot])),
+    // The same goes for how the mouse moved in recordings.
+    paths: new Map(paths.map(path => [path.id, path])),
     undoStack: [] as HistoryEntry[],
     redoStack: [] as HistoryEntry[],
     saveError: null as string | null
@@ -87,6 +97,7 @@ export function useSpaceEditor(graph: SpaceGraph, {
 
   let dirty = false
   const unsavedScreenshots: Screenshot[] = []
+  const unsavedPaths: MousePath[] = []
   let timer: ReturnType<typeof setTimeout> | undefined
   let saving = Promise.resolve()
 
@@ -119,6 +130,11 @@ export function useSpaceEditor(graph: SpaceGraph, {
           await saveScreenshot(unsavedScreenshots[0]!)
           unsavedScreenshots.shift()
         }
+        if (unsavedPaths.length) {
+          const added = [...unsavedPaths]
+          await savePaths(added)
+          unsavedPaths.splice(0, added.length)
+        }
         await save(toGraph())
         state.saveError = null
       } catch (error) {
@@ -130,19 +146,25 @@ export function useSpaceEditor(graph: SpaceGraph, {
     return saving
   }
 
-  // Saves, and deletes the screenshots that no node uses anymore. Undo can't bring those back after this.
+  // Saves, and deletes the screenshots and paths that no node uses anymore. Undo can't bring those back after this.
   async function close() {
     await flush()
     if (state.saveError) return
-    const used = new Set([...state.nodes.values()].map(node => isDetection(node) ? node.screenshotId : undefined))
-    const unused = [...state.screenshots.keys()].filter(id => !used.has(id))
-    if (!unused.length) return
+    const used = new Set([...state.nodes.values()].map(node => isDetection(node) ? node.screenshotId : 'pathId' in node ? node.pathId : undefined))
+    const unused = (kept: ReadonlyMap<string, unknown>) => [...kept.keys()].filter(id => !used.has(id))
     try {
-      await deleteScreenshots(unused)
-      state.screenshots = new Map([...state.screenshots].filter(([id]) => used.has(id)))
+      const [oldScreenshots, oldPaths] = [unused(state.screenshots), unused(state.paths)]
+      if (oldScreenshots.length) {
+        await deleteScreenshots(oldScreenshots)
+        state.screenshots = new Map([...state.screenshots].filter(([id]) => used.has(id)))
+      }
+      if (oldPaths.length) {
+        await deletePaths(oldPaths)
+        state.paths = new Map([...state.paths].filter(([id]) => used.has(id)))
+      }
     } catch (error) {
       // The next time the space closes tries again.
-      console.error('Unused screenshots were not deleted:', error)
+      console.error('Unused screenshots and paths were not deleted:', error)
     }
   }
 
@@ -341,6 +363,11 @@ export function useSpaceEditor(graph: SpaceGraph, {
         const { screenshotId, target, ...rest } = node
         return rest as CanvasNode
       }
+      // The same goes for a path.
+      if ('pathId' in node && node.pathId && !state.paths.has(node.pathId)) {
+        const { pathId, pathFromCursor, ...rest } = node
+        return { ...rest, motion: rest.motion === 'path' ? 'jump' : rest.motion } as CanvasNode
+      }
       if (node.kind !== 'function') return node
       const name = freeName(names, node.label)
       names.add(name)
@@ -375,6 +402,28 @@ export function useSpaceEditor(graph: SpaceGraph, {
 
     commit(plural('Add', [node]), changes)
     return node.id
+  }
+
+  // What was recorded, from first to last, as one stack. The rest is the same as in add().
+  function addRecording(recorded: CanvasNode[], paths: MousePath[], position: Point, from?: WireEnd, replaces?: string, into?: string): string[] {
+    const allowed = into && canJoin(recorded.map(({ id }) => id), into, new Map([...state.nodes, ...recorded.map(node => [node.id, node] as const)])) ? into : undefined
+    const nodes = recorded.map(node => inGroup({ ...node, position }, allowed))
+    const [first, last] = [nodes[0], nodes.at(-1)]
+    if (!first || !last) return []
+
+    state.paths = new Map([...state.paths, ...paths.map(path => [path.id, path] as const)])
+    unsavedPaths.push(...paths)
+    commit(nodes.length === 1 ? 'Record' : `Record ${nodes.length} nodes`, [
+      ...nodes.map((node): Change => ({ target: 'node', id: node.id, after: node })),
+      ...nodes.slice(1).map((node, index): Change => {
+        const edge = { id: crypto.randomUUID(), source: nodes[index]!.id, sourceHandle: 'out', target: node.id, targetHandle: 'in', stacked: true }
+        return { target: 'edge', id: edge.id, after: edge }
+      }),
+      ...(from && state.nodes.has(from.nodeId)
+        ? wireChanges(from, from.type === 'source' ? { nodeId: first.id, handleId: 'in' } : { nodeId: last.id, handleId: 'out' }, replaces)
+        : [])
+    ])
+    return nodes.map(({ id }) => id)
   }
 
   // A new wire between two points. An output holds one wire, so an older one on it goes.
@@ -788,6 +837,7 @@ export function useSpaceEditor(graph: SpaceGraph, {
     get onlyIn(): readonly WindowMatch[] | undefined { return state.onlyIn },
     get overrides(): Readonly<SpaceOverrides> { return state.overrides ?? {} },
     get screenshots(): ReadonlyMap<string, Screenshot> { return state.screenshots },
+    get paths(): ReadonlyMap<string, MousePath> { return state.paths },
     // Where nodes are drawn. Use this instead of a node's own position.
     get positions(): ReadonlyMap<string, Point> { return positions.value },
     // The box of each group.
@@ -801,6 +851,7 @@ export function useSpaceEditor(graph: SpaceGraph, {
     flush,
     close,
     addScreenshot,
+    addRecording,
     commit,
     seal,
     undo,
