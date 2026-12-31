@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import { isTauri } from '@tauri-apps/api/core'
-import { open as openFile } from '@tauri-apps/plugin-dialog'
+import { open as openFile, save as saveFile } from '@tauri-apps/plugin-dialog'
 import { checkFormula } from '~/lib/formula/check'
 import { getPath } from '~/lib/editor/paths'
 import { positionText, readRegion, regionText } from '~/lib/nodes/coordinates'
 import { isDetection } from '~/lib/nodes/detection'
 import type { NodeField } from '~/lib/nodes/registry'
-import { conditionText, draft, emptyCondition, formulaText } from '~/lib/nodes/values'
+import { draft, formulaText } from '~/lib/nodes/values'
 import { fieldProblem, fieldRule } from '~/lib/nodes/validation'
 import type { Picked } from '~/lib/picker/messages'
 import type { CanvasNode, Condition, Value, WindowMatch } from '~/types/space'
 
 // One entry of a node's `fields` in the registry.
 const props = defineProps<{ node: CanvasNode, field: NodeField }>()
+// Opens the dialog with all conditions.
+const emit = defineEmits<{ conditions: [] }>()
 const details = useDetails()
 const toast = useToast()
 
@@ -33,12 +35,8 @@ const rule = computed(() => fieldRule(props.node, props.field, details.state.var
 const problem = computed(() => {
   if (props.field.input === 'function' && !calledId.value) return 'This function was deleted, or can\'t be called from here'
   if (props.field.input === 'node' && targetId.value && !target.value) return 'It\'s on the other side of a function\'s border'
-  return rule.value ? undefined : fieldProblem(props.node, props.field, details.state.variables)
+  return rule.value || props.field.input === 'condition' ? undefined : fieldProblem(props.node, props.field, details.state.variables)
 })
-
-function setCondition(text: string) {
-  set(emptyCondition(text), true)
-}
 
 // A pattern isn't a formula, so it's saved as plain text.
 function setPattern(text: string, typing: boolean) {
@@ -46,17 +44,28 @@ function setPattern(text: string, typing: boolean) {
 }
 
 // Text in a formula has quotes. A path can hold one kind of them.
-function setProgram(path: string) {
+function setPath(path: string) {
   set(draft(path.includes('\'') ? `"${path}"` : `'${path}'`))
 }
 
-async function browse() {
+const BROWSE = {
+  file: { icon: 'i-lucide-file-search', label: 'Browse files', pick: () => openFile({ title: 'Pick a file' }) },
+  folder: { icon: 'i-lucide-folder-search', label: 'Browse folders', pick: () => openFile({ title: 'Pick a folder', directory: true }) },
+  newFile: { icon: 'i-lucide-file-plus', label: 'Pick a new file', pick: () => saveFile({ title: 'Pick a new file' }) }
+}
+const browseButtons = computed(() => (props.field.browse ?? ['file' as const]).map(kind => BROWSE[kind]))
+
+async function browse(pick: () => Promise<string | null>) {
   if (!isTauri()) {
     toast.add({ id: 'browse', title: 'Files can only be picked in the app', description: 'You can type the path here.' })
     return
   }
-  const path = await openFile({ title: 'Pick a program' })
-  if (path) setProgram(path)
+  try {
+    const path = await pick()
+    if (path) setPath(path)
+  } catch (error) {
+    toast.add({ id: 'browse', title: 'Browsing didn\'t work', description: String(error), color: 'error' })
+  }
 }
 
 function setPicked(picked: Picked) {
@@ -70,6 +79,12 @@ function setPicked(picked: Picked) {
     id: props.node.id,
     values: [{ path: props.field.path, value: text }, { path: 'color', value: draft(picked.color) }]
   })
+}
+
+// Recorded times belong to the keys they were recorded with.
+function setKeys(keys: string, typing: boolean) {
+  if (props.node.kind !== 'pressKeys' || !props.node.timings) return set(keys, typing)
+  details.edit({ type: 'fields', id: props.node.id, values: [{ path: props.field.path, value: keys }, { path: 'timings', value: undefined }] })
 }
 
 const seal = () => details.edit({ type: 'seal' })
@@ -119,6 +134,7 @@ function setTarget(id: unknown) {
     v-if="field.input === 'branches'"
     :node="node"
     :label="field.label"
+    @open="emit('conditions')"
   />
 
   <DetailsDetectionSetup
@@ -276,44 +292,102 @@ function setTarget(id: unknown) {
       @edit="setFormula"
       @done="seal"
     />
-    <DetailsFormula
+    <div
       v-else-if="field.input === 'condition'"
-      :rule="rule!"
-      :value="conditionText(value as Condition)"
-      placeholder="$health < 30 && !$paused"
-      @edit="setCondition"
-    />
+      class="space-y-1"
+    >
+      <DetailsConditionLine
+        :value="(value as Condition)"
+        @edit="set($event, true)"
+        @open="emit('conditions')"
+      />
+      <UButton
+        label="Edit conditions"
+        icon="i-lucide-maximize-2"
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        @click="emit('conditions')"
+      />
+    </div>
     <UFieldGroup
-      v-else-if="field.input === 'program'"
+      v-else-if="field.input === 'program' || field.input === 'path'"
       class="w-full"
     >
       <DetailsFormula
         :rule="rule!"
         :value="formula"
-        placeholder="'C:\Games\game.exe'"
+        :placeholder="field.input === 'program' ? `'C:\\Games\\game.exe'` : `'C:\\Notes\\today.txt'`"
         @edit="setFormula"
       />
-      <InputsAppButton @pick="setProgram($event.path)" />
+      <InputsAppButton
+        v-if="field.input === 'program'"
+        @pick="setPath($event.path)"
+      />
       <UButton
-        icon="i-lucide-folder-search"
+        v-for="{ icon, label, pick } in browseButtons"
+        :key="label"
+        :icon="icon"
         size="sm"
         color="neutral"
         variant="outline"
-        aria-label="Browse files"
-        title="Browse files"
-        @click="browse"
+        :aria-label="label"
+        :title="label"
+        @click="browse(pick)"
       />
     </UFieldGroup>
     <DetailsFormula
       v-else-if="field.input === 'formula'"
       :rule="rule!"
       :value="formula"
+      :placeholder="node.kind === 'openUrl' ? `'https://example.com'` : undefined"
       @edit="setFormula"
     />
     <InputsKeys
       v-else-if="field.input === 'keys'"
       :value="String(value ?? '')"
-      @edit="set"
+      @edit="setKeys"
+    />
+    <div
+      v-else-if="field.input === 'mousePath'"
+      class="flex items-center justify-between text-sm text-muted tabular-nums"
+    >
+      {{ 'motion' in node && node.motion === 'path' ? details.state.path ?? 'This path was deleted' : '' }}
+      <UButton
+        icon="i-lucide-eye"
+        label="Show"
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        @click="details.edit({ type: 'showPath', id: node.id })"
+      />
+    </div>
+    <div
+      v-else-if="field.input === 'timings'"
+      class="flex items-center justify-between text-sm text-muted"
+    >
+      Each key has its own
+      <UButton
+        label="Remove"
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        @click="set(undefined)"
+      />
+    </div>
+    <InputsWindowTitle
+      v-else-if="field.input === 'programName'"
+      :value="String(value ?? '')"
+      suggest="program"
+      placeholder="game.exe"
+      @edit="set($event, true)"
+      @done="seal"
+    />
+    <DetailsText
+      v-else-if="field.input === 'time' || field.input === 'dateTime'"
+      :value="String(value ?? '')"
+      :type="field.input === 'time' ? 'time' : 'datetime-local'"
+      @edit="set($event, true)"
     />
     <InputsScreen
       v-else-if="field.input === 'screen'"

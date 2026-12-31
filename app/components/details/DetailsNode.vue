@@ -6,6 +6,8 @@ const props = defineProps<{ node: CanvasNode }>()
 const details = useDetails()
 
 const definition = computed(() => definitionOf(props.node.kind))
+// Stays open while an If turns into a Switch, which has other fields.
+const conditionsOpen = ref(false)
 const fields = computed(() => definition.value.fields.filter(field => field.when?.(props.node) ?? true))
 </script>
 
@@ -41,6 +43,7 @@ const fields = computed(() => definition.value.fields.filter(field => field.when
         :key="field.path"
         :node="node"
         :field="field"
+        @conditions="conditionsOpen = true"
       />
       <p
         v-if="!fields.length"
@@ -49,5 +52,11 @@ const fields = computed(() => definition.value.fields.filter(field => field.when
         Nothing to set.
       </p>
     </div>
+
+    <DetailsConditions
+      v-if="node.kind === 'if' || node.kind === 'switch' || node.kind === 'loop'"
+      v-model:open="conditionsOpen"
+      :node="node"
+    />
   </div>
 </template>
