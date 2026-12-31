@@ -2,13 +2,17 @@ import type { ScriptSettings } from '~/constants/script-settings'
 import type { Program } from '~/lib/analyzer/program'
 import type { NodeKind } from '~/types/space'
 import type { PickBox } from '~/lib/picker/geometry'
+import type { MousePath } from '~/lib/recording/paths'
 
 // Writes a program in the language of one platform. See docs/design/pipeline.md, Translators.
+
+export type MousePaths = ReadonlyMap<string, MousePath>
 
 export interface TranslateOptions {
   space: { id: string, name: string }
   settings: ScriptSettings
   titleOf: (nodeId: string) => string
+  paths: MousePaths
 }
 
 // Cut out of a screenshot, for the folder of the script.
@@ -34,7 +38,7 @@ export interface Obstacle {
 export interface Translator {
   supports: (kind: NodeKind) => boolean
   // What it can't write yet. Only a program without any can be translated.
-  obstacles: (program: Program) => Obstacle[]
+  obstacles: (program: Program, paths: MousePaths) => Obstacle[]
   translate: (program: Program, options: TranslateOptions) => Translation
   // One or more spaces as one script.
   bundle: (translations: Translation[], settings: ScriptSettings) => string

@@ -197,8 +197,79 @@ class RoutFlow {
   MoveTo(position) {
     this.Check()
     at := RoutScreen.OnDesktop(position)
-    if !DllCall("SetCursorPos", "Int", Round(at.x), "Int", Round(at.y))
-      throw Error("The mouse can't be moved")
+    RoutMotion.Place(at.x, at.y)
+  }
+
+  ; In a straight line, with `rate` steps in a second.
+  GlideTo(position, ms, rate) {
+    this.Check()
+    from := RoutScreen.Mouse()
+    to := RoutScreen.OnDesktop(position)
+    last := Max(1, Round(ms * rate / 1000))
+    RoutMotion.Along(this, last, rate, index => [from.x + (to.x - from.x) * index / last, from.y + (to.y - from.y) * index / last])
+  }
+
+  MoveAlong(path, isFromCursor := false) {
+    this.Check()
+    corner := path.Corner(isFromCursor)
+    RoutMotion.Along(this, path.last, path.rate, index => path.At(index, corner))
+  }
+
+  ; `from` is nothing to start where the mouse is. Without `ms`, it jumps.
+  Drag(button, from, to, modifiers := [], ms := 0, rate := 0) {
+    this.Check()
+    ; Pressing can activate or move a window, so it's measured before that.
+    to := RoutScreen.OnDesktop(to)
+    if from
+      this.MoveTo(from)
+    held := this.HoldAll(modifiers)
+    RoutInput.Down(button)
+    if ms {
+      this.GlideTo(to, ms, rate)
+    } else {
+      ; Many programs only see a drag when the mouse moves a little first.
+      this.Wait(30)
+      start := RoutScreen.Mouse()
+      far := Max(Abs(to.x - start.x), Abs(to.y - start.y), 1)
+      share := Min(8 / far, 1)
+      RoutMotion.Place(start.x + (to.x - start.x) * share, start.y + (to.y - start.y) * share)
+      this.Wait(30)
+      this.MoveTo(to)
+    }
+    this.Wait(30)
+    this.LetGo(button, held)
+  }
+
+  DragAlong(button, path, isFromCursor := false, modifiers := []) {
+    this.Check()
+    corner := path.Corner(isFromCursor)
+    RoutMotion.Place(path.At(0, corner)*)
+    held := this.HoldAll(modifiers)
+    RoutInput.Down(button)
+    RoutMotion.Along(this, path.last, path.rate, index => path.At(index, corner))
+    this.LetGo(button, held)
+  }
+
+  LetGo(button, held) {
+    RoutInput.Up(button)
+    loop held.Length
+      RoutInput.Up(held[-A_Index])
+  }
+
+  ; `amount` is in turns of the wheel. They are sent one by one, since games often only look once in each picture they draw.
+  Scroll(direction, amount, at := "", modifiers := []) {
+    if at
+      this.MoveTo(at)
+    held := this.HoldAll(modifiers)
+    while amount > 0 {
+      this.Check()
+      RoutMotion.Wheel(direction, Min(amount, 1))
+      amount -= 1
+      if amount > 0
+        this.Wait(20)
+    }
+    loop held.Length
+      RoutInput.Up(held[-A_Index])
   }
 
   ; `at` is nothing to click where the mouse is.

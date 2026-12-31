@@ -1,12 +1,12 @@
 import type { Program } from '~/lib/analyzer/program'
 import { splitKeys } from '~/lib/keys'
-import type { Obstacle, Translator } from '../translator'
+import type { MousePaths, Obstacle, Translator } from '../translator'
 import { supports } from './actions'
 import { bundle } from './bundle'
 import { translateSpace } from './space'
 
 // Only one part of a script is missing at a time, so each says what it is.
-function obstacles({ entries, steps, overrides }: Program): Obstacle[] {
+function obstacles({ entries, steps, overrides }: Program, paths: MousePaths): Obstacle[] {
   const actions = [...entries.map(({ trigger }) => trigger), ...steps.map(({ action }) => action)]
   return [
     ...(overrides?.clickRegion ? [{ message: 'A click region can\'t be translated yet' }] : []),
@@ -16,7 +16,9 @@ function obstacles({ entries, steps, overrides }: Program): Obstacle[] {
       const nodeId = action.id
       if (!supports(action.kind)) return [{ nodeId, message: 'This can\'t be translated yet' }]
       if (action.kind === 'triggerKey' && splitKeys(action.keys).length > 1) return [{ nodeId, message: 'Several keys in a row can\'t be translated yet' }]
-      if (action.kind === 'moveMouse' && action.motion !== 'jump') return [{ nodeId, message: 'Only jumping can be translated yet' }]
+      if ((action.kind === 'moveMouse' || action.kind === 'drag') && action.motion === 'path' && !paths.has(action.pathId ?? '')) {
+        return [{ nodeId, message: 'Its recorded path is gone, so pick another motion' }]
+      }
       return []
     })
   ]

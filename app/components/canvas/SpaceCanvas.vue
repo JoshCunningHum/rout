@@ -1438,6 +1438,7 @@ function minimapColor(node: { data: Record<string, unknown> }) {
     :analysis="analysis"
     :nodes="editor.nodes"
     :context="editor.summaryContext"
+    :paths="editor.paths"
     @pick="goToNode"
     @problem="goToProblem"
   />

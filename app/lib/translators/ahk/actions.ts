@@ -19,6 +19,8 @@ export interface ActionContext {
   // The variable itself and how it's reached, such as `this.v_health`.
   variable: (id: string) => { variable: Variable, name: string }
   addPicture: (node: NodeOf<'detectImage'>) => ScriptPicture
+  // How a recorded path is reached, such as `this.p1`.
+  addPath: (pathId: string) => string
 }
 
 type Lines<Kind extends Action['kind']> = (action: Extract<Action, { kind: Kind }>, context: ActionContext) => string[]
@@ -30,6 +32,8 @@ function call(name: string, ...args: (string | undefined)[]): string {
   const used = args.slice(0, args.findLastIndex(arg => arg !== undefined) + 1)
   return `flow.${name}(${used.map(arg => arg ?? '').join(', ')})`
 }
+
+const glideOf = (motion: string, { glideMs, pathRate }: ScriptSettings) => motion === 'glide' ? [String(glideMs), String(pathRate)] : []
 
 // The same for a trigger that starts a flow and one in the middle.
 export function placeOf({ where, range }: NodeOf<'triggerMouse'>, write: Pick<Writer, 'value'>) {
@@ -101,7 +105,26 @@ export const ACTIONS: { [Kind in Action['kind']]?: Lines<Kind> } = {
     return [line, `return ${to('out')}`]
   },
 
-  moveMouse: ({ to: target }, { write, to }) => [`flow.MoveTo(${write.value(target, 'position')})`, `return ${to('out')}`],
+  moveMouse({ to: target, motion, pathId, pathFromCursor }, { write, settings, to, addPath }) {
+    const line = motion === 'path'
+      ? call('MoveAlong', addPath(pathId!), pathFromCursor ? 'true' : undefined)
+      : call(motion === 'glide' ? 'GlideTo' : 'MoveTo', write.value(target, 'position'), ...glideOf(motion, settings))
+    return [line, `return ${to('out')}`]
+  },
+
+  drag({ button, from, to: target, modifiers, motion, pathId, pathFromCursor }, { write, settings, to, addPath }) {
+    const name = quoted(buttonOf(button))
+    const held = modifiers.length ? listCode(modifierNames(modifiers)) : undefined
+    const line = motion === 'path'
+      ? call('DragAlong', name, addPath(pathId!), pathFromCursor ? 'true' : undefined, held)
+      : call('Drag', name, from ? write.value(from, 'position') : '""', write.value(target, 'position'), held, ...glideOf(motion, settings))
+    return [line, `return ${to('out')}`]
+  },
+
+  scroll({ direction, amount, at, modifiers }, { write, to }) {
+    const held = modifiers.length ? listCode(modifierNames(modifiers)) : undefined
+    return [call('Scroll', quoted(direction), write.value(amount, 'number'), at && write.value(at, 'position'), held), `return ${to('out')}`]
+  },
 
   pressKeys({ keys, mode, holdMs, gapMs, timings }, { write, settings, to }) {
     const presses = splitKeys(keys)

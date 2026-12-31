@@ -1,11 +1,15 @@
 import type { Action, Entry, Guard, Link, Program } from '~/lib/analyzer/program'
 import { splitKeys } from '~/lib/keys'
+import { fromOrigin } from '~/lib/nodes/coordinates'
 import type { Variable } from '~/types/space'
 import type { ScriptPicture, TranslateOptions, Translation } from '../translator'
 import { ACTIONS, placeOf, type ActionContext } from './actions'
 import { hotkeyOf, mouseHotkeyOf } from './keys'
 import { comment, quoted, uniqueNames } from './text'
 import { createWriter, literalCode, windowsCode } from './values'
+
+// AHK can't read a line that is too long, and a path of ten seconds has 40 000 characters.
+const PATH_PART = 4000
 
 // One space as a class of its own, so several fit in one script. `RoutFlow` in runtime/flow.ahk runs it.
 
@@ -14,7 +18,7 @@ const indented = (lines: string[], by = 1) => lines.map(line => line && '  '.rep
 // The id, since names can be the same or have anything in them.
 export const classNameOf = (spaceId: string) => `Space_${spaceId.replace(/\W/g, '_')}`
 
-export function translateSpace(program: Program, { space, settings, titleOf }: TranslateOptions): Translation {
+export function translateSpace(program: Program, { space, settings, titleOf, paths }: TranslateOptions): Translation {
   const about = (nodeIds: string[]) => comment([...new Set(nodeIds.map(titleOf))].join(', '))
   const variables = uniqueNames(program.variables.map(({ name }) => name), 'v_')
   const variablesById = new Map(program.variables.map((variable, index): [string, { variable: Variable, name: string }] =>
@@ -61,6 +65,7 @@ export function translateSpace(program: Program, { space, settings, titleOf }: T
   // Steps
 
   const pictures: ScriptPicture[] = []
+  const usedPaths: string[] = []
   const methods = program.steps.flatMap(({ id, nodeIds, action, next }): string[] => {
     const name = steps.get(id)!
     const context: ActionContext = {
@@ -76,6 +81,10 @@ export function translateSpace(program: Program, { space, settings, titleOf }: T
         const picture = { file: `${space.id.replace(/\W/g, '_')}-${pictures.length + 1}.png`, screenshotId: screenshotId!, target: target! }
         pictures.push(picture)
         return picture
+      },
+      addPath(pathId) {
+        if (!usedPaths.includes(pathId)) usedPaths.push(pathId)
+        return `this.p${usedPaths.indexOf(pathId) + 1}`
       }
     }
     return ['', about(nodeIds), `static ${name}(flow) {`, ...indented(linesOf(action, context, next)), '}']
@@ -91,6 +100,15 @@ export function translateSpace(program: Program, { space, settings, titleOf }: T
     if (!lines) throw new Error(`${action.kind} can't be translated yet`)
     return lines(action, context)
   }
+
+  // Runs once, when the script starts.
+  const pathLines = usedPaths.flatMap((pathId, index) => {
+    const { origin, rate, points } = paths.get(pathId)!
+    const name = `this.p${index + 1}`
+    // Only between two numbers.
+    const parts = points.match(new RegExp(`[^,].{0,${PATH_PART}}(?=,|$)`, 'g')) ?? []
+    return [`${name} := RoutPath(${quoted(fromOrigin(origin) || 'window')}, ${rate})`, ...parts.map(part => `${name}.Add(${quoted(part)})`)]
+  })
 
   const triggers = program.entries.map(entry =>
     `{ key: ${quoted(keyOf(entry.trigger)!)}, when: ${quoted(whenOf(entry))}, first: ${linkCode(entry.first)} }`)
@@ -110,6 +128,7 @@ export function translateSpace(program: Program, { space, settings, titleOf }: T
       `static waits := [${waits.map(quoted).join(', ')}]`,
       ...listOf('steps', 'Map(', titles, ')'),
       `static IsActive() => ${program.onlyIn ? `RoutScreen.IsActive(${windowsCode(program.onlyIn)})` : 'true'}`,
+      ...(pathLines.length ? ['static __New() {', ...indented(pathLines), '}'] : []),
       ...checks,
       ...methods
     ]),

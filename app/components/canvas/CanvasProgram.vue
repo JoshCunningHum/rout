@@ -7,6 +7,7 @@ import { nodeTitle, type SummaryContext } from '~/lib/nodes/registry'
 import { windowText } from '~/lib/nodes/values'
 import { SCRIPT_SETTINGS } from '~/constants/script-settings'
 import { ahk } from '~/lib/translators/ahk'
+import type { MousePaths } from '~/lib/translators/translator'
 import type { CanvasNode } from '~/types/space'
 
 // What the space turns into: before and after the optimizer, and as a script. Only to read. Picking a line goes to its node.
@@ -15,6 +16,7 @@ const props = defineProps<{
   analysis: Analysis
   nodes: ReadonlyMap<string, CanvasNode>
   context: SummaryContext
+  paths: MousePaths
 }>()
 const emit = defineEmits<{ pick: [nodeId: string], problem: [problem: Problem] }>()
 const open = defineModel<boolean>('open', { required: true })
@@ -43,9 +45,9 @@ const titleOf = (nodeId = '') => {
 const script = computed(() => {
   if (!programs.value || shown.value !== 'script') return
   const { after } = programs.value
-  const obstacles = ahk.obstacles(after)
+  const obstacles = ahk.obstacles(after, props.paths)
   if (obstacles.length) return { obstacles }
-  const translation = ahk.translate(after, { space: props.space, settings: SCRIPT_SETTINGS, titleOf })
+  const translation = ahk.translate(after, { space: props.space, settings: SCRIPT_SETTINGS, titleOf, paths: props.paths })
   return { translation, text: ahk.bundle([translation], SCRIPT_SETTINGS) }
 })
 
