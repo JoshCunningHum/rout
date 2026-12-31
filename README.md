@@ -1,64 +1,47 @@
-# Nuxt Starter Template
+# rout
 
-[![Nuxt UI](https://img.shields.io/badge/Made%20with-Nuxt%20UI-00DC82?logo=nuxt&labelColor=020420)](https://ui.nuxt.com)
+Draw automations as nodes, and get a script for [AutoHotkey v2](https://www.autohotkey.com).
 
-Use this template to get started with [Nuxt UI](https://ui.nuxt.com) quickly.
+A **space** is one canvas. It starts with a trigger, such as a key, and goes on with clicks, keys, waits, conditions, loops,
+and finding images or text on the screen.
 
-- [Live demo](https://starter-template.nuxt.dev/)
-- [Documentation](https://ui.nuxt.com/docs/getting-started/installation/nuxt)
+> **This is an early version.** It hasn't been used much on Windows yet.
 
-<a href="https://starter-template.nuxt.dev/" target="_blank">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://ui.nuxt.com/assets/templates/nuxt/starter-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="https://ui.nuxt.com/assets/templates/nuxt/starter-light.png">
-    <img alt="Nuxt Starter Template" src="https://ui.nuxt.com/assets/templates/nuxt/starter-light.png" width="830" height="466">
-  </picture>
-</a>
+## What works, and what doesn't yet
 
-> The starter template for Vue is on https://github.com/nuxt-ui-templates/starter-vue.
+| | |
+| --- | --- |
+| Drawing spaces, recording the mouse and keyboard, testing image and text detection | Yes |
+| Exporting a space as a `.rout` file and importing it again | Yes |
+| Seeing and copying the AutoHotkey script of a space | For the most common nodes. **Not confirmed on Windows yet** |
+| Running spaces from rout | No. Copy the script and run it with AutoHotkey v2 |
 
-## Quick Start
+## Installing on Windows
 
-```bash [Terminal]
-npm create nuxt@latest -- -t ui
+1. Download the `-setup.exe` file from the releases page.
+2. Run it. It isn't signed, so Windows may warn that it doesn't know the app. `SHA256SUMS.txt` in the release is there to check the
+   download with `Get-FileHash`.
+
+## Spaces from other people
+
+A space can press keys, run programs and delete files. Look through one before you use it. rout says so when a file you
+import can do more than click and type.
+
+Your own files hold everything typed into the nodes, including paths, window titles and text. Of screenshots, only the parts to
+look for are in there.
+
+## Developing
+
+With [bun](https://bun.sh), [Rust](https://rustup.rs) and [just](https://just.systems):
+
+```sh
+just install
+just up
 ```
 
-## Deploy your own
+`just` lists the other commands. The design is in [`docs`](./docs/index.md).
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-name=starter&repository-url=https%3A%2F%2Fgithub.com%2Fnuxt-ui-templates%2Fstarter&demo-image=https%3A%2F%2Fui.nuxt.com%2Fassets%2Ftemplates%2Fnuxt%2Fstarter-dark.png&demo-url=https%3A%2F%2Fstarter-template.nuxt.dev%2F&demo-title=Nuxt%20Starter%20Template&demo-description=A%20minimal%20template%20to%20get%20started%20with%20Nuxt%20UI.)
+## License
 
-## Setup
-
-Make sure to install the dependencies:
-
-```bash
-pnpm install
-```
-
-## Development Server
-
-Start the development server on `http://localhost:3000`:
-
-```bash
-pnpm dev
-```
-
-## Production
-
-Build the application for production:
-
-```bash
-pnpm build
-```
-
-Locally preview production build:
-
-```bash
-pnpm preview
-```
-
-Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.
-
-## Renovate integration
-
-Install [Renovate GitHub app](https://github.com/apps/renovate/installations/select_target) on your repository and you are good to go.
+GPL-2.0-or-later. The built app contains parts under the Apache License 2.0, so it's distributed under
+[version 3](./licenses/GPL-3.0.txt). `scripts/licenses.ts` collects the licenses of everything in it.
