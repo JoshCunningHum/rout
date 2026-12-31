@@ -5,6 +5,8 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+    # Nothing in these ends up in the app. GitHub doesn't look at this for tags.
+    paths-ignore: ['docs/**', '*.md', '.github/release-notes.md']
   pull_request:
   workflow_dispatch:
 
@@ -13,7 +15,8 @@ permissions:
 
 concurrency:
   group: windows-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Only the newest commit matters, but a release is always finished.
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
   build:
