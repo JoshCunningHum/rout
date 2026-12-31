@@ -1,0 +1,181 @@
+<script setup lang="ts">
+import { Handle, Position, useVueFlow, type NodeProps } from '@xyflow/vue'
+import type { FlowNode } from '~/composables/use-canvas'
+import { definitionOf, nodeInputs, nodeOutputs, nodeTitle } from '~/lib/nodes/registry'
+
+// Draws every kind from the registry, except comments. Rows are 20 px high and the title is 40, so
+// every point sits on the grid.
+const props = defineProps<NodeProps<FlowNode>>()
+const canvas = useCanvas()
+
+const node = computed(() => props.data.node)
+const definition = computed(() => definitionOf(node.value.kind))
+const summary = computed(() => definition.value.summary(node.value, canvas.summaryContext))
+const inputs = computed(() => nodeInputs(node.value, canvas.summaryContext))
+const outputs = computed(() => nodeOutputs(node.value, canvas.summaryContext))
+// Points only have a name when there are several on that side.
+const rows = computed(() => {
+  const [left, right] = [inputs.value, outputs.value].map(points => points.length > 1 ? points : [])
+  return Array.from({ length: Math.max(left!.length, right!.length) }, (_, index) => ({ input: left![index], output: right![index] }))
+})
+// A call has the color of its function.
+const color = computed(() => {
+  if (node.value.kind !== 'functionCall') return `var(--node-${definition.value.category})`
+  return `var(--group-${canvas.summaryContext.functionOf(node.value.functionId)?.color ?? 'gray'})`
+})
+const problems = computed(() => canvas.problemsOf(node.value))
+const on = computed(() => canvas.isOn(node.value.id))
+const isTarget = computed(() => canvas.targetId.value === node.value.id)
+const edges = computed(() => canvas.stackEdges(node.value.id))
+const side = computed(() => props.dragging ? null : canvas.actionsSide(node.value.id))
+const editing = computed(() => canvas.editingId.value === node.value.id)
+
+// Vue Flow remembers where the points are, and doesn't notice when one is hidden or comes back.
+const { updateNodeInternals } = useVueFlow()
+watch(() => [!!edges.value.above, !!edges.value.below, ...inputs.value.map(({ id }) => id), '', ...outputs.value.map(({ id }) => id)].join(), () => updateNodeInternals([props.id]), { flush: 'post' })
+
+const breaks = computed(() => props.dragging
+  ? []
+  : [
+      { edge: edges.value.above, label: 'Break above', class: '-top-2.5' },
+      { edge: edges.value.below, label: 'Break below', class: '-bottom-2.5' }
+    ].filter(({ edge }) => edge))
+</script>
+
+<template>
+  <div
+    class="relative w-50 rounded-lg ring transition-shadow"
+    :class="[
+      problems.length ? 'bg-(--node-error-bg)' : 'bg-elevated',
+      selected ? 'ring-primary shadow-lg shadow-black/50' : 'ring-default hover:ring-accented',
+      { 'rounded-t-none': edges.above, 'rounded-b-none': edges.below, 'rounded-br-none': side === 'right', 'rounded-bl-none': side === 'left' }
+    ]"
+    :style="{
+      '--node-color': color,
+      'boxShadow': isTarget ? '0 0 0 2px var(--node-flow), 0 0 28px 4px color-mix(in oklab, var(--node-flow) 55%, transparent)' : undefined
+    }"
+  >
+    <div :class="{ 'opacity-35': !on }">
+      <div class="flex h-10 items-center gap-2 px-3">
+        <UIcon
+          :name="definition.icon"
+          class="size-4 shrink-0 text-(--node-color)"
+        />
+        <InlineEdit
+          v-if="editing"
+          :value="node.label ?? ''"
+          :placeholder="node.label ? definition.label : nodeTitle(node, canvas.summaryContext)"
+          class="text-sm font-medium text-highlighted"
+          @done="canvas.finishEdit(node.id, $event)"
+        />
+        <span
+          v-else
+          class="truncate text-sm font-medium text-highlighted"
+          data-title
+        >{{ nodeTitle(node, canvas.summaryContext) }}</span>
+        <UIcon
+          v-if="!node.enabled"
+          name="i-lucide-power-off"
+          class="ms-auto size-3.5 shrink-0"
+        />
+        <span
+          v-if="problems.length"
+          class="grid size-4 shrink-0 place-items-center rounded-full bg-error text-inverted"
+          :class="{ 'ms-auto': node.enabled }"
+          :title="problems.join('\n')"
+          role="img"
+          :aria-label="problems.join('. ')"
+          data-problems
+        >
+          <UIcon
+            name="i-lucide-exclamation-mark"
+            class="size-3"
+          />
+        </span>
+      </div>
+
+      <p
+        v-if="summary"
+        class="h-5 truncate px-3 font-mono text-xs/5 text-muted"
+        :title="summary"
+      >
+        {{ summary }}
+      </p>
+    </div>
+
+    <Handle
+      v-for="input in inputs.length === 1 && !edges.above ? inputs : []"
+      :id="input.id"
+      :key="input.id"
+      type="target"
+      :position="Position.Left"
+      :style="{ top: '20px' }"
+    />
+
+    <div
+      v-for="({ input, output }, index) in rows"
+      :key="index"
+      class="relative flex h-5 justify-between gap-2 px-3 text-xs/5"
+      :class="node.kind === 'functionCall' ? 'text-(--node-color)' : 'text-muted'"
+    >
+      <span
+        class="truncate"
+        :class="{ 'opacity-35': !on }"
+      >{{ input?.label }}</span>
+      <span
+        class="truncate"
+        :class="{ 'opacity-35': !on }"
+      >{{ output?.label }}</span>
+      <Handle
+        v-if="input"
+        :id="input.id"
+        type="target"
+        :position="Position.Left"
+      />
+      <Handle
+        v-if="output"
+        :id="output.id"
+        type="source"
+        :position="Position.Right"
+        :class="output.tone"
+      />
+    </div>
+    <Handle
+      v-for="output in outputs.length === 1 && !edges.below ? outputs : []"
+      :id="output.id"
+      :key="output.id"
+      type="source"
+      :position="Position.Right"
+      :style="{ top: '20px' }"
+    />
+
+    <div
+      v-if="summary || rows.length"
+      class="h-2.5"
+    />
+
+    <button
+      v-for="{ edge, label, class: place } in breaks"
+      :key="label"
+      type="button"
+      data-stack-break
+      class="nodrag absolute z-20 hidden size-5 place-items-center rounded-md bg-error text-inverted shadow-md shadow-black/50 group-hover/node:grid hover:bg-error/80"
+      :class="[place, side === 'left' ? '-right-2.5' : '-left-2.5']"
+      :aria-label="label"
+      :title="label"
+      @click.stop="canvas.breakStack(edge!.id)"
+      @dblclick.stop
+    >
+      <UIcon
+        name="i-lucide-split"
+        class="size-3.5"
+      />
+    </button>
+
+    <CanvasNodeActions
+      v-if="side"
+      :id="id"
+      :side="side"
+    />
+  </div>
+</template>

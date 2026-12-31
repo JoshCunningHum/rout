@@ -1,0 +1,1255 @@
+<script setup lang="ts">
+import type { ContextMenuItem } from '@nuxt/ui'
+import {
+  Background,
+  MiniMap,
+  SelectionMode,
+  VueFlow,
+  setupVueFlow,
+  type Connection as FlowConnection,
+  type ConnectEndEvent,
+  type ConnectionLineProps,
+  type Edge,
+  type EdgeTypesObject,
+  type NodeDragEvent,
+  type NodeTypesObject
+} from '@xyflow/vue'
+import { CanvasKey, type FlowNode, type NodeAction } from '~/composables/use-canvas'
+import type { Connection, SpaceEditor, WireEnd } from '~/composables/use-space-editor'
+import { applyEdit, detailsState, goToTargets, type DetailsEdit } from '~/lib/details'
+import { FORM_GAP, FORM_MARGIN, GRID, NODE_SIZE } from '~/constants/nodes'
+import { edgePointer } from '~/lib/editor/offscreen'
+import { callable, canBeFunction, canJoin, functionFor, linkProblems, scopeOf } from '~/lib/editor/functions'
+import { groupAt, groupBoxes, groupsAround, isBox, isOn, isWithin, outermost, withContents } from '~/lib/editor/groups'
+import { findSeam, nodeHeight, stackOf, type Box, type Seam } from '~/lib/editor/stacks'
+import { fragmentFromText, fragmentToText, type Fragment } from '~/lib/editor/clipboard'
+import { startingTriggers } from '~/lib/editor/triggers'
+import { wirePath } from '~/lib/editor/wires'
+import { definitionOf, nodeOutputs, nodeTitle } from '~/lib/nodes/registry'
+import { nodeProblems } from '~/lib/nodes/validation'
+import type { GraphEdge, NodeKind } from '~/types/space'
+import CanvasNode from './CanvasNode.vue'
+import CanvasWire from './CanvasWire.vue'
+import CommentNode from './CommentNode.vue'
+import GroupNode from './GroupNode.vue'
+
+// The editor owns the graph: Vue Flow gets a copy of it in sync(), adds selection and dragging, and
+// reports back what the user did. Give it a `key` per space.
+const props = defineProps<{ editor: SpaceEditor, spaceId: string }>()
+
+const MIN_ZOOM = 0.1
+const MAX_ZOOM = 2
+
+// Not <VueFlowProvider>: in 2.1.0 that one turns off dragging, connecting and selecting unless each is
+// passed as a prop.
+const flow = setupVueFlow<FlowNode>()
+// Not `group`: Vue Flow has its own node with that name, and draws a square border around it.
+const nodeTypes = { node: markRaw(CanvasNode), comment: markRaw(CommentNode), groupBox: markRaw(GroupNode) } as unknown as NodeTypesObject<FlowNode>
+const edgeTypes = { default: markRaw(CanvasWire) } as unknown as EdgeTypesObject
+
+const wrapper = useTemplateRef<HTMLElement>('wrapper')
+const { width, height } = useElementSize(wrapper)
+
+// Graph to Vue Flow
+
+function sync() {
+  const nodes = new Map(flow.getNodes.value.map(node => [node.id, node]))
+  flow.setNodes([...props.editor.nodes.values()].map((node): FlowNode => {
+    const current = nodes.get(node.id)
+    const { x, y } = props.editor.positions.get(node.id)!
+    const box = props.editor.boxes.get(node.id)
+    if (current?.data.node === node && current.position.x === x && current.position.y === y
+      && (!box || (current.width === box.width && current.height === box.height))) return current
+    return {
+      // Keeps the selection and the measured size.
+      ...current,
+      id: node.id,
+      type: isBox(node) ? 'groupBox' : node.kind === 'comment' ? 'comment' : 'node',
+      position: { x, y },
+      data: { node },
+      // For the break buttons, which show while the mouse is over it.
+      class: 'group/node',
+      ...(node.kind === 'comment' && node.size),
+      ...(box && { width: box.width, height: box.height, style: { '--depth': groupsAround(node.id, props.editor.nodes).length } })
+    }
+  }))
+
+  const edges = new Map(flow.getEdges.value.map(edge => [edge.id, edge]))
+  flow.setEdges([...props.editor.edges.values()].filter(edge => !edge.stacked).map((edge): Edge => ({
+    ...edge,
+    class: toneOf(edge),
+    selected: edges.get(edge.id)?.selected
+  })))
+}
+
+function toneOf({ source, sourceHandle }: GraphEdge) {
+  const node = props.editor.nodes.get(source)
+  return node && nodeOutputs(node).find(({ id }) => id === sourceHandle)?.tone
+}
+
+// In sync, so nodes that were just added can be selected right after.
+watch([() => props.editor.nodes, () => props.editor.edges, () => props.editor.positions], sync, { immediate: true, flush: 'sync' })
+
+// Selection
+
+const selectedNodes = computed(() => flow.getSelectedNodes.value.map(node => node.id))
+const selectedEdges = computed(() => flow.getSelectedEdges.value.map(edge => edge.id))
+
+const activeId = computed(() => selectedNodes.value.length === 1 ? selectedNodes.value[0]! : null)
+
+function select(nodeIds: Iterable<string>, edgeIds: Iterable<string> = []) {
+  const nodes = new Set(nodeIds)
+  const edges = new Set(edgeIds)
+  flow.setNodes(all => all.map(node => !!node.selected === nodes.has(node.id) ? node : { ...node, selected: nodes.has(node.id) }))
+  flow.setEdges(all => all.map(edge => !!edge.selected === edges.has(edge.id) ? edge : { ...edge, selected: edges.has(edge.id) }))
+}
+
+function selectAll() {
+  select(props.editor.nodes.keys(), props.editor.edges.keys())
+}
+
+// Places on the canvas
+
+// The last place of the mouse over the canvas, in window pixels.
+let mouse: { x: number, y: number } | null = null
+
+function cursor() {
+  if (mouse) return mouse
+  const box = wrapper.value!.getBoundingClientRect()
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+}
+
+// Adding
+
+// `x` and `y` are inside the canvas element, `at` is on the canvas. `from` is the point a wire was
+// dropped from, and the new node is wired to it. `replaces` is the wire that makes way for that one.
+const addMenu = shallowRef<{ x: number, y: number, at: { x: number, y: number }, from?: WireEnd, replaces?: string } | null>(null)
+
+function openAddMenu(at = cursor(), from?: WireEnd, replaces?: string) {
+  const box = wrapper.value!.getBoundingClientRect()
+  addMenu.value = { x: at.x - box.x, y: at.y - box.y, at: flow.screenToFlowPosition(at), from, replaces }
+}
+
+// The toolbar's button is far from where a node should go, so it adds in the middle.
+function openAddMenuInMiddle() {
+  mouse = null
+  openAddMenu()
+}
+
+// Picking "Call a function" goes on to a second menu at the same spot.
+const functionMenu = shallowRef<typeof addMenu.value>(null)
+
+const groupAtMenu = (menu: typeof addMenu.value) => menu ? groupAt(menu.at, props.editor.boxes, props.editor.nodes) : undefined
+const inFunction = computed(() => !!functionFor(groupAtMenu(addMenu.value), props.editor.nodes))
+
+const callableHere = computed(() => {
+  const from = functionMenu.value?.from
+  const direction = from?.type === 'source' ? 'in' : 'out'
+  // From a wire, only the ones with a point to end it on.
+  return callable(groupAtMenu(functionMenu.value), props.editor.nodes)
+    .filter(({ points }) => !from || points.some(point => point.direction === direction))
+})
+
+function pickKind(kind: NodeKind) {
+  const menu = addMenu.value!
+  addMenu.value = null
+  if (kind === 'functionCall') functionMenu.value = menu
+  else addNode(kind, menu)
+}
+
+function pickFunction(id: string) {
+  const menu = functionMenu.value!
+  functionMenu.value = null
+  addNode('functionCall', menu, id)
+}
+
+function addNode(kind: NodeKind, menu: NonNullable<typeof addMenu.value>, functionId?: string) {
+  const { at, from, replaces } = menu
+  const into = groupAtMenu(menu)
+  if (from) {
+    // The new node's point goes where the wire was dropped: an input is on the left, an output on the right.
+    const x = from.type === 'source' ? at.x : at.x - 200
+    const id = props.editor.add(kind, { x: Math.round(x), y: Math.round(at.y - 20) }, from, replaces, into, functionId)
+    select([id])
+    if (kind === 'function') editingId.value = id
+    return
+  }
+
+  // The spot is the node's icon. Adding again without moving the mouse goes next to the last one.
+  const position = { x: Math.round(at.x - 20), y: Math.round(at.y - 20) }
+  const taken = [...props.editor.positions.values()]
+  while (taken.some(({ x, y }) => Math.abs(x - position.x) < 20 && Math.abs(y - position.y) < 20)) {
+    position.x += 30
+    position.y += 30
+  }
+
+  const id = props.editor.add(kind, position, undefined, undefined, into, functionId)
+  select([id])
+  if (kind === 'comment' || kind === 'function') editingId.value = id
+}
+
+// Recording. Only the choices exist: capturing input needs `routd`.
+
+const toast = useToast()
+const recordOptions = useRecordOptions()
+const recordOpen = ref(false)
+
+function onRecord(how: 'now' | 'switch' | 'setup') {
+  addMenu.value = null
+  if (how !== 'setup') recordOptions.value.switchFirst = how === 'switch'
+  // Switching needs to know which app, so the first time asks.
+  if (how === 'setup' || (how === 'switch' && !recordOptions.value.app.trim())) recordOpen.value = true
+  else startRecording()
+}
+
+function startRecording() {
+  toast.add({
+    id: 'record',
+    title: 'Recording isn\'t built yet',
+    description: 'Your options are saved for when it is.'
+  })
+}
+
+function onDoubleClick(event: MouseEvent) {
+  if ((event.target as Element).classList.contains('vue-flow__pane')) openAddMenu({ x: event.clientX, y: event.clientY })
+}
+
+// Moving. Holding Alt when a drag starts duplicates: the dragged nodes become the copies, and
+// stand-ins keep the originals and their wires in place until the drop.
+
+const STAND_IN = 'stand-in:'
+let duplicating = false
+
+// Dragging any node of a stack drags all of it, and a group everything inside, but Vue Flow only moves
+// what is under the mouse or selected.
+// These are the ids of every node that moves.
+let dragged = new Set<string>()
+
+// The other stacks as they were when the drag started. The places to drop don't move along when nodes
+// make room for the ghost.
+let targets: (Box & { id: string })[][] = []
+
+const heightOf = (id: string) => nodeHeight(props.editor.nodes.get(id)!, props.editor.summaryContext)
+
+function onDragStart({ event, nodes }: NodeDragEvent<FlowNode>) {
+  dragged = withContents(nodes.map(node => node.id), props.editor.nodes, props.editor.links)
+  duplicating = event.altKey
+  if (!duplicating) {
+    const { nodes: all, positions, links } = props.editor
+    targets = [...all.keys()]
+      .filter(id => !dragged.has(id) && !links.above.has(id) && !isBox(all.get(id)))
+      .map(first => stackOf(first, links).map(id => ({ id, ...positions.get(id)!, width: NODE_SIZE.width, height: heightOf(id) })))
+    return
+  }
+
+  const standIn = (id: string) => dragged.has(id) ? STAND_IN + id : id
+  flow.setNodes(all => [
+    ...all,
+    ...[...dragged].map((id): FlowNode => {
+      const { selected: _, ...node } = flow.getNode(id)!
+      return { ...node, id: standIn(id), position: { ...props.editor.positions.get(id)! }, selectable: false, draggable: false }
+    })
+  ])
+  flow.setEdges(all => all.flatMap((edge) => {
+    const original = { ...edge, id: STAND_IN + edge.id, source: standIn(edge.source), target: standIn(edge.target) }
+    return dragged.has(edge.source) && dragged.has(edge.target) ? [original, edge] : [original]
+  }))
+}
+
+// Where the dragged stack would snap to. The ghost shows it, and in between two nodes the lower ones make room.
+const ghost = shallowRef<{ seam: Seam, box: Box } | null>(null)
+
+function findGhost(by: { x: number, y: number }, mouseY: number) {
+  const { positions, links } = props.editor
+  const ids = [...dragged]
+  // Only one stack at a time, or one loose node.
+  if (duplicating || isBox(props.editor.nodes.get(ids[0]!)) || stackOf(ids[0]!, links).length !== ids.length) return null
+
+  const start = positions.get(ids[0]!)!
+  const box: Box = {
+    x: start.x + by.x,
+    y: start.y + by.y,
+    width: NODE_SIZE.width,
+    height: ids.reduce((sum, id) => sum + heightOf(id), 0)
+  }
+  const seam = findSeam(box, mouseY, targets, seam => props.editor.canStackAt(ids[0]!, seam))
+  if (!seam) return null
+  const { x, y } = positions.get(seam.upper ?? seam.lower!)!
+  return { seam, box: { ...box, x, y: seam.upper ? y + heightOf(seam.upper) : y - box.height } }
+}
+
+// The group that gets what is dragged. A node only leaves its group through the menu or the form, so
+// from there it can only go further in. Copies can go anywhere.
+const joiningId = shallowRef<string | null>(null)
+
+function findGroup(at: { x: number, y: number }) {
+  const { nodes, boxes } = props.editor
+  const parents = outermost(dragged, nodes).map(node => node.parentId)
+  return groupAt(at, boxes, nodes, id => !dragged.has(id) && canJoin(dragged, id, nodes)
+    && (duplicating || (parents.some(parent => parent !== id) && parents.every(parent => isWithin(id, parent, nodes))))) ?? null
+}
+
+function dragOffset(node: FlowNode) {
+  const start = props.editor.positions.get(node.id)
+  return { x: node.position.x - (start?.x ?? 0), y: node.position.y - (start?.y ?? 0) }
+}
+
+function onDrag({ event, node, nodes }: NodeDragEvent<FlowNode>) {
+  const { positions, links } = props.editor
+  // Something else, such as undo, removed a dragged node.
+  if ([...dragged].some(id => !positions.has(id))) return
+  const by = dragOffset(node)
+  const { clientX, clientY } = 'changedTouches' in event ? event.changedTouches[0]! : event
+  const at = flow.screenToFlowPosition({ x: clientX, y: clientY })
+  ghost.value = findGhost(by, at.y)
+  joiningId.value = ghost.value ? null : findGroup(at)
+
+  const byMouse = new Set(nodes.map(({ id }) => id))
+  const { seam, box } = ghost.value ?? {}
+  const stack = seam?.upper && seam.lower ? stackOf(seam.lower, links) : []
+  const pushed = new Set(stack.slice(stack.indexOf(seam?.lower ?? '')))
+
+  const place = (id: string, from: { x: number, y: number }) => ({
+    x: from.x + (dragged.has(id) ? by.x : 0),
+    y: from.y + (dragged.has(id) ? by.y : pushed.has(id) ? box!.height : 0)
+  })
+  // The groups fit their nodes along the way. A copy leaves the original's group as it is.
+  const boxes = duplicating
+    ? new Map([...props.editor.boxes].map(([id, group]) => [id, { ...group, ...place(id, group) }]))
+    : groupBoxes(props.editor.nodes, id => place(id, isBox(props.editor.nodes.get(id)) ? props.editor.nodes.get(id)!.position : positions.get(id)!), props.editor.summaryContext)
+
+  flow.setNodes((all) => {
+    let moved = false
+    const next = all.map((item) => {
+      const drawn = positions.get(item.id)
+      if (!drawn || byMouse.has(item.id)) return item
+      const group = boxes.get(item.id)
+      const { x, y } = group ?? place(item.id, drawn)
+      if (item.position.x === x && item.position.y === y
+        && (!group || (item.width === group.width && item.height === group.height))) return item
+      moved = true
+      return { ...item, position: { x, y }, ...(group && { width: group.width, height: group.height }) }
+    })
+    return moved ? next : all
+  })
+}
+
+function onDragStop({ node, nodes }: NodeDragEvent<FlowNode>) {
+  const seam = ghost.value?.seam
+  const into = joiningId.value
+  const by = dragOffset(node)
+  const ids = [...dragged].filter(id => props.editor.nodes.has(id))
+  ghost.value = null
+  joiningId.value = null
+  dragged = new Set()
+
+  if (duplicating) {
+    duplicating = false
+    sync()
+    if (by.x || by.y) select(props.editor.duplicate(ids, by, into))
+    return
+  }
+
+  if (seam && ids[0]) props.editor.stack(ids[0], seam)
+  else props.editor.move(nodes.map(({ id, position }) => ({ id, position })), { into: into ?? undefined })
+  // Puts back whatever only moved to make room.
+  sync()
+}
+
+// Wiring
+
+function toConnection({ source, sourceHandle, target, targetHandle }: FlowConnection): Connection | null {
+  return sourceHandle && targetHandle ? { source, sourceHandle, target, targetHandle } : null
+}
+
+// With a wire being replaced, that one moves instead of adding another.
+function onConnect(connection: FlowConnection) {
+  const wire = toConnection(connection)
+  if (wire && !placing) props.editor.connect(wire, replacing ?? undefined)
+}
+
+function onConnectEnd({ event, connectionState: { fromHandle, toHandle, isValid } }: ConnectEndEvent<FlowNode>) {
+  wiring.value = false
+  // A wire being replaced goes back to where it was.
+  if (replacing || !fromHandle?.id) return
+  const from: WireEnd = { type: fromHandle.type, nodeId: fromHandle.nodeId, handleId: fromHandle.id }
+  if (toHandle) {
+    // On the other dot of a function's point, which is so close that the right one was meant.
+    if (!isValid && toHandle.id && toHandle.type === from.type) props.editor.connect(between(from, { nodeId: toHandle.nodeId, handleId: toHandle.id }))
+    return
+  }
+  const { clientX: x, clientY: y } = 'changedTouches' in event ? event.changedTouches[0]! : event
+  const border = borderAt(flow.screenToFlowPosition({ x, y }), from)
+  if (border) return props.editor.addPoint(border.id, border.direction, border.offset, from)
+  // On the empty canvas, a new wire adds a node to end it on.
+  if (isEmptyAt(x, y)) openAddMenu({ x, y }, from)
+}
+
+function between(from: WireEnd, to: { nodeId: string, handleId: string }): Connection {
+  const [source, target] = from.type === 'source' ? [from, to] : [to, from]
+  return { source: source.nodeId, sourceHandle: source.handleId, target: target.nodeId, targetHandle: target.handleId }
+}
+
+// How close to the border of a function a wire has to be dropped to get its own point there.
+const BORDER = 14
+
+function borderAt({ x, y }: { x: number, y: number }, from: WireEnd) {
+  const { nodes, boxes } = props.editor
+  const scope = scopeOf({ id: from.nodeId, handle: from.handleId }, from.type, nodes)
+  for (const [id, box] of boxes) {
+    if (nodes.get(id)?.kind !== 'function' || y < box.y || y > box.y + box.height) continue
+    const direction = (from.type === 'source') === (scope !== id) ? 'in' : 'out'
+    const border = direction === 'in' ? box.x : box.x + box.width
+    if (Math.abs(x - border) <= BORDER) return { id, direction, offset: Math.round((y - box.y) / box.height * 1000) / 10 } as const
+  }
+}
+
+function isEmptyAt(x: number, y: number) {
+  const under = document.elementFromPoint(x, y)
+  return !!under?.closest('.vue-flow') && !under.closest('.vue-flow__node:not(.vue-flow__node-groupBox), .vue-flow__panel')
+}
+
+// Dragging a wire replaces it. The end nearest to the mouse stays, and the far one comes off. From there
+// it's an ordinary new wire, started from the point that stays, while the old one shows dashed. Dropping
+// it on the empty canvas cancels, and a right-click there adds a node to end it on.
+
+// The wire's id, while it's dragged.
+let replacing: string | null = null
+// While a right-click ends the drag, which must not connect to a point nearby.
+let placing = false
+
+// A click often moves the mouse a little. A wire that barely moved is left alone.
+const WIRE_DRAG = 8
+
+function pointOf(edge: Connection, end: 'source' | 'target') {
+  const node = wrapper.value?.querySelector(`.vue-flow__node[data-id="${CSS.escape(edge[end])}"]`)
+  return node?.querySelector(`.vue-flow__handle.${end}[data-handleid="${CSS.escape(edge[`${end}Handle`])}"]`)
+}
+
+function distanceTo(point: Element, { clientX, clientY }: MouseEvent) {
+  const { x, y, width, height } = point.getBoundingClientRect()
+  return Math.hypot(clientX - x - width / 2, clientY - y - height / 2)
+}
+
+function onWirePress(press: PointerEvent) {
+  if (press.button !== 0 || pickingFor.value) return
+  const edge = props.editor.edges.get((press.target as Element).closest<SVGElement>('.vue-flow__edge')?.dataset.id ?? '')
+  const source = edge && pointOf(edge, 'source')
+  const target = edge && pointOf(edge, 'target')
+  if (!edge || !source || !target) return
+  const stays = distanceTo(source, press) <= distanceTo(target, press) ? 'source' : 'target'
+
+  const stops = [
+    useEventListener(window, 'pointermove', (event) => {
+      if (replacing || Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) < WIRE_DRAG) return
+      replacing = edge.id
+      flow.setEdges(all => all.map(item => item.id === edge.id ? { ...item, class: 'replacing' } : item))
+      // Vue Flow starts a wire when a point is pressed.
+      const point = stays === 'source' ? source : target
+      point.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, clientX: event.clientX, clientY: event.clientY }))
+    }),
+    // A second button sends no pointerdown. Vue Flow would drop the wire when any button goes up.
+    useEventListener(window, ['mousedown', 'mouseup'], (event) => {
+      if (!replacing || event.button !== 2) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.type === 'mouseup') return
+      blockContextMenu()
+
+      const { clientX: x, clientY: y } = event
+      if (!isEmptyAt(x, y)) return
+      placing = true
+      document.dispatchEvent(new MouseEvent('mouseup', { clientX: x, clientY: y }))
+      placing = false
+      finish()
+      openAddMenu({ x, y }, { type: stays, nodeId: edge[stays], handleId: edge[`${stays}Handle`] }, edge.id)
+    }, { capture: true }),
+    // After Vue Flow handled the mouse going up, which comes next.
+    useEventListener(window, ['pointerup', 'pointercancel'], () => void setTimeout(finish))
+  ]
+
+  function finish() {
+    stops.forEach(stop => stop())
+    if (!replacing) return
+    replacing = null
+    sync()
+  }
+}
+
+// The right-click that ends a wire has its own menu. Some systems only send this event when the button
+// goes up, so it's blocked until the next press.
+function blockContextMenu() {
+  const stopBlocking = useEventListener(window, 'contextmenu', (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+  }, { capture: true })
+  useEventListener(window, 'pointerdown', stopBlocking, { capture: true, once: true })
+}
+
+// Editing in place
+
+const editingId = shallowRef<string | null>(null)
+
+// Dragging over the text selects it, so the node stays put meanwhile.
+watch(editingId, id => flow.setNodes(all => all.map((node) => {
+  if (node.id.startsWith(STAND_IN) || (node.draggable === false) === (node.id === id)) return node
+  return { ...node, draggable: node.id === id ? false : undefined }
+})), { flush: 'sync' })
+
+function renameSelected() {
+  if (selectedNodes.value.length === 1) editingId.value = selectedNodes.value[0]!
+}
+
+// Go to: its target glows while it's selected, and an arrow points there when it's off the canvas.
+
+const goTo = computed(() => {
+  const node = selectedNodes.value.length === 1 ? props.editor.nodes.get(selectedNodes.value[0]!) : undefined
+  return node?.kind === 'goTo' ? node : null
+})
+const targetId = computed(() => goTo.value?.target?.nodeId ?? null)
+
+const targetPointer = computed(() => {
+  const target = props.editor.nodes.get(targetId.value ?? '')
+  if (!target) return null
+  const position = props.editor.positions.get(target.id)!
+  const { x, y, zoom } = flow.viewport.value
+  const { width: nodeWidth = 200, height: nodeHeight = 40 } = flow.getNode(target.id)?.measured ?? {}
+  const pointer = edgePointer({
+    x: x + position.x * zoom,
+    y: y + position.y * zoom,
+    width: nodeWidth * zoom,
+    height: nodeHeight * zoom
+  }, { width: width.value, height: height.value }, 28)
+  return pointer && {
+    ...pointer,
+    title: nodeTitle(target, props.editor.summaryContext)
+  }
+})
+
+// Moves the canvas, so the node is in the middle of it.
+function showNode(id: string) {
+  const { x, y } = props.editor.positions.get(id)!
+  const { width: nodeWidth = NODE_SIZE.width, height: nodeHeight = NODE_SIZE.title } = flow.getNode(id)?.measured ?? {}
+  void flow.setCenter(x + nodeWidth / 2, y + nodeHeight / 2, { zoom: flow.viewport.value.zoom, duration: 300 })
+}
+
+// Picking the target: the next click on a node chooses it instead of selecting it.
+const pickingFor = shallowRef<string | null>(null)
+
+watch(() => goTo.value?.id, (id) => {
+  if (id !== pickingFor.value) pickingFor.value = null
+})
+
+function onPickClick(event: MouseEvent) {
+  if (!pickingFor.value || event.button !== 0) return
+  // A press can start panning, so only the click is taken, before Vue Flow selects anything. Nodes can't
+  // be dragged or wired meanwhile (see the template), and this covers what else moves on them.
+  if (event.type !== 'click' && !(event.target as Element).closest('[data-point], .vue-flow__resize-control')) return
+  event.stopPropagation()
+  event.preventDefault()
+  if (event.type !== 'click') return
+
+  const nodeId = (event.target as Element).closest<HTMLElement>('.vue-flow__node')?.dataset.id
+  const target = goToTargets(props.editor, pickingFor.value).find(target => target.nodeId === nodeId)
+  if (!target) return
+  props.editor.update(pickingFor.value, 'Pick target', node => node.kind === 'goTo'
+    ? { ...node, target: { nodeId: target.nodeId, handleId: target.handleId } }
+    : node)
+  pickingFor.value = null
+}
+
+async function pickTarget(id: string) {
+  if (props.editor.nodes.get(id)?.kind !== 'goTo') return
+  // From its own window, another node can be selected.
+  if (goTo.value?.id !== id) select([id])
+  await nextTick()
+  pickingFor.value = id
+}
+
+// The triggers that start a flow
+
+const triggerMenuOpen = ref(false)
+
+const triggers = computed(() => {
+  const { nodes, edges, positions } = props.editor
+  return startingTriggers(nodes.values(), edges.values(), ({ id }) => positions.get(id)!)
+    .map(node => ({ node, on: isOn(node.id, nodes) }))
+})
+
+function goToTrigger(id: string) {
+  triggerMenuOpen.value = false
+  select([id])
+  showNode(id)
+}
+
+// The space's settings. The sidebar opens them too.
+
+const settingsFor = useSpaceSettings()
+const settingsOpen = computed({
+  get: () => settingsFor.value === props.spaceId,
+  set: open => settingsFor.value = open ? props.spaceId : null
+})
+onBeforeUnmount(() => {
+  if (settingsOpen.value) settingsOpen.value = false
+})
+
+// The form beside a node. It closes when another node, or nothing, is selected.
+
+const windows = useDetailsWindows()
+const formId = shallowRef<string | null>(null)
+const variablesState = computed(() => detailsState(props.editor, null))
+
+watch(activeId, (id) => {
+  if (id !== formId.value) formId.value = null
+})
+
+function openForm(id: string) {
+  select([id])
+  // Already in its own window.
+  if (windows.focus(id)) return
+  formSide.value = sideOf(id)
+  formId.value = id
+}
+
+// A node inside the canvas element. Follows it while it's dragged.
+function boxOf(id: string): Box | null {
+  const at = props.editor.positions.get(id)
+  if (!at) return null
+  const { x, y, zoom } = flow.viewport.value
+  const node = flow.getNode(id)
+  const position = node?.position ?? at
+  return {
+    x: x + position.x * zoom,
+    y: y + position.y * zoom,
+    width: (node?.measured?.width ?? NODE_SIZE.width) * zoom,
+    height: (node?.measured?.height ?? NODE_SIZE.title) * zoom
+  }
+}
+
+// The form goes on the right, or on the left when only that side has room.
+const formWidth = useFormWidth()
+const formSide = shallowRef<'left' | 'right'>('right')
+
+function sideOf(id: string) {
+  const box = boxOf(id)
+  const needed = formWidth.value + FORM_GAP + FORM_MARGIN
+  return box && box.x + box.width + needed > width.value && box.x >= needed ? 'left' : 'right'
+}
+
+function actionsSide(id: string) {
+  if (wiring.value || pickingFor.value || (activeId.value !== id && hoveredId.value !== id)) return null
+  // A group is under the mouse most of the time, so it has to be selected.
+  if (activeId.value !== id && isBox(props.editor.nodes.get(id))) return null
+  return formId.value === id ? formSide.value : sideOf(id)
+}
+
+const form = computed(() => {
+  const node = formId.value && boxOf(formId.value)
+  return node ? { id: formId.value!, state: detailsState(props.editor, formId.value), node } : null
+})
+
+function detachForm() {
+  const node = props.editor.nodes.get(formId.value ?? '')
+  formId.value = null
+  if (node) windows.open(props.spaceId, node.id, nodeTitle(node, props.editor.summaryContext))
+}
+
+function edit(edit: DetailsEdit) {
+  if (edit.type === 'pickTarget') pickTarget(edit.id)
+  else applyEdit(props.editor, edit)
+}
+
+// The buttons below a node act like its right-click menu: on the whole selection if it's in there.
+function actionsOf(id: string): NodeAction[] {
+  const ids = selectedNodes.value.includes(id) ? selectedNodes.value : [id]
+  return nodeActions(ids).flat().map(action => ({
+    ...action,
+    onSelect() {
+      if (!selectedNodes.value.includes(id)) select([id])
+      action.onSelect()
+    }
+  }))
+}
+
+const wiring = ref(false)
+
+// As drawn, also while they are dragged. Comments lie behind the wires.
+const nodeBoxes = computed(() => flow.getNodes.value
+  .filter(node => node.type === 'node')
+  .map((node): Box => ({ ...node.position, width: NODE_SIZE.width, height: node.measured?.height ?? NODE_SIZE.title })))
+
+// The wire that follows the mouse. It can start at either end.
+function linePath({ fromX, fromY, toX, toY, fromHandle }: ConnectionLineProps) {
+  const ends = fromHandle?.type === 'target'
+    ? { sourceX: toX, sourceY: toY, targetX: fromX, targetY: fromY }
+    : { sourceX: fromX, sourceY: fromY, targetX: toX, targetY: toY }
+  return wirePath(ends, () => nodeBoxes.value)
+}
+
+const variables = computed(() => [...props.editor.variables.values()])
+const hoveredId = shallowRef<string | null>(null)
+
+provide(CanvasKey, {
+  editingId,
+  actionsSide,
+  actionsOf,
+  targetId,
+  finishEdit(id, text) {
+    if (editingId.value === id) editingId.value = null
+    if (text === null) return
+    if (props.editor.nodes.get(id)?.kind !== 'comment') return props.editor.rename(id, text)
+    props.editor.update(id, 'Edit comment', node => node.kind === 'comment' && node.text !== text ? { ...node, text } : node)
+  },
+  joiningId,
+  isOn: id => isOn(id, props.editor.nodes),
+  smallestGroup: id => props.editor.smallestGroup(id) ?? { width: 0, height: 0 },
+  resizeGroup: (id, { x, y, width, height }) => {
+    props.editor.resizeGroup(id, { x, y, width, height })
+    // Back to its nodes, when it was made too small.
+    sync()
+  },
+  resizeComment(id, box) {
+    props.editor.update(id, 'Resize comment', node => node.kind === 'comment'
+      ? { ...node, position: { x: box.x, y: box.y }, size: { width: box.width, height: box.height } }
+      : node)
+  },
+  stackEdges(id) {
+    const key = id.replace(STAND_IN, '')
+    return { above: props.editor.links.above.get(key), below: props.editor.links.below.get(key) }
+  },
+  breakStack: id => props.editor.breakStack(id),
+  nodeBoxes,
+  problemsOf: node => [...nodeProblems(node, variables.value), ...linkProblems(node, props.editor.nodes)],
+  editPoint: (id, pointId, change, dragging) =>
+    props.editor.updatePoint(id, pointId, change, dragging ? { mergeKey: `move-point:${pointId}` } : undefined),
+  seal: () => props.editor.seal(),
+  summaryContext: props.editor.summaryContext
+})
+
+function onNodeDoubleClick({ event, node }: { event: MouseEvent | TouchEvent, node: FlowNode }) {
+  const onTitle = event.target instanceof Element && event.target.closest('[data-title]')
+  if (onTitle || node.data.node.kind === 'comment') editingId.value = node.id
+  // Inside a group is as good as the empty canvas. The new node goes in the group.
+  else if (isBox(node.data.node)) openAddMenu('clientX' in event ? { x: event.clientX, y: event.clientY } : undefined)
+  else openForm(node.id)
+}
+
+// Actions on the selection
+
+function removeSelected() {
+  props.editor.remove(selectedNodes.value, selectedEdges.value)
+}
+
+function duplicateSelected() {
+  if (selectedNodes.value.length) select(props.editor.duplicate(selectedNodes.value, { x: 3 * GRID, y: 3 * GRID }))
+}
+
+function nudge(x: number, y: number) {
+  props.editor.nudge(selectedNodes.value, { x: x * GRID, y: y * GRID })
+}
+
+// Groups
+
+// Dragging a box over several nodes offers to group them. Inside the canvas element.
+const selectionMenu = shallowRef<{ x: number, y: number } | null>(null)
+
+function canGroup(ids: string[]) {
+  return outermost(ids, props.editor.nodes).length > 1
+}
+
+function onSelectionEnd({ clientX, clientY }: MouseEvent) {
+  // The box touches a group before it touches what's inside, so a group only counts with all of its nodes.
+  const { nodes } = props.editor
+  const picked = new Set(selectedNodes.value)
+  const ids = [...picked].filter(id => [...withContents([id], nodes)].every(inside => picked.has(inside)))
+  if (ids.length < picked.size) select(ids, selectedEdges.value)
+  if (!canGroup(ids)) return
+  const box = wrapper.value!.getBoundingClientRect()
+  selectionMenu.value = { x: clientX - box.x, y: clientY - box.y }
+}
+
+watch(flow.viewport, () => selectionMenu.value = null)
+
+function createGroup(kind: 'group' | 'function') {
+  selectionMenu.value = null
+  const id = kind === 'function' ? props.editor.createFunction(selectedNodes.value) : props.editor.createGroup(selectedNodes.value)
+  if (!id) return
+  select([id])
+  editingId.value = id
+}
+
+const canCreateFunction = (ids: string[]) => canBeFunction(ids, props.editor.nodes)
+
+// Copy and paste. The browser's events need no clipboard permission, but a menu can't fire a paste
+// event, so the menu pastes what was last copied here.
+
+const copied = shallowRef<Fragment | null>(null)
+
+function copySelected() {
+  copied.value = props.editor.copy(selectedNodes.value)
+  return fragmentToText(copied.value)
+}
+
+// Puts the middle of the pasted nodes at the cursor.
+function paste(fragment: Fragment, at = cursor()) {
+  // A group's own position says little about where it's drawn.
+  const nodes = fragment.nodes.filter(node => node.kind !== 'group')
+  const xs = nodes.map(node => node.position.x)
+  const ys = nodes.map(node => node.position.y)
+  const point = flow.screenToFlowPosition(at)
+  // Positions are top left corners, so half a node goes on the far side.
+  const offset = {
+    x: Math.round(point.x - (Math.min(...xs) + Math.max(...xs) + 200) / 2),
+    y: Math.round(point.y - (Math.min(...ys) + Math.max(...ys) + 40) / 2)
+  }
+  select(props.editor.paste(fragment, offset, groupAt(point, props.editor.boxes, props.editor.nodes)))
+}
+
+function copyFromMenu() {
+  // Only for pasting into another window, so it doesn't matter if the browser refuses.
+  navigator.clipboard?.writeText(copySelected()).catch(() => {})
+}
+
+function isTyping() {
+  const element = document.activeElement
+  return element instanceof HTMLInputElement
+    || element instanceof HTMLTextAreaElement
+    || (element instanceof HTMLElement && element.isContentEditable)
+}
+
+function onCopy(event: ClipboardEvent) {
+  if (paused.value || isTyping() || !selectedNodes.value.length) return
+  event.clipboardData?.setData('text/plain', copySelected())
+  event.preventDefault()
+  if (event.type === 'cut') removeSelected()
+}
+
+useEventListener(document, 'copy', onCopy)
+useEventListener(document, 'cut', onCopy)
+useEventListener(document, 'paste', (event: ClipboardEvent) => {
+  if (paused.value || isTyping()) return
+  const fragment = fragmentFromText(event.clipboardData?.getData('text/plain') ?? '')
+  if (!fragment) return
+  event.preventDefault()
+  paste(fragment)
+})
+// WebKit (the app on macOS) skips the events above when no text is selected, unless these are cancelled.
+useEventListener(document, ['beforecopy', 'beforecut', 'beforepaste'], (event: Event) => {
+  if (!paused.value && !isTyping()) event.preventDefault()
+})
+
+// View
+
+const animated = { duration: 200 }
+// Also how a space opens.
+const FIT_ALL = { padding: 0.15, maxZoom: 1 }
+
+function fitAll() {
+  void flow.fitView({ ...animated, ...FIT_ALL })
+}
+
+function fitSelected() {
+  if (selectedNodes.value.length) {
+    void flow.fitView({ ...animated, padding: 0.3, maxZoom: 1, nodes: selectedNodes.value.map(id => ({ id })) })
+  }
+}
+
+// WebKit reports a trackpad pinch with its own events, where Chromium sends a wheel with Ctrl.
+interface GestureEvent extends UIEvent {
+  scale: number
+  clientX: number
+  clientY: number
+}
+let pinchStart = 1
+useEventListener(wrapper, 'gesturestart', (event: Event) => {
+  event.preventDefault()
+  pinchStart = flow.viewport.value.zoom
+})
+useEventListener(wrapper, 'gesturechange', (event: Event) => {
+  event.preventDefault()
+  const { scale, clientX, clientY } = event as GestureEvent
+  const box = wrapper.value!.getBoundingClientRect()
+  const { x, y, zoom } = flow.viewport.value
+  const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, pinchStart * scale))
+  const [mouseX, mouseY] = [clientX - box.x, clientY - box.y]
+  void flow.setViewport({
+    x: mouseX - (mouseX - x) * next / zoom,
+    y: mouseY - (mouseY - y) * next / zoom,
+    zoom: next
+  })
+})
+
+// Right-click menu
+
+const menuOpen = ref(false)
+const menuTarget = shallowRef<'canvas' | 'nodes' | 'wire'>('canvas')
+
+// Runs before the menu opens. A right-click on something outside the selection selects it first.
+function onContextMenu(event: MouseEvent) {
+  const target = event.target as Element
+  mouse = { x: event.clientX, y: event.clientY }
+
+  const nodeId = target.closest<HTMLElement>('.vue-flow__node')?.dataset.id
+  const edgeId = target.closest<SVGElement>('.vue-flow__edge')?.dataset.id
+  if (nodeId) {
+    if (!selectedNodes.value.includes(nodeId)) select([nodeId])
+    menuTarget.value = 'nodes'
+  } else if (edgeId) {
+    select([], [edgeId])
+    menuTarget.value = 'wire'
+  } else {
+    menuTarget.value = 'canvas'
+  }
+}
+
+// For the right-click menu and the buttons below a node. They act on the selection.
+function nodeActions(ids: string[]): NodeAction[][] {
+  const nodes = ids.flatMap(id => props.editor.nodes.get(id) ?? [])
+  const single = nodes.length === 1 ? nodes[0]! : null
+  const group = single && isBox(single) ? single : null
+  const left = outermost(ids, props.editor.nodes).map(node => props.editor.nodes.get(node.parentId ?? '')).find(isBox)
+  const runnable = nodes.filter(node => node.kind !== 'comment')
+  return [
+    [
+      ...(single?.kind === 'comment' ? [{ label: 'Edit', icon: 'i-lucide-pencil', kbds: ['F2'], onSelect: renameSelected }] : []),
+      ...(single && single.kind !== 'comment'
+        ? [
+            { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => openForm(single.id) },
+            { label: 'Rename', icon: 'i-lucide-text-cursor-input', kbds: ['F2'], onSelect: renameSelected }
+          ]
+        : []),
+      ...(runnable.length
+        ? [{
+            label: runnable.some(node => node.enabled) ? 'Turn off' : 'Turn on',
+            icon: 'i-lucide-power',
+            kbds: ['E'],
+            onSelect: () => props.editor.toggleEnabled(selectedNodes.value)
+          }]
+        : [])
+    ],
+    [
+      ...(canGroup(ids) ? [{ label: 'Create group', icon: 'i-lucide-group', onSelect: () => createGroup('group') }] : []),
+      ...(canGroup(ids) && canCreateFunction(ids) ? [{ label: 'Create function', icon: 'i-lucide-square-function', onSelect: () => createGroup('function') }] : []),
+      ...(group?.kind === 'group' && canCreateFunction([group.id])
+        ? [{ label: 'Turn into a function', icon: 'i-lucide-square-function', onSelect: () => props.editor.groupToFunction(group.id) }]
+        : []),
+      ...(group?.kind === 'function' && props.editor.isUsedOutside(group.id)
+        ? [{ label: 'Replace with a call', icon: 'i-lucide-unplug', onSelect: () => props.editor.replaceWithCall(group.id) }]
+        : []),
+      ...(group?.size ? [{ label: 'Fit to nodes', icon: 'i-lucide-shrink', onSelect: () => props.editor.fitGroup(group.id) }] : []),
+      ...(group ? [{ label: 'Ungroup', icon: 'i-lucide-ungroup', onSelect: () => select(props.editor.ungroup(group.id)) }] : []),
+      ...(left
+        ? [{ label: `Remove from ${left.kind}`, icon: 'i-lucide-unlink', onSelect: () => props.editor.leaveGroup(selectedNodes.value) }]
+        : [])
+    ],
+    [
+      { label: 'Copy', icon: 'i-lucide-copy', kbds: ['meta', 'C'], onSelect: copyFromMenu },
+      {
+        label: 'Cut',
+        icon: 'i-lucide-scissors',
+        kbds: ['meta', 'X'],
+        onSelect: () => {
+          copyFromMenu()
+          removeSelected()
+        }
+      },
+      { label: 'Duplicate', icon: 'i-lucide-copy-plus', kbds: ['meta', 'D'], onSelect: duplicateSelected }
+    ],
+    [{ label: 'Delete', icon: 'i-lucide-trash-2', kbds: ['delete'], onSelect: removeSelected }]
+  ].filter(section => section.length)
+}
+
+const menuItems = computed<ContextMenuItem[][]>(() => {
+  if (menuTarget.value === 'wire') {
+    return [[{ label: 'Delete wire', icon: 'i-lucide-trash-2', kbds: ['delete'], onSelect: removeSelected }]]
+  }
+
+  if (menuTarget.value === 'canvas') {
+    return [[
+      { label: 'Add a node', icon: 'i-lucide-plus', kbds: ['N'], onSelect: () => openAddMenu() },
+      { label: 'Paste', icon: 'i-lucide-clipboard-paste', kbds: ['meta', 'V'], disabled: !copied.value, onSelect: () => paste(copied.value!) }
+    ], [
+      { label: 'Select all', icon: 'i-lucide-square-dashed-mouse-pointer', kbds: ['meta', 'A'], onSelect: selectAll },
+      { label: 'Fit everything', icon: 'i-lucide-maximize', kbds: ['shift', '1'], onSelect: fitAll }
+    ]]
+  }
+
+  return nodeActions(selectedNodes.value)
+})
+
+// Shortcuts. defineShortcuts already ignores them while typing in a field.
+
+const helpOpen = ref(false)
+
+// Menus and lists, such as the spaces, use the same keys themselves.
+const focused = useActiveElement()
+const focusInList = computed(() =>
+  !!focused.value?.closest('[role=tree], [role=listbox], [role=combobox], [role=menu], [role=dialog]'))
+
+// Clicking the canvas ends whatever was being typed next to it.
+function releaseFocus() {
+  const element = document.activeElement
+  if (element instanceof HTMLElement && !wrapper.value?.contains(element)) element.blur()
+}
+
+// An open popover or menu gets the keys, wherever the focus is. Looked up before anything handles the
+// key, since a shortcut that matches would keep Esc from closing it.
+const overlayOpen = ref(false)
+useEventListener(window, 'keydown', () => {
+  overlayOpen.value = !!document.querySelector('[role=dialog], [role=menu], [role=listbox]')
+}, { capture: true })
+
+const paused = computed(() => overlayOpen.value || focusInList.value || helpOpen.value || recordOpen.value || menuOpen.value || !!addMenu.value || !!functionMenu.value || triggerMenuOpen.value || settingsOpen.value)
+
+function onEscape() {
+  if (pickingFor.value) pickingFor.value = null
+  else select([])
+}
+
+const shortcuts = {
+  'n': () => openAddMenu(),
+  '/': () => openAddMenu(),
+  'delete': removeSelected,
+  'backspace': removeSelected,
+  'meta_z': () => props.editor.undo(),
+  'meta_shift_z': () => props.editor.redo(),
+  'meta_d': duplicateSelected,
+  'meta_a': selectAll,
+  'escape': onEscape,
+  'arrowleft': () => nudge(-1, 0),
+  'arrowright': () => nudge(1, 0),
+  'arrowup': () => nudge(0, -1),
+  'arrowdown': () => nudge(0, 1),
+  'shift_arrowleft': () => nudge(-5, 0),
+  'shift_arrowright': () => nudge(5, 0),
+  'shift_arrowup': () => nudge(0, -5),
+  'shift_arrowdown': () => nudge(0, 5),
+  'f2': renameSelected,
+  'e': () => props.editor.toggleEnabled(selectedNodes.value),
+  't': () => triggerMenuOpen.value = true,
+  'meta_,': () => settingsOpen.value = true,
+  'meta_0': () => void flow.zoomTo(1, animated),
+  '?': () => helpOpen.value = true
+}
+defineShortcuts(computed(() => paused.value ? {} : shortcuts))
+// By key position: Shift+1 types `!` or something else, depending on the keyboard.
+defineShortcuts(computed(() => paused.value ? {} : { shift_1: fitAll, shift_2: fitSelected }), { layoutIndependent: true })
+
+// For the windows of single nodes.
+defineExpose({ edit })
+
+function minimapColor(node: { data: Record<string, unknown> }) {
+  const { kind } = (node as unknown as FlowNode).data.node
+  return kind === 'group' || kind === 'function' ? 'rgb(255 255 255 / 10%)' : `var(--node-${definitionOf(kind).category})`
+}
+</script>
+
+<template>
+  <UContextMenu
+    v-model:open="menuOpen"
+    :items="menuItems"
+    :content="{ onCloseAutoFocus: (event: Event) => event.preventDefault() }"
+  >
+    <div
+      ref="wrapper"
+      class="relative size-full overflow-hidden"
+      @pointerdown.capture="releaseFocus"
+      @pointerdown="onWirePress"
+      @pointermove="mouse = { x: $event.clientX, y: $event.clientY }"
+      @dblclick="onDoubleClick"
+      @contextmenu.capture="onContextMenu"
+    >
+      <VueFlow
+        :class="{ 'cursor-crosshair **:cursor-crosshair!': pickingFor }"
+        :node-types="nodeTypes"
+        :edge-types="edgeTypes"
+        :fit-view="editor.nodes.size > 0"
+        :fit-view-options="FIT_ALL"
+        :min-zoom="MIN_ZOOM"
+        :max-zoom="MAX_ZOOM"
+        :pan-on-drag="pickingFor ? [0, 1] : [1]"
+        :pane-drag-threshold="4"
+        :nodes-draggable="!pickingFor"
+        :nodes-connectable="!pickingFor"
+        :pan-on-scroll="true"
+        :pan-on-scroll-speed="1"
+        :zoom-on-double-click="false"
+        :selection-on-drag="!pickingFor"
+        :selection-mode="SelectionMode.Partial"
+        :selection-key-code="null"
+        :multi-selection-key-code="['Shift', 'Meta', 'Control']"
+        :delete-key-code="null"
+        :connect-on-click="false"
+        :connection-radius="40"
+        :disable-keyboard-a11y="true"
+        :nodes-focusable="false"
+        :edges-focusable="false"
+        attribution-position="bottom-left"
+        @pointerdown.capture="onPickClick"
+        @mousedown.capture="onPickClick"
+        @click.capture="onPickClick"
+        @node-drag-start="onDragStart"
+        @node-drag="onDrag"
+        @node-drag-stop="onDragStop"
+        @node-double-click="onNodeDoubleClick"
+        @node-mouse-enter="hoveredId = $event.node.id"
+        @node-mouse-leave="hoveredId = null"
+        @selection-end="onSelectionEnd"
+        @connect="onConnect"
+        @connect-start="wiring = true"
+        @connect-end="onConnectEnd"
+      >
+        <template #connection-line="line">
+          <path
+            :d="linePath(line)"
+            fill="none"
+            :style="{ stroke: 'var(--xy-connectionline-stroke)', strokeWidth: 'var(--xy-connectionline-stroke-width)' }"
+          />
+        </template>
+        <Background
+          :gap="2 * GRID"
+          :size="1.5"
+        />
+        <MiniMap
+          pannable
+          zoomable
+          :node-color="minimapColor"
+          :node-border-radius="8"
+          class="overflow-hidden rounded-lg ring ring-default"
+        />
+      </VueFlow>
+
+      <div
+        v-if="ghost"
+        class="pointer-events-none absolute top-0 left-0 z-10 origin-top-left rounded-lg border-2 border-dashed border-primary/60 bg-primary/10"
+        :style="{
+          width: `${ghost.box.width}px`,
+          height: `${ghost.box.height}px`,
+          transform: `translate(${flow.viewport.value.x}px, ${flow.viewport.value.y}px) scale(${flow.viewport.value.zoom}) translate(${ghost.box.x}px, ${ghost.box.y}px)`
+        }"
+        data-ghost
+      />
+
+      <p
+        v-if="!editor.nodes.size && !addMenu"
+        class="pointer-events-none absolute inset-0 grid place-items-center text-sm text-dimmed"
+      >
+        Double-click anywhere to add a node
+      </p>
+
+      <button
+        v-if="targetPointer"
+        type="button"
+        class="absolute z-10 grid size-9 -translate-1/2 cursor-pointer place-items-center rounded-full bg-elevated text-(--node-flow) shadow-lg ring-2 shadow-black/50 ring-(--node-flow) hover:bg-accented"
+        :style="{ left: `${targetPointer.x}px`, top: `${targetPointer.y}px` }"
+        :title="`Go to ${targetPointer.title}`"
+        :aria-label="`Go to ${targetPointer.title}`"
+        @click="showNode(targetId!)"
+      >
+        <UIcon
+          name="i-lucide-arrow-right"
+          class="size-5"
+          :style="{ rotate: `${targetPointer.angle}deg` }"
+        />
+      </button>
+
+      <div
+        v-if="pickingFor"
+        class="absolute top-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-lg bg-elevated py-1 ps-3 pe-1 text-sm shadow-lg ring shadow-black/40 ring-default"
+      >
+        Click the node to continue at
+        <UButton
+          label="Cancel"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          @click="pickingFor = null"
+        />
+      </div>
+
+      <CanvasToolbar
+        class="absolute bottom-4 left-1/2 z-10 -translate-x-1/2"
+        :can-undo="editor.canUndo"
+        :can-redo="editor.canRedo"
+        @add="openAddMenuInMiddle"
+        @undo="editor.undo()"
+        @redo="editor.redo()"
+        @fit="fitAll"
+        @triggers="triggerMenuOpen = true"
+        @settings="settingsOpen = true"
+        @help="helpOpen = true"
+      >
+        <DetailsVariables
+          :state="variablesState"
+          @edit="edit"
+        />
+      </CanvasToolbar>
+
+      <CanvasSelectionMenu
+        v-if="selectionMenu"
+        :x="selectionMenu.x"
+        :y="selectionMenu.y"
+        :bounds="{ width, height }"
+        :can-be-function="canCreateFunction(selectedNodes)"
+        @group="createGroup('group')"
+        @function="createGroup('function')"
+        @close="selectionMenu = null"
+      />
+
+      <CanvasAddMenu
+        v-if="addMenu"
+        :x="addMenu.x"
+        :y="addMenu.y"
+        :bounds="{ width, height }"
+        :wire-from="addMenu.from"
+        :in-function="inFunction"
+        @pick="pickKind"
+        @record="onRecord"
+        @close="addMenu = null"
+      />
+
+      <CanvasFunctionMenu
+        v-if="functionMenu"
+        :x="functionMenu.x"
+        :y="functionMenu.y"
+        :bounds="{ width, height }"
+        :functions="callableHere"
+        @pick="pickFunction"
+        @close="functionMenu = null"
+      />
+
+      <CanvasTriggerMenu
+        v-if="triggerMenuOpen"
+        :x="width / 2 - 140"
+        :y="height / 4"
+        :bounds="{ width, height }"
+        :triggers="triggers"
+        :context="editor.summaryContext"
+        @pick="goToTrigger"
+        @close="triggerMenuOpen = false"
+      />
+    </div>
+  </UContextMenu>
+
+  <CanvasNodeForm
+    v-if="form"
+    :key="form.id"
+    :state="form.state"
+    :node="form.node"
+    :side="formSide"
+    :bounds="{ width, height }"
+    @edit="edit"
+    @detach="detachForm"
+    @close="formId = null"
+  />
+
+  <SettingsSpace
+    v-model:open="settingsOpen"
+    :editor="editor"
+  />
+  <CanvasShortcuts v-model:open="helpOpen" />
+  <CanvasRecordSetup
+    v-model:open="recordOpen"
+    @start="startRecording"
+  />
+</template>

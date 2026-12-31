@@ -1,0 +1,55 @@
+import type { Node } from '@xyflow/vue'
+import type { InjectionKey, Ref } from 'vue'
+import type { Box } from '~/lib/editor/stacks'
+import type { SummaryContext } from '~/lib/nodes/registry'
+import type { CanvasNode, FunctionPoint, GraphEdge } from '~/types/space'
+
+// What Vue Flow holds for each node: ours, untouched, plus its own position and selection.
+export type FlowNode = Node<{ node: CanvasNode }>
+
+export interface NodeAction {
+  label: string
+  icon: string
+  kbds?: string[]
+  onSelect: () => void
+}
+
+// What SpaceCanvas shares with the nodes on it.
+export interface CanvasContext {
+  // The node whose title, or text for a comment, is being edited in place.
+  editingId: Readonly<Ref<string | null>>
+  // Null leaves it as it was.
+  finishEdit: (id: string, text: string | null) => void
+  // The node the selected Go to continues at.
+  targetId: Readonly<Ref<string | null>>
+  // The side the buttons below a node are on, which is where its form opens. Null while they're hidden.
+  actionsSide: (id: string) => 'left' | 'right' | null
+  actionsOf: (id: string) => NodeAction[]
+  // The stacked edges of a node, when something is snapped to its top or bottom.
+  stackEdges: (id: string) => { above?: GraphEdge, below?: GraphEdge }
+  breakStack: (edgeId: string) => void
+  // Whether it and every group around it is on.
+  isOn: (id: string) => boolean
+  // The group that gets the dragged nodes when they are dropped.
+  joiningId: Readonly<Ref<string | null>>
+  // The size that just fits what's in a group.
+  smallestGroup: (id: string) => { width: number, height: number }
+  resizeGroup: (id: string, box: Box) => void
+  // While dragging, the changes are one step to undo until seal().
+  editPoint: (id: string, pointId: string, change: Partial<Pick<FunctionPoint, 'label' | 'offset'>>, dragging?: boolean) => void
+  seal: () => void
+  resizeComment: (id: string, box: { x: number, y: number, width: number, height: number }) => void
+  // Where the nodes are, for wires that go around them.
+  nodeBoxes: Readonly<Ref<Box[]>>
+  // What is wrong in a node, one line each.
+  problemsOf: (node: CanvasNode) => string[]
+  summaryContext: SummaryContext
+}
+
+export const CanvasKey: InjectionKey<CanvasContext> = Symbol('canvas')
+
+export function useCanvas(): CanvasContext {
+  const canvas = inject(CanvasKey)
+  if (!canvas) throw new Error('useCanvas() only works inside SpaceCanvas')
+  return canvas
+}

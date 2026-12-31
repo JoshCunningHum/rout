@@ -1,0 +1,94 @@
+<script setup lang="ts">
+import { isTauri } from '@tauri-apps/api/core'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import type { SpaceEditor } from '~/composables/use-space-editor'
+import { detailsState } from '~/lib/details'
+import { countTriggers } from '~/lib/editor/triggers'
+
+// One space: its canvas. Nuxt makes a new page for each id.
+const id = String((useRoute().params as { id: string }).id)
+
+const store = useSpaceStore()
+const { setTriggerCount } = useLibrary()
+const lastSpace = useLocalStorage('rout:last-space', '')
+const toast = useToast()
+
+const editor = shallowRef<SpaceEditor | null>(null)
+const failure = ref<string | null>(null)
+
+async function load() {
+  try {
+    const [graph, screenshots] = await Promise.all([store.loadGraph(id), store.loadScreenshots(id)])
+    editor.value = useSpaceEditor(graph, {
+      async save(graph) {
+        await store.saveGraph(id, graph)
+        setTriggerCount(id, countTriggers(graph))
+      },
+      screenshots,
+      saveScreenshot: screenshot => store.saveScreenshot(id, screenshot),
+      deleteScreenshots: store.deleteScreenshots
+    })
+    lastSpace.value = id
+  } catch (error) {
+    failure.value = error instanceof Error ? error.message : String(error)
+  }
+}
+
+void load()
+
+// Saving
+
+watch(() => editor.value?.saveError, (message) => {
+  if (message) toast.add({ id: 'save-error', title: 'Your last changes aren\'t saved', description: message, color: 'error', duration: 0 })
+  else toast.remove('save-error')
+})
+
+// Stays here when saving fails, since leaving would lose the changes.
+async function saveFirst() {
+  await editor.value?.close()
+  return !editor.value?.saveError
+}
+
+onBeforeRouteLeave(saveFirst)
+onBeforeRouteUpdate(saveFirst)
+useBeforeClose(() => editor.value?.close())
+
+// Nodes in their own windows
+
+const canvas = useTemplateRef('canvas')
+const { source, onEdit } = useDetailsWindows()
+
+watch(editor, (open) => {
+  if (open) source.value = { spaceId: id, stateOf: nodeId => detailsState(open, nodeId) }
+})
+onBeforeUnmount(() => {
+  if (source.value?.spaceId === id) source.value = null
+})
+
+onEdit(({ spaceId, edit }) => {
+  if (spaceId !== id) return
+  canvas.value?.edit(edit)
+  if (edit.type !== 'pickTarget') return
+  // The canvas is in this window, and the button was in the other.
+  if (isTauri()) void getCurrentWindow().setFocus()
+  else window.focus()
+})
+</script>
+
+<template>
+  <div class="relative min-w-0 flex-1">
+    <UEmpty
+      v-if="failure"
+      icon="i-lucide-triangle-alert"
+      title="The space didn't open"
+      :description="failure"
+      class="h-full"
+    />
+    <CanvasSpaceCanvas
+      v-else-if="editor"
+      ref="canvas"
+      :editor="editor"
+      :space-id="id"
+    />
+  </div>
+</template>
