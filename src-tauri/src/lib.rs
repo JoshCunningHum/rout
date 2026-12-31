@@ -2,6 +2,7 @@ mod apps;
 mod capture;
 mod detection;
 mod recording;
+mod running;
 mod screenshots;
 mod space_file;
 #[cfg(target_os = "macos")]
@@ -28,6 +29,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(capture::Picker::default())
+        .manage(running::Watcher::default())
         .invoke_handler(tauri::generate_handler![
             greet,
             apps::list_apps,
@@ -50,8 +52,18 @@ pub fn run() {
             recording::start_recording,
             recording::screen_areas,
             recording::is_recording,
-            recording::stop_recording
+            recording::stop_recording,
+            running::start_space,
+            running::stop_space,
+            running::forget_space,
+            running::resume_spaces,
+            running::watch_spaces
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                running::stop_watching(app);
+            }
+        });
 }

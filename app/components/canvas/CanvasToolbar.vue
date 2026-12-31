@@ -7,8 +7,12 @@ const props = defineProps<{
   // How many there are that matter.
   errors: number
   warnings: number
+  // Spaces only run in the app on Windows.
+  canRun: boolean
+  isRunning: boolean
+  isRunBusy: boolean
 }>()
-const emit = defineEmits<{ add: [], undo: [], redo: [], fit: [], triggers: [], problems: [], program: [], settings: [], help: [] }>()
+const emit = defineEmits<{ run: [], add: [], undo: [], redo: [], fit: [], triggers: [], problems: [], program: [], settings: [], help: [] }>()
 
 const variablesOpen = defineModel<boolean>('variablesOpen', { default: false })
 
@@ -27,6 +31,21 @@ const animated = { duration: 150 }
     class="flex items-center gap-0.5 rounded-lg bg-elevated p-1 shadow-lg ring shadow-black/40 ring-default"
     @mousedown.prevent
   >
+    <UTooltip :text="!canRun ? 'Spaces only run on Windows' : isRunning ? 'Stop' : 'Run'">
+      <!-- A button that is off gets no mouse, so the tooltip needs something around it. -->
+      <span>
+        <UButton
+          :icon="isRunning ? 'i-lucide-square' : 'i-lucide-play'"
+          size="sm"
+          :color="isRunning ? 'error' : 'success'"
+          variant="ghost"
+          :aria-label="isRunning ? 'Stop' : 'Run'"
+          :disabled="!canRun"
+          :loading="isRunBusy"
+          @click="emit('run')"
+        />
+      </span>
+    </UTooltip>
     <UTooltip
       text="Add a node"
       :kbds="['N']"

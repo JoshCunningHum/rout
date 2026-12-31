@@ -29,6 +29,8 @@ import { fragmentFromText, fragmentToText, type Fragment } from '~/lib/editor/cl
 import { startingTriggers } from '~/lib/editor/triggers'
 import { wirePath } from '~/lib/editor/wires'
 import { canConvert } from '~/lib/nodes/conditions'
+import { bannerOf } from '~/lib/running'
+import { liveScript, scriptOf } from '~/lib/translators/space-script'
 import { recordedNodes, type Recording } from '~/lib/recording/nodes'
 import type { ScreenArea } from '~/lib/recording/paths'
 import { isMoving, pathView, type PathView } from '~/lib/recording/view'
@@ -672,9 +674,53 @@ const problemCount = computed(() => {
 // A new node is still loose, so that only shows in the list.
 const problemsById = computed(() => Map.groupBy(analysis.value.problems.filter(({ code }) => code !== 'notReachable'), ({ nodeId }) => nodeId))
 
+const programShown = ref<'before' | 'after' | 'script'>('after')
+
 function openProgram() {
   problemMenuOpen.value = false
   programOpen.value = true
+}
+
+// Running
+
+const { isAvailable: canRun, status: running, byId: statuses, busy: runningBusy, start: startSpace, stop: stopSpace, resume } = useRunning()
+const runStatus = computed(() => statuses.value.get(props.spaceId))
+const isRunning = computed(() => !!runStatus.value && runStatus.value.state !== 'failed')
+
+const writeScript = () => scriptOf({
+  space: { id: props.spaceId, name: props.spaceName },
+  graph: props.editor.toGraph(),
+  paths: props.editor.paths.values()
+}, analysis.value)
+
+// Follows the analysis, which waits until the changes pause.
+const drawnVersion = shallowRef<string>()
+watch([analysis, runStatus, () => props.spaceName], () => {
+  if (!runStatus.value) return
+  const { translation } = writeScript()
+  drawnVersion.value = translation && liveScript(translation).version
+}, { immediate: true })
+
+const seenMistakes = ref(0)
+watch(() => runStatus.value?.version, () => {
+  seenMistakes.value = 0
+})
+const runBanner = computed(() => bannerOf(runStatus.value, running.value.suspended, drawnVersion.value, seenMistakes.value))
+
+// What is in the way of running it.
+function showObstacles() {
+  programShown.value = 'script'
+  openProgram()
+}
+function toggleRunning() {
+  return isRunning.value ? stopSpace(props.spaceId) : restart()
+}
+function restart() {
+  if (writeScript().translation) return startSpace(props.spaceId)
+  showObstacles()
+}
+function dismissMistake() {
+  seenMistakes.value = runStatus.value?.mistakes ?? 0
 }
 
 function goToProblem({ nodeId, variableId }: Problem) {
@@ -1284,7 +1330,8 @@ function minimapColor(node: { data: Record<string, unknown> }) {
 
       <div
         v-if="pickingFor"
-        class="absolute top-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-lg bg-elevated py-1 ps-3 pe-1 text-sm shadow-lg ring shadow-black/40 ring-default"
+        class="absolute left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-lg bg-elevated py-1 ps-3 pe-1 text-sm shadow-lg ring shadow-black/40 ring-default"
+        :class="runBanner ? 'top-14' : 'top-4'"
       >
         Click the node to continue at
         <UButton
@@ -1299,7 +1346,8 @@ function minimapColor(node: { data: Record<string, unknown> }) {
       <div
         v-if="isRecording"
         data-recording
-        class="absolute top-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-lg bg-elevated py-1 ps-3 pe-1 text-sm shadow-lg ring shadow-black/40 ring-default"
+        class="absolute left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-lg bg-elevated py-1 ps-3 pe-1 text-sm shadow-lg ring shadow-black/40 ring-default"
+        :class="runBanner ? 'top-14' : 'top-4'"
       >
         Recording
         <UButton
@@ -1318,6 +1366,17 @@ function minimapColor(node: { data: Record<string, unknown> }) {
         />
       </div>
 
+      <CanvasRunBanner
+        v-if="runBanner"
+        class="absolute inset-x-0 top-0 z-10"
+        :banner="runBanner"
+        :busy="runningBusy.has(spaceId)"
+        @start="restart"
+        @resume="resume"
+        @show="showObstacles"
+        @dismiss="dismissMistake"
+      />
+
       <CanvasToolbar
         v-model:variables-open="variablesOpen"
         class="absolute bottom-4 left-1/2 z-10 -translate-x-1/2"
@@ -1325,6 +1384,10 @@ function minimapColor(node: { data: Record<string, unknown> }) {
         :can-redo="editor.canRedo"
         :errors="problemCount.errors"
         :warnings="problemCount.warnings"
+        :can-run="canRun"
+        :is-running="isRunning"
+        :is-run-busy="runningBusy.has(spaceId)"
+        @run="toggleRunning"
         @add="openAddMenuInMiddle"
         @undo="editor.undo()"
         @redo="editor.redo()"
@@ -1434,11 +1497,11 @@ function minimapColor(node: { data: Record<string, unknown> }) {
   />
   <CanvasProgram
     v-model:open="programOpen"
-    :space="{ id: spaceId, name: spaceName }"
+    v-model:shown="programShown"
     :analysis="analysis"
     :nodes="editor.nodes"
     :context="editor.summaryContext"
-    :paths="editor.paths"
+    :script="writeScript"
     @pick="goToNode"
     @problem="goToProblem"
   />

@@ -21,6 +21,8 @@ export interface SpaceStore {
   createSpace: (name: string, folderId: string | null) => Promise<SpaceInfo>
   renameSpace: (id: string, name: string) => Promise<void>
   moveSpace: (id: string, folderId: string | null) => Promise<void>
+  // Whether it should run.
+  setEnabled: (id: string, enabled: boolean) => Promise<void>
   deleteSpace: (id: string) => Promise<void>
 
   loadGraph: (id: string) => Promise<SpaceGraph>

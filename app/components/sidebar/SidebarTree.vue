@@ -6,6 +6,7 @@ import { canMoveFolder, folderPath, searchTree, type LibraryItem } from '~/lib/s
 const { library, tree, change } = useLibrary()
 const search = defineModel<string>('search', { default: '' })
 const { isAvailable: hasFiles, exportSpace, importSpaces } = useSpaceFiles()
+const { isAvailable: canRun, byId: statuses, busy: runningBusy, start, stop, forget } = useRunning()
 const route = useRoute()
 
 const openId = computed(() => String((route.params as { id?: string }).id ?? ''))
@@ -121,6 +122,7 @@ function onMenuClosed(event: Event) {
 async function confirmDelete() {
   const { id, type } = deleting.value!
   const deleted = await change(async (store) => {
+    if (type === 'space') await forget(id)
     await (type === 'folder' ? store.deleteFolder(id) : store.deleteSpace(id))
     return true
   })
@@ -209,8 +211,14 @@ const menuItems = computed<ContextMenuItem[][]>(() => {
     runAfterMenu = () => askDelete(item, at)
   }
 
+  const state = statuses.value.get(item.id)?.state
+  const runItems = [
+    ...(!state || state === 'failed' ? [{ label: 'Run', icon: 'i-lucide-play', onSelect: () => start(item.id) }] : []),
+    ...(state ? [{ label: 'Stop', icon: 'i-lucide-square', onSelect: () => stop(item.id) }] : [])
+  ].map(entry => ({ ...entry, disabled: !canRun || runningBusy.value.has(item.id) }))
+
   return [
-    ...(item.type === 'folder' ? [createItems] : []),
+    ...(item.type === 'folder' ? [createItems] : [runItems]),
     [
       { label: 'Rename', icon: 'i-lucide-pencil', kbds: ['F2'], onSelect: () => { renamingId.value = item.id } },
       {
@@ -229,6 +237,17 @@ const menuItems = computed<ContextMenuItem[][]>(() => {
     [{ label: 'Delete', icon: 'i-lucide-trash-2', kbds: ['delete'], onSelect: askDeleteLater }]
   ]
 })
+
+const DOTS = {
+  starting: { color: 'bg-success/50', title: 'Starting' },
+  running: { color: 'bg-success', title: 'Running' },
+  failed: { color: 'bg-error', title: 'Stopped by a mistake' },
+  suspended: { color: 'bg-warning', title: 'Stopped by the panic key' }
+}
+function dotOf(id: string) {
+  const status = statuses.value.get(id)
+  return status && DOTS[status.state]
+}
 
 defineExpose({ create, openFirst })
 </script>
@@ -285,6 +304,12 @@ defineExpose({ create, openFirst })
               v-else
               class="truncate"
             >{{ item.name }}</span>
+            <span
+              v-if="dotOf(item.id)"
+              class="size-1.5 shrink-0 rounded-full"
+              :class="dotOf(item.id)?.color"
+              :title="dotOf(item.id)?.title"
+            />
             <span
               v-if="item.triggerCount && renamingId !== item.id"
               class="ms-auto shrink-0 text-xs text-dimmed tabular-nums"

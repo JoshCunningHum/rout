@@ -89,7 +89,7 @@ pub fn file_of(app: &AppHandle, id: &str) -> Result<PathBuf> {
 }
 
 /// Only an id that can't point at another folder.
-fn is_id(id: &str) -> bool {
+pub fn is_id(id: &str) -> bool {
     id.len() == 36
         && id
             .bytes()

@@ -6,6 +6,8 @@ const { error: dbError } = useDb()
 
 // Used here so it outlives the space page: the windows stay open while switching spaces.
 useDetailsWindows()
+// The same for what runs.
+useRunning()
 
 // In a browser there is never a database, so only the app says something.
 onMounted(() => {

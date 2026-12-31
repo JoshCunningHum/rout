@@ -92,6 +92,9 @@ export function createSqliteStore(db: Db): SpaceStore {
       const position = nextPosition(await list(), folderId)
       await db.update(spaces).set({ folderId, position }).where(eq(spaces.id, id))
     },
+    async setEnabled(id, enabled) {
+      await db.update(spaces).set({ enabled }).where(eq(spaces.id, id))
+    },
     async deleteSpace(id) {
       const used = await db.select({ id: screenshots.id }).from(screenshots).where(eq(screenshots.spaceId, id))
       await db.delete(screenshots).where(eq(screenshots.spaceId, id))

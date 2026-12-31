@@ -169,7 +169,8 @@ impl Drop for Cut {
     }
 }
 
-fn ask(arguments: &[OsString]) -> Result<Answer> {
+/// `routd`, without a window.
+pub fn routd() -> Result<Command> {
     // Tauri puts it there. See scripts/build-routd.ts.
     let program = std::env::current_exe()
         .map_err(text)?
@@ -177,14 +178,18 @@ fn ask(arguments: &[OsString]) -> Result<Answer> {
     if !program.exists() {
         return Err("routd is missing. Build it with `just routd`".to_string());
     }
+    #[cfg_attr(not(windows), expect(unused_mut))]
     let mut command = Command::new(program);
-    command.args(arguments);
     #[cfg(windows)]
     {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
     }
-    let output = command.output().map_err(text)?;
+    Ok(command)
+}
+
+pub fn ask(arguments: &[OsString]) -> Result<Answer> {
+    let output = routd()?.args(arguments).output().map_err(text)?;
     read_answer(
         output.status.code(),
         &String::from_utf8_lossy(&output.stdout),

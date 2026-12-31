@@ -82,6 +82,9 @@ export function createLocalStore(storage: Storage): SpaceStore {
     async moveSpace(id, folderId) {
       change(library => patch(library.spaces, id, { folderId, position: nextPosition(library, folderId) }))
     },
+    async setEnabled(id, enabled) {
+      change(library => patch(library.spaces, id, { enabled }))
+    },
     async deleteSpace(id) {
       change((library) => {
         library.spaces = library.spaces.filter(space => space.id !== id)
