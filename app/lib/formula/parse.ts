@@ -86,14 +86,14 @@ function tokenize(text: string): Token[] {
 export const WORD_OPERATORS = ['contains', 'startsWith', 'endsWith']
 
 // Loosest first. Operators in one row are worked out from left to right.
-const LEVELS = [
+export const LEVELS = [
   ['||'],
   ['&&'],
   ['==', '!=', '<', '<=', '>', '>=', ...WORD_OPERATORS],
   ['+', '-'],
   ['*', '/', '%']
 ]
-const COMPARISONS = 2
+export const COMPARISONS = 2
 
 // Far more than anyone types, and it keeps a pasted `((((…` from overflowing the stack.
 const MAX_DEPTH = 200

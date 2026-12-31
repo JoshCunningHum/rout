@@ -8,7 +8,7 @@ const props = defineProps<{
   errors: number
   warnings: number
 }>()
-const emit = defineEmits<{ add: [], undo: [], redo: [], fit: [], triggers: [], problems: [], settings: [], help: [] }>()
+const emit = defineEmits<{ add: [], undo: [], redo: [], fit: [], triggers: [], problems: [], program: [], settings: [], help: [] }>()
 
 const variablesOpen = defineModel<boolean>('variablesOpen', { default: false })
 
@@ -153,6 +153,16 @@ const animated = { duration: 150 }
         :label="errors + warnings ? String(errors + warnings) : undefined"
         :aria-label="problemsLabel"
         @click="emit('problems')"
+      />
+    </UTooltip>
+    <UTooltip text="Program">
+      <UButton
+        icon="i-lucide-list-ordered"
+        size="sm"
+        color="neutral"
+        variant="ghost"
+        aria-label="Program"
+        @click="emit('program')"
       />
     </UTooltip>
     <UPopover

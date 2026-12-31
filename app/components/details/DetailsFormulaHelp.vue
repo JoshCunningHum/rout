@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { highlight } from '~/lib/formula/highlight'
 import type { FormulaHelp } from '~/lib/formula/suggest'
 
 // What a function or operator does, with an example.
@@ -21,12 +20,8 @@ const parts = computed(() => props.help.description.split('`'))
         :class="{ 'font-mono text-[13px] text-default': index % 2 }"
       >{{ part }}</span>
     </p>
-    <p class="font-mono text-[13px]/5 wrap-break-word whitespace-pre-wrap">
-      <span
-        v-for="piece in highlight(help.example)"
-        :key="piece.start"
-        :style="{ color: `var(--code-${piece.color})` }"
-      >{{ piece.text }}</span>
+    <p class="text-[13px]/5 wrap-break-word">
+      <DetailsFormulaText :text="help.example" />
     </p>
   </div>
 </template>

@@ -13,7 +13,7 @@ const props = defineProps<{
   variables: ReadonlyMap<string, Variable>
   context: SummaryContext
 }>()
-const emit = defineEmits<{ pick: [problem: Problem], close: [] }>()
+const emit = defineEmits<{ pick: [problem: Problem], program: [], close: [] }>()
 
 function placeOf({ nodeId, variableId }: Problem) {
   const node = props.nodes.get(nodeId ?? '')
@@ -34,11 +34,20 @@ const itemsOf = (problems: Problem[]) => problems
     onSelect: () => emit('pick', problem)
   }))
 
-const groups = computed(() => [
+const problemGroups = computed(() => [
   { id: 'problems', items: itemsOf(props.problems.filter(({ counts }) => counts)) },
   // These don't stop the space from running.
   { id: 'unused', label: 'In nodes that nothing leads to', items: itemsOf(props.problems.filter(({ counts }) => !counts)) }
 ].filter(({ items }) => items.length))
+
+const groups = computed(() => [
+  ...problemGroups.value,
+  {
+    id: 'program',
+    label: problemGroups.value.length ? undefined : 'No problems found',
+    items: [{ label: 'Show the program', keywords: 'steps optimized', icon: 'i-lucide-list-ordered', onSelect: () => emit('program') }]
+  }
+])
 </script>
 
 <template>
@@ -48,7 +57,6 @@ const groups = computed(() => [
     :bounds="bounds"
     :groups="groups"
     placeholder="Find a problem"
-    empty="No problems found."
     @close="emit('close')"
   />
 </template>

@@ -652,6 +652,7 @@ const triggers = computed(() => {
 function goToNode(id: string) {
   triggerMenuOpen.value = false
   problemMenuOpen.value = false
+  programOpen.value = false
   select([id])
   showNode(id)
 }
@@ -660,6 +661,7 @@ function goToNode(id: string) {
 
 const analysis = useAnalysis(props.editor)
 const problemMenuOpen = ref(false)
+const programOpen = ref(false)
 const variablesOpen = ref(false)
 
 const problemCount = computed(() => {
@@ -670,8 +672,14 @@ const problemCount = computed(() => {
 // A new node is still loose, so that only shows in the list.
 const problemsById = computed(() => Map.groupBy(analysis.value.problems.filter(({ code }) => code !== 'notReachable'), ({ nodeId }) => nodeId))
 
+function openProgram() {
+  problemMenuOpen.value = false
+  programOpen.value = true
+}
+
 function goToProblem({ nodeId, variableId }: Problem) {
   problemMenuOpen.value = false
+  programOpen.value = false
   if (nodeId) return goToNode(nodeId)
   if (variableId) variablesOpen.value = true
   else settingsOpen.value = true
@@ -1119,7 +1127,7 @@ useEventListener(window, 'keydown', () => {
   overlayOpen.value = !!document.querySelector('[role=dialog], [role=menu], [role=listbox]')
 }, { capture: true })
 
-const paused = computed(() => overlayOpen.value || focusInList.value || helpOpen.value || recordOpen.value || menuOpen.value || !!addMenu.value || !!functionMenu.value || !!appMenu.value || !!shownPath.value || triggerMenuOpen.value || problemMenuOpen.value || settingsOpen.value)
+const paused = computed(() => overlayOpen.value || focusInList.value || helpOpen.value || recordOpen.value || menuOpen.value || !!addMenu.value || !!functionMenu.value || !!appMenu.value || !!shownPath.value || triggerMenuOpen.value || problemMenuOpen.value || programOpen.value || settingsOpen.value)
 
 function onEscape() {
   if (pickingFor.value) pickingFor.value = null
@@ -1323,6 +1331,7 @@ function minimapColor(node: { data: Record<string, unknown> }) {
         @fit="fitAll"
         @triggers="triggerMenuOpen = true"
         @problems="problemMenuOpen = true"
+        @program="openProgram"
         @settings="settingsOpen = true"
         @help="helpOpen = true"
       >
@@ -1395,6 +1404,7 @@ function minimapColor(node: { data: Record<string, unknown> }) {
         :variables="editor.variables"
         :context="editor.summaryContext"
         @pick="goToProblem"
+        @program="openProgram"
         @close="problemMenuOpen = false"
       />
     </div>
@@ -1421,6 +1431,14 @@ function minimapColor(node: { data: Record<string, unknown> }) {
   <SettingsSpace
     v-model:open="settingsOpen"
     :editor="editor"
+  />
+  <CanvasProgram
+    v-model:open="programOpen"
+    :analysis="analysis"
+    :nodes="editor.nodes"
+    :context="editor.summaryContext"
+    @pick="goToNode"
+    @problem="goToProblem"
   />
   <CanvasShortcuts v-model:open="helpOpen" />
   <CanvasRecordSetup
