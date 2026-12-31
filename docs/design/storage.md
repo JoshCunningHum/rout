@@ -25,6 +25,8 @@ erDiagram
     integer enabled
     integer trigger_count
     json graph
+    json versions
+    integer changed
     integer created_at
     integer updated_at
   }
@@ -70,12 +72,55 @@ erDiagram
 `trigger_count` is how many [triggers](./node-structure.md#triggers) start a flow in the space. It's counted on every save, so
 the sidebar can show it without reading graphs.
 
+`versions` and `changed` are for [space files](#space-files).
+
 ## Folders
 
 - Folders nest to any depth. An empty `parent_id` or `folder_id` means the top level.
 - `position` is the order inside the folder.
 - A folder can't move into itself or into one of its subfolders.
 - Deleting a folder moves its contents up one level, so it never deletes a space.
+
+## Space files
+
+**Export** in a space's menu saves it as one `.rout` file, and **Import** adds such files. Importing the same file again never makes a
+second space.
+
+The file is JSON (`app/lib/spaces/file-schema.ts`):
+
+| Field | Contents |
+| --- | --- |
+| `format`, `formatVersion` | `rout/space` and `1` |
+| `space` | `id`, `name`, `versions` and `graph` |
+| `pictures` | The part of a screenshot that each detection node uses, as base64 PNG |
+| `paths` | The [mouse paths](#mouse-paths) that nodes use |
+
+- **Not in it:** the folder, whether the space is on, logs, whole screenshots, and the windows that were on them.
+- **In it:** everything typed into nodes, also file paths, window titles and texts.
+- After importing, a picture is all there is of its screenshot. Looking for another part needs a new screenshot.
+
+### Versions
+
+Every version has an id of its own, and `versions` lists them from first to last. The number that is shown is how many there are.
+Exporting adds one if the space changed since the last one (`changed`). A new name counts as a change. Another folder doesn't.
+
+A number alone can't tell two files apart that were both made from version 3. The list can.
+
+| Compared with yours, by `id` | What happens |
+| --- | --- |
+| You don't have it | Added at the top level, turned off |
+| The same version, and yours is unchanged | Nothing |
+| Yours is an earlier version of the file, and is unchanged | Updated. Its folder and whether it's on stay |
+| Yours has changes, the file is older, or both were changed separately | rout asks: replace yours, keep both, or cancel |
+
+**Keep both** adds a separate space with a new `id` and no versions.
+
+### Files from other people
+
+- A file is checked completely before anything is saved. Unknown fields are left out, and pictures are written again as new files.
+- Pictures and paths get new ids, so a file can't change another space.
+- rout says when an imported space can run programs, commands or code, or delete files.
+- A file from a newer rout isn't imported.
 
 ## Logs
 
