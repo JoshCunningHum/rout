@@ -1211,7 +1211,7 @@ defineShortcuts(computed(() => paused.value ? {} : shortcuts))
 defineShortcuts(computed(() => paused.value ? {} : { shift_1: fitAll, shift_2: fitSelected }), { layoutIndependent: true })
 
 // For the windows of single nodes.
-defineExpose({ edit })
+defineExpose({ edit, goToNode })
 
 function minimapColor(node: { data: Record<string, unknown> }) {
   const { kind } = (node as unknown as FlowNode).data.node

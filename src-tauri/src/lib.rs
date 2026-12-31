@@ -30,6 +30,7 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(capture::Picker::default())
         .manage(running::Watcher::default())
+        .manage(running::LogWatcher::default())
         .invoke_handler(tauri::generate_handler![
             greet,
             apps::list_apps,
@@ -57,7 +58,10 @@ pub fn run() {
             running::stop_space,
             running::forget_space,
             running::resume_spaces,
-            running::watch_spaces
+            running::watch_spaces,
+            running::watch_log,
+            running::unwatch_log,
+            running::clear_log
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

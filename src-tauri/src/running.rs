@@ -7,7 +7,7 @@ use crate::{
     screenshots::{file_of, is_id},
 };
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
     fs,
     io::{BufRead, BufReader, ErrorKind},
@@ -19,6 +19,7 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager, State};
 
 const STATUS: &str = "spaces-status";
+const LOG: &str = "space-log";
 
 /// Cut out of a screenshot, for the folder of the script.
 #[derive(Deserialize)]
@@ -33,14 +34,13 @@ pub struct Picture {
 #[derive(Default)]
 pub struct Watcher(Mutex<Option<Child>>);
 
-impl Watcher {
-    fn stop(&self) {
-        let child = self.0.lock().unwrap_or_else(PoisonError::into_inner).take();
-        if let Some(mut child) = child {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
+/// The `routd log` of the space that is open, with its id.
+#[derive(Default)]
+pub struct LogWatcher(Mutex<Option<(String, Child)>>);
+
+fn end(mut child: Child) {
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// `routd` looks in the same place, see its process.rs.
@@ -101,7 +101,8 @@ pub fn stop_space(id: String) -> Result<()> {
 #[tauri::command(async)]
 pub fn forget_space(app: AppHandle, id: String) -> Result<()> {
     let folder = folder_of(&app, &id)?;
-    stop_space(id)?;
+    stop_space(id.clone())?;
+    clear_log(id)?;
     match fs::remove_dir_all(folder) {
         Err(error) if error.kind() != ErrorKind::NotFound => Err(text(error)),
         _ => Ok(()),
@@ -114,6 +115,28 @@ pub fn resume_spaces() -> Result<()> {
     ask(&["resume".into()]).map(drop)
 }
 
+/// Starts a `routd` that goes on, and gives every line of JSON to `send`. Null is the end.
+fn listen_to(arguments: &[&str], send: impl Fn(Value) + Send + 'static) -> Result<Child> {
+    let mut child = routd()?
+        .args(arguments)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(text)?;
+    let output = child.stdout.take().ok_or("routd says nothing")?;
+    thread::spawn(move || {
+        for line in BufReader::new(output).lines().map_while(|line| line.ok()) {
+            // The empty lines only check that somebody still listens.
+            if let Ok(value) = serde_json::from_str::<Value>(&line) {
+                send(value);
+            }
+        }
+        send(Value::Null);
+    });
+    Ok(child)
+}
+
 /// Sends every change to the page, and null when `routd` was closed. Does nothing while it's already watching.
 #[tauri::command(async)]
 pub fn watch_spaces(app: AppHandle, watcher: State<Watcher>) -> Result<()> {
@@ -123,31 +146,67 @@ pub fn watch_spaces(app: AppHandle, watcher: State<Watcher>) -> Result<()> {
     {
         return Ok(());
     }
-    let mut child = routd()?
-        .arg("watch")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(text)?;
-    let output = child.stdout.take().ok_or("routd says nothing")?;
-    *current = Some(child);
-    let app = app.clone();
-    thread::spawn(move || {
-        for line in BufReader::new(output).lines().map_while(|line| line.ok()) {
-            // The empty lines only check that somebody still listens.
-            if let Ok(status) = serde_json::from_str::<Value>(&line) {
-                let _ = app.emit(STATUS, status);
-            }
-        }
-        let _ = app.emit(STATUS, Value::Null);
-    });
+    *current = Some(listen_to(&["watch"], move |status| {
+        let _ = app.emit(STATUS, status);
+    })?);
     Ok(())
+}
+
+/// Sends the log of a space to the page from its start, and then what is new. `run` tells one call from the next.
+#[tauri::command(async)]
+pub fn watch_log(
+    app: AppHandle,
+    watcher: State<LogWatcher>,
+    id: String,
+    run: String,
+) -> Result<()> {
+    if !is_id(&id) {
+        return Err("This isn't a space".to_string());
+    }
+    let mut current = watcher.0.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, child)) = current.take() {
+        end(child);
+    }
+    let name = run.clone();
+    let child = listen_to(&["log", &id], move |batch| {
+        let _ = app.emit(LOG, json!({ "run": name, "batch": batch }));
+    })?;
+    *current = Some((run, child));
+    Ok(())
+}
+
+/// Leaves a later call alone.
+#[tauri::command(async)]
+pub fn unwatch_log(watcher: State<LogWatcher>, run: String) {
+    let mut current = watcher.0.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, child)) = current.take_if(|(name, _)| *name == run) {
+        end(child);
+    }
+}
+
+#[tauri::command(async)]
+pub fn clear_log(id: String) -> Result<()> {
+    ask(&["clear".into(), id.into()]).map(drop)
 }
 
 /// The spaces go on without the app.
 pub fn stop_watching(app: &AppHandle) {
-    app.state::<Watcher>().stop();
+    let watcher = app.state::<Watcher>();
+    let status = watcher
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    let watcher = app.state::<LogWatcher>();
+    let log = watcher
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    status
+        .into_iter()
+        .chain(log.map(|(_, child)| child))
+        .for_each(end);
 }
 
 #[cfg(test)]
