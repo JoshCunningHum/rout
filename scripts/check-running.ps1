@@ -52,6 +52,14 @@ Invoke-Routd run $space 2
 if ($watch.ElapsedMilliseconds -gt 1400) { throw 'The old script had to be ended by force' }
 Wait-For 'It was replaced' { (Get-Status).spaces[0].version -eq '2' -and (Get-Ahk).Count -eq 1 -and (Get-Ahk).Id -ne $first }
 
+$log = Join-Path $env:TEMP 'rout-log.txt'
+$reader = Start-Process $routd "log $space" -RedirectStandardOutput $log -NoNewWindow -PassThru
+function Get-Log { Get-Content $log | Where-Object { $_ } | ForEach-Object { ($_ | ConvertFrom-Json).lines } }
+Wait-For 'The log says what a flow did' { @(Get-Log | Where-Object { $_.kind -eq 'message' -and $_.text -eq "Hello`n0" -and $_.node -eq 'hello' }).Count -ge 2 }
+Get-Log | ForEach-Object { Write-Host "    $($_.number) $($_.kind) $($_.level) $($_.flow) $($_.node) $($_.text -replace "`n", ' / ')" }
+if (-not (Get-Log | Where-Object { $_.kind -eq 'end' -and $_.level -eq 'error' -and $_.node -eq 'fail' })) { throw 'The log has no error of the flow' }
+$reader | Stop-Process
+
 Invoke-Routd panic
 Wait-For 'The panic key stops it' { (Get-Status).suspended -and (Get-Ahk).Count -eq 0 }
 Invoke-Routd resume

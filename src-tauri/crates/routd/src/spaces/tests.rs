@@ -128,6 +128,30 @@ mod running {
     }
 
     #[test]
+    fn keeps_the_log_when_a_space_stops() {
+        let spaces = Arc::new(Spaces::default());
+        let texts = || {
+            let batch = spaces.logs.next("a6", &mut None, LOOK_AGAIN).unwrap();
+            let lines = batch.lines.into_iter().map(|line| line.text);
+            lines.collect::<Vec<_>>().join(", ")
+        };
+        let logs = format!("echo log step info 1 n 5 Found\n{WAITS}");
+        write("a6", "1", &logs);
+        spaces.run("a6", "1").unwrap();
+        write("a6", "2", WAITS);
+        spaces.run("a6", "2").unwrap();
+        write("a6", "3", "broken");
+        assert!(spaces.run("a6", "3").is_err());
+        spaces.stop("a6");
+        assert_eq!(
+            texts(),
+            "Found, Running, Restarting, Running, This is broken (line 7), Stopped"
+        );
+        spaces.logs.clear("a6");
+        assert_eq!(texts(), "");
+    }
+
+    #[test]
     fn ends_a_script_that_does_not_listen() {
         let spaces = Arc::new(Spaces::default());
         let stays =

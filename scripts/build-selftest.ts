@@ -36,8 +36,9 @@ function traced(program: Program): Program {
   }
 }
 
-const translated = (program: Program, id: string) =>
-  ahk.translate(traced(program), { space: { id, name: id }, settings: SCRIPT_SETTINGS, titleOf: id => id, paths: new Map() }).code
+const translate = (program: Program, id: string) =>
+  ahk.translate(program, { space: { id, name: id }, settings: SCRIPT_SETTINGS, titleOf: id => id, paths: new Map() })
+const translated = (program: Program, id: string) => translate(traced(program), id).code
 
 // Formulas
 
@@ -135,10 +136,13 @@ writeFileSync(join(folder, 'rout-selftest.ahk'), script)
 console.log(`Wrote ${join(folder, 'rout-selftest.ahk')}`)
 
 // A space as routd runs it, for scripts/check-running.ps1. It has one flow that ends by a mistake.
-const mistake = translated(programOf([key('start', '<F19>'), ['fail', 'setVariable', { variableId: 'n', value: draft('1 / $n') }]], ['start > fail'], { variables: [N] }), 'Live')
-const live = ahk.bundle([{ code: mistake, pictures: [], needsRoutd: false }], SCRIPT_SETTINGS, { isLive: true })
+const mistake = translate(programOf(
+  [key('start', '<F19>'), log('hello', '\'Hello\n\' + $n'), ['fail', 'setVariable', { variableId: 'n', value: draft('1 / $n') }]],
+  ['start > hello', 'hello > fail'], { variables: [N] }
+), 'Live')
+const live = ahk.bundle([mistake], SCRIPT_SETTINGS, { isLive: true })
 mkdirSync(join(folder, 'live'), { recursive: true })
 writeFileSync(join(folder, 'live', 'space.ahk'), `${live}
 RoutInput.Down("F20")
-SetTimer () => RoutFlow({ space: ${classNameOf('Live')}, trigger: ${classNameOf('Live')}.triggers[1], isRunning: false }).Run(), -100
+SetTimer () => RoutFlow({ space: ${classNameOf('Live')}, trigger: ${classNameOf('Live')}.triggers[1], name: "t1", isRunning: false }).Run(), -100
 `)
