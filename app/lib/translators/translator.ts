@@ -40,6 +40,6 @@ export interface Translator {
   // What it can't write yet. Only a program without any can be translated.
   obstacles: (program: Program, paths: MousePaths) => Obstacle[]
   translate: (program: Program, options: TranslateOptions) => Translation
-  // One or more spaces as one script.
-  bundle: (translations: Translation[], settings: ScriptSettings) => string
+  // One or more spaces as one script. A live one is run by routd, and the others work on their own.
+  bundle: (translations: Translation[], settings: ScriptSettings, options?: { isLive?: boolean }) => string
 }

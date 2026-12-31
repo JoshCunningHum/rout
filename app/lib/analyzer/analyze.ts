@@ -1,6 +1,6 @@
 import { functionOf } from '~/lib/editor/functions'
 import { nodeTitle, type SummaryContext } from '~/lib/nodes/registry'
-import type { SpaceGraph } from '~/types/space'
+import type { CanvasNode, SpaceGraph, Variable } from '~/types/space'
 import { problemsOf, type Problem } from './problems'
 import { programOf, type Program } from './program'
 import { flowOf, reachOf } from './reach'
@@ -18,16 +18,22 @@ export interface Analysis {
   program?: Program
 }
 
+// For the titles and descriptions of nodes.
+export function contextOf(variables: readonly Variable[], nodes: ReadonlyMap<string, CanvasNode>): SummaryContext {
+  const names = new Map(variables.map(({ id, name }) => [id, name]))
+  const context: SummaryContext = {
+    variableName: id => names.get(id),
+    nodeTitle: id => nodes.has(id) ? nodeTitle(nodes.get(id)!, context) : undefined,
+    functionOf: id => functionOf(id, nodes)
+  }
+  return context
+}
+
 export function analyze(graph: SpaceGraph): Analysis {
   const flow = flowOf(graph)
   const reach = reachOf(flow)
   const reachable = reachOf(flowOf(graph, true))
-  const names = new Map(graph.variables.map(({ id, name }) => [id, name]))
-  const context: SummaryContext = {
-    variableName: id => names.get(id),
-    nodeTitle: id => flow.nodes.has(id) ? nodeTitle(flow.nodes.get(id)!, context) : undefined,
-    functionOf: id => functionOf(id, flow.nodes)
-  }
+  const context = contextOf(graph.variables, flow.nodes)
 
   const problems = problemsOf(graph, flow, reach, reachable, context)
   const stops = problems.some(({ severity, counts }) => severity === 'error' && counts)

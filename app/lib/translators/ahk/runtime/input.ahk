@@ -7,14 +7,17 @@ class RoutInput {
     if RoutInput.held.Has(name)
       return false
     RoutInput.held[name] := true
+    RoutLive.Held(RoutInput.held)
     SendEvent "{" name " down}"
     return true
   }
 
   static Up(name) {
     SendEvent "{" name " up}"
-    if RoutInput.held.Has(name)
+    if RoutInput.held.Has(name) {
       RoutInput.held.Delete(name)
+      RoutLive.Held(RoutInput.held)
+    }
   }
 
   static ReleaseAll() {

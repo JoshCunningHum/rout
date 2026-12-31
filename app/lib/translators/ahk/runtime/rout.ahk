@@ -9,7 +9,9 @@ class Rout {
   static waiting := Map()
   static chosen := Map()
 
-  static Start(spaces, panicKey) {
+  static Start(spaces, panicKey, isLive := false) {
+    if isLive
+      RoutLive.Start(panicKey)
     SendMode "Event"
     SetKeyDelay -1, -1
     SetMouseDelay -1
@@ -38,7 +40,10 @@ class Rout {
     }
     HotIf
     if panicKey != ""
-      Rout.Register(panicKey, ObjBindMethod(Rout, "Panic"))
+      ; The scripts of the other spaces have to see it too.
+      Rout.Register(panicKey, ObjBindMethod(Rout, "Panic"), isLive ? "~$" : "$")
+    if isLive
+      RoutLive.Ready()
   }
 
   static AddKey(key) {
@@ -50,9 +55,9 @@ class Rout {
 
   ; `$` keeps a script's own key presses from starting it. A flow can wait for the key it was started with, so
   ; one key needs several threads.
-  static Register(key, action) {
+  static Register(key, action, prefix := "$") {
     try
-      Hotkey "$" key, action, "On T50"
+      Hotkey prefix key, action, "On T50"
     catch Any as problem
       Rout.Report("The key " key " can't be used", problem)
   }
@@ -94,6 +99,8 @@ class Rout {
   }
 
   static Panic(*) {
+    if RoutLive.isOn
+      RoutLive.Panic()
     Rout.isOn := !Rout.isOn
     Rout.round += 1
     RoutInput.ReleaseAll()
@@ -101,6 +108,10 @@ class Rout {
   }
 
   static Report(what, problem) {
+    if RoutLive.isOn {
+      RoutLive.Report(what, problem)
+      return
+    }
     TrayTip problem is Error ? problem.Message : "Something went wrong", what
   }
 

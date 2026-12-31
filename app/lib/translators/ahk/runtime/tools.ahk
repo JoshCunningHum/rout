@@ -1,5 +1,7 @@
 ; Finds images and reads text with routd, which is in the same folder as the script.
 class RoutTool {
+  static program := A_ScriptDir "\routd.exe"
+
   static FindImage(flow, file, region, tolerance, wait) {
     options := ["find-image", "--image", A_ScriptDir "\" file, "--tolerance", RoutValue.Text(tolerance)]
     return RoutTool.Search(flow, options, region, wait)
@@ -38,7 +40,7 @@ class RoutTool {
 
   ; Without a window, and in a way that the panic key can end.
   static Run(flow, options) {
-    file := A_ScriptDir "\routd.exe"
+    file := RoutTool.program
     if !FileExist(file)
       throw Error("routd.exe has to be in the same folder as this script")
     line := RoutTool.Quoted(file)
