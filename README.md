@@ -21,6 +21,8 @@ and finding images or text on the screen.
 1. Download the `-setup.exe` file from the releases page.
 2. Run it. It isn't signed, so Windows may warn that it doesn't know the app. `SHA256SUMS.txt` in the release is there to check the
    download with `Get-FileHash`.
+3. Finding images and text also needs the Microsoft Visual C++ Runtime. If yours is missing or too old, the installer offers to open
+   [Microsoft's download](https://aka.ms/vc14/vc_redist.x64.exe).
 
 ## Spaces from other people
 

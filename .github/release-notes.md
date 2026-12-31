@@ -8,6 +8,9 @@ The first version of rout, for Windows 10 and 11 (64-bit).
 
 rout doesn't run spaces by itself yet.
 
+Finding images and text needs the Microsoft Visual C++ Runtime. If yours is missing or too old, the installer offers to open Microsoft's
+download.
+
 The installer isn't signed, so Windows may show a warning. Compare the download with `SHA256SUMS.txt`:
 
 ```powershell

@@ -91,6 +91,15 @@ ms=3
 - Starting `routd` for each command costs some time as well. Every script calls it through one small helper function, so
   if that turns out too slow, the function can talk to `routd`'s pipe directly, with the same commands and results.
 
+## The Visual C++ Runtime
+
+On Windows, `routd` needs the Microsoft Visual C++ Runtime, because the ready-made ONNX Runtime does. rout itself doesn't.
+
+- The installer checks for it, and offers to open Microsoft's download when it's missing or too old
+  (`src-tauri/windows/installer.nsh`).
+- It isn't in the installer. The GPL leaves out the source of system libraries only when they don't come with the program.
+- An export with `routd` needs it as well, so its message has to say so.
+
 ## Exported scripts
 
 An export has to work without rout installed. If it uses `detectImage` or `detectText`, its folder also contains `routd`.
