@@ -57,6 +57,31 @@ onBeforeRouteLeave(saveFirst)
 onBeforeRouteUpdate(saveFirst)
 useBeforeClose(() => editor.value?.close())
 
+// Files. An import can change this space, so it's closed until that is done.
+
+const { openSpace } = useSpaceFiles()
+
+const inFiles = {
+  id,
+  async save() {
+    await editor.value?.flush()
+    return !editor.value?.saveError
+  },
+  async closedWhile(change: () => Promise<void>) {
+    if (!await saveFirst()) throw new Error('The last changes of this space couldn\'t be saved')
+    editor.value = null
+    try {
+      await change()
+    } finally {
+      await load()
+    }
+  }
+}
+openSpace.value = inFiles
+onBeforeUnmount(() => {
+  if (openSpace.value === inFiles) openSpace.value = null
+})
+
 // Nodes in their own windows
 
 const canvas = useTemplateRef('canvas')

@@ -15,15 +15,15 @@ use std::{
     thread::sleep,
 };
 use tauri::{AppHandle, WebviewWindow};
-use xcap::image;
+use xcap::image::{self, RgbaImage};
 
 /// `right` and `bottom` are the first pixels outside.
 #[derive(Clone, Copy, Deserialize)]
 pub struct PickBox {
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
 }
 
 #[derive(Deserialize)]
@@ -140,19 +140,27 @@ struct Cut(PathBuf);
 
 impl Cut {
     fn new(screenshot: &Path, area: PickBox) -> Result<Self> {
-        let picture = image::open(screenshot).map_err(text)?;
-        // A negative number becomes one that is certainly outside.
-        let size = |number: i32| u32::try_from(number).unwrap_or(u32::MAX);
-        let (width, height) = (size(area.right - area.left), size(area.bottom - area.top));
-        let part = picture.crop_imm(size(area.left), size(area.top), width, height);
-        if width == 0 || height == 0 || (part.width(), part.height()) != (width, height) {
-            return Err("What to find isn't in the screenshot".to_string());
-        }
+        let part = cut(screenshot, area)?;
         // Next to the screenshot, since other users can often read the folder for temporary files.
         let cut = Self(screenshot.with_extension("target.png"));
-        part.into_rgba8().save(&cut.0).map_err(text)?;
+        part.save(&cut.0).map_err(text)?;
         Ok(cut)
     }
+}
+
+pub fn cut(screenshot: &Path, area: PickBox) -> Result<RgbaImage> {
+    let picture = image::open(screenshot).map_err(text)?;
+    // A negative number becomes one that is certainly outside.
+    let size = |number: i32| u32::try_from(number).unwrap_or(u32::MAX);
+    let (width, height) = (
+        size(area.right.saturating_sub(area.left)),
+        size(area.bottom.saturating_sub(area.top)),
+    );
+    let part = picture.crop_imm(size(area.left), size(area.top), width, height);
+    if width == 0 || height == 0 || (part.width(), part.height()) != (width, height) {
+        return Err("What to find isn't in the screenshot".to_string());
+    }
+    Ok(part.into_rgba8())
 }
 
 impl Drop for Cut {

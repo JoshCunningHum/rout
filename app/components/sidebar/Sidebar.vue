@@ -2,6 +2,7 @@
 import { folderPath } from '~/lib/spaces/library'
 
 const { library, refresh } = useLibrary()
+const { isAvailable: hasFiles, importSpaces } = useSpaceFiles()
 const toast = useToast()
 
 const collapsed = ref(false)
@@ -21,6 +22,7 @@ async function create(type: 'folder' | 'space') {
 
 const actions = [
   { label: 'Find a space', icon: 'i-lucide-search', kbds: ['meta', 'K'], run: () => searchOpen.value = true },
+  ...(hasFiles ? [{ label: 'Import spaces', icon: 'i-lucide-download', run: importSpaces }] : []),
   { label: 'New folder', icon: 'i-lucide-folder-plus', run: () => create('folder') },
   { label: 'New space', icon: 'i-lucide-plus', run: () => create('space') }
 ]
@@ -103,6 +105,8 @@ defineShortcuts({
       ref="tree"
     />
   </UDashboardSidebar>
+
+  <SidebarImportQuestion />
 
   <UDashboardSearch
     v-model:open="searchOpen"

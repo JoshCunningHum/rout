@@ -111,6 +111,13 @@ export function createLocalStore(storage: Storage): SpaceStore {
     // Recording only works in the app too.
     loadPaths: async () => [],
     async savePaths() {},
-    async deletePaths() {}
+    async deletePaths() {},
+
+    // And so do files.
+    loadVersions: async () => undefined,
+    async markExported() {},
+    async importSpace() {
+      throw new Error('Importing only works in the app')
+    }
   }
 }

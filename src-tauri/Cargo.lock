@@ -876,7 +876,7 @@ dependencies = [
 
 [[package]]
 name = "detect"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "fancy-regex",
  "ort",
@@ -3442,7 +3442,7 @@ checksum = "60a357793950651c4ed0f3f52338f53b2f809f32d83a07f72909fa13e4c6c1e3"
 
 [[package]]
 name = "recorder"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "objc2-app-kit",
  "objc2-core-foundation",
@@ -3568,8 +3568,9 @@ dependencies = [
 
 [[package]]
 name = "rout"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
+ "base64 0.22.1",
  "block2",
  "objc2",
  "objc2-app-kit",
@@ -3594,7 +3595,7 @@ dependencies = [
 
 [[package]]
 name = "routd"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "detect",
  "interprocess",
@@ -3715,7 +3716,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "screen"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "xcap",
 ]

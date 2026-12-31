@@ -3,10 +3,9 @@ members = ["crates/*"]
 
 [package]
 name = "rout"
-version = "0.1.0"
+version = "0.0.1"
 license = "GPL-2.0-or-later"
-description = "A Tauri App"
-authors = ["you"]
+description = "Draws automations as nodes and turns them into scripts"
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -31,6 +30,7 @@ tauri-plugin-shell = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 tauri-plugin-log = "2"
+base64 = "0.22"
 xcap = "0.11.0"
 screen = { path = "crates/screen" }
 recorder = { path = "crates/recorder" }

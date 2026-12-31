@@ -4,6 +4,7 @@ import { canMoveFolder, folderPath, type LibraryItem } from '~/lib/spaces/librar
 
 // Folders and spaces. A space opens with a click, a folder opens in place.
 const { library, tree, change } = useLibrary()
+const { isAvailable: hasFiles, exportSpace, importSpaces } = useSpaceFiles()
 const route = useRoute()
 
 const openId = computed(() => String((route.params as { id?: string }).id ?? ''))
@@ -156,7 +157,9 @@ const menuItems = computed<ContextMenuItem[][]>(() => {
     { label: 'New space', icon: 'i-lucide-plus', onSelect: () => create('space', parentId) },
     { label: 'New folder', icon: 'i-lucide-folder-plus', onSelect: () => create('folder', parentId) }
   ]
-  if (!item) return [createItems]
+  if (!item) {
+    return [createItems, ...(hasFiles ? [[{ label: 'Import...', icon: 'i-lucide-download', onSelect: () => importSpaces() }]] : [])]
+  }
 
   const targets = [
     { id: null, label: 'Top level' },
@@ -183,6 +186,9 @@ const menuItems = computed<ContextMenuItem[][]>(() => {
       },
       ...(item.type === 'space'
         ? [{ label: 'Settings', icon: 'i-lucide-settings', onSelect: () => { runAfterMenu = () => void openSettings(item.id) } }]
+        : []),
+      ...(item.type === 'space' && hasFiles
+        ? [{ label: 'Export...', icon: 'i-lucide-upload', onSelect: () => exportSpace(item.id) }]
         : [])
     ],
     [{ label: 'Delete', icon: 'i-lucide-trash-2', kbds: ['delete'], onSelect: askDeleteLater }]

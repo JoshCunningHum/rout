@@ -3,6 +3,7 @@ mod capture;
 mod detection;
 mod recording;
 mod screenshots;
+mod space_file;
 #[cfg(target_os = "macos")]
 mod window_picture;
 
@@ -40,6 +41,10 @@ pub fn run() {
             screenshots::take_screenshot,
             screenshots::screenshot_picture,
             screenshots::delete_screenshots,
+            space_file::cut_screenshot,
+            space_file::add_screenshot,
+            space_file::save_space_file,
+            space_file::open_space_files,
             detection::test_detection,
             detection::read_target,
             recording::start_recording,

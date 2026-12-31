@@ -1,9 +1,12 @@
 import { invoke } from '@tauri-apps/api/core'
-import { eq, inArray, isNull } from 'drizzle-orm'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
 import type { Db } from '~/lib/db/client'
 import { folders, mousePaths, screenshots, spaces } from '~/lib/db/schema'
+import type { Screenshot } from '~/lib/nodes/detection'
 import { countTriggers } from '~/lib/editor/triggers'
+import { screenshotOf } from './file-schema'
 import { canMoveFolder, movesOnDelete, nextPosition, type Library } from './library'
+import { withNewIds } from './space-file'
 import { emptyGraph, type SpaceStore } from './store'
 
 export function createSqliteStore(db: Db): SpaceStore {
@@ -32,6 +35,15 @@ export function createSqliteStore(db: Db): SpaceStore {
       spaces: rows.map(row => ({ ...row, triggerCount: row.triggerCount ?? 0 }))
     }
   }
+
+  const screenshotRow = (spaceId: string, { id, shot, source }: Screenshot) =>
+    ({ id, spaceId, fileName: `${id}.png`, width: shot.width, height: shot.height, capturedAt: shot, source })
+
+  async function deleteScreenshots(ids: string[]) {
+    await invoke('delete_screenshots', { ids })
+    await db.delete(screenshots).where(inArray(screenshots.id, ids))
+  }
+  const deletePaths = async (ids: string[]) => void await db.delete(mousePaths).where(inArray(mousePaths.id, ids))
 
   return {
     list,
@@ -74,7 +86,7 @@ export function createSqliteStore(db: Db): SpaceStore {
       return space
     },
     async renameSpace(id, name) {
-      await db.update(spaces).set({ name }).where(eq(spaces.id, id))
+      await db.update(spaces).set({ name, changed: true, updatedAt: Date.now() }).where(eq(spaces.id, id))
     },
     async moveSpace(id, folderId) {
       const position = nextPosition(await list(), folderId)
@@ -94,22 +106,18 @@ export function createSqliteStore(db: Db): SpaceStore {
       return space.graph
     },
     async saveGraph(id, graph) {
-      await db.update(spaces).set({ graph, updatedAt: Date.now(), triggerCount: countTriggers(graph) }).where(eq(spaces.id, id))
+      await db.update(spaces).set({ graph, changed: true, updatedAt: Date.now(), triggerCount: countTriggers(graph) }).where(eq(spaces.id, id))
     },
 
     async loadScreenshots(spaceId) {
       const rows = await db.select().from(screenshots).where(eq(screenshots.spaceId, spaceId))
       return rows.map(({ id, capturedAt, source }) => ({ id, shot: capturedAt, source }))
     },
-    async saveScreenshot(spaceId, { id, shot, source }) {
-      const { width, height } = shot
-      await db.insert(screenshots).values({ id, spaceId, fileName: `${id}.png`, width, height, capturedAt: shot, source })
+    async saveScreenshot(spaceId, screenshot) {
+      await db.insert(screenshots).values(screenshotRow(spaceId, screenshot))
     },
     // The files first: a row without a file is deleted the next time, but nothing would find a file without a row.
-    async deleteScreenshots(ids) {
-      await invoke('delete_screenshots', { ids })
-      await db.delete(screenshots).where(inArray(screenshots.id, ids))
-    },
+    deleteScreenshots,
 
     async loadPaths(spaceId) {
       const rows = await db.select().from(mousePaths).where(eq(mousePaths.spaceId, spaceId))
@@ -119,8 +127,53 @@ export function createSqliteStore(db: Db): SpaceStore {
     async savePaths(spaceId, paths) {
       for (const path of paths) await db.insert(mousePaths).values({ ...path, spaceId }).onConflictDoNothing()
     },
-    async deletePaths(ids) {
-      await db.delete(mousePaths).where(inArray(mousePaths.id, ids))
+    deletePaths,
+
+    async loadVersions(id) {
+      const [space] = await db.select({ name: spaces.name, versions: spaces.versions, changed: spaces.changed, savedAt: spaces.updatedAt })
+        .from(spaces).where(eq(spaces.id, id))
+      return space
+    },
+    async markExported(id, versions, savedAt) {
+      await db.update(spaces).set({ versions }).where(eq(spaces.id, id))
+      await db.update(spaces).set({ changed: false }).where(and(eq(spaces.id, id), eq(spaces.updatedAt, savedAt)))
+    },
+
+    // There are no transactions, so the graph comes last. Until then, the space is still the old one.
+    async importSpace(file, { id, name, versions, changed }) {
+      const { graph, pictures, paths } = withNewIds(file)
+      const idsIn = async (table: typeof screenshots | typeof mousePaths) =>
+        (await db.select({ id: table.id }).from(table).where(eq(table.spaceId, id))).map(row => row.id)
+      const [oldScreenshots, oldPaths] = [await idsIn(screenshots), await idsIn(mousePaths)]
+      const [existing] = await db.select({ id: spaces.id }).from(spaces).where(eq(spaces.id, id))
+      const now = Date.now()
+      const values = { name, versions, changed, graph, triggerCount: countTriggers(graph), updatedAt: now }
+      if (!existing) {
+        await db.insert(spaces).values({
+          ...values, id, graph: emptyGraph(), folderId: null, position: nextPosition(await list(), null), enabled: false, createdAt: now
+        })
+      }
+      try {
+        for (const picture of pictures) {
+          // The row first: a row without a file gets cleaned up, but nothing would find a file without a row.
+          await db.insert(screenshots).values(screenshotRow(id, screenshotOf(picture)))
+          await invoke('add_screenshot', { id: picture.id, png: picture.png, size: [picture.width, picture.height] })
+        }
+        for (const path of paths) await db.insert(mousePaths).values({ ...path, spaceId: id })
+        await db.update(spaces).set(values).where(eq(spaces.id, id))
+      } catch (error) {
+        await deleteScreenshots(pictures.map(({ id }) => id)).catch(console.error)
+        await deletePaths(paths.map(({ id }) => id))
+        if (!existing) await db.delete(spaces).where(eq(spaces.id, id))
+        throw error
+      }
+      // The import worked by now. What stays behind is deleted when the space closes.
+      try {
+        if (oldScreenshots.length) await deleteScreenshots(oldScreenshots)
+        if (oldPaths.length) await deletePaths(oldPaths)
+      } catch (error) {
+        console.error('What the space used before the import was not deleted:', error)
+      }
     }
   }
 }

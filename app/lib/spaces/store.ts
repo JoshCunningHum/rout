@@ -2,7 +2,9 @@ import { GRAPH_VERSION } from '~/constants/nodes'
 import type { Screenshot } from '~/lib/nodes/detection'
 import type { MousePath } from '~/lib/recording/paths'
 import type { SpaceGraph } from '~/types/space'
+import type { SpaceFile } from './file-schema'
 import type { Folder, Library, SpaceInfo } from './library'
+import type { SpaceVersions } from './space-file'
 
 // Where folders, spaces and graphs are kept. There are two versions: SQLite in the app, and
 // localStorage in a browser (`just web`).
@@ -33,6 +35,23 @@ export interface SpaceStore {
   loadPaths: (spaceId: string) => Promise<MousePath[]>
   savePaths: (spaceId: string, paths: MousePath[]) => Promise<void>
   deletePaths: (ids: string[]) => Promise<void>
+
+  // Files. See lib/spaces/space-file.ts.
+  loadVersions: (id: string) => Promise<StoredVersions | undefined>
+  // `savedAt` is from before the file was written. What was saved since then isn't in the version.
+  markExported: (id: string, versions: string[], savedAt: number) => Promise<void>
+  // Into the space with this id. Without one, it's added at the top level, turned off.
+  importSpace: (file: SpaceFile, into: ImportInto) => Promise<void>
+}
+
+export interface StoredVersions extends SpaceVersions {
+  name: string
+  savedAt: number
+}
+
+export interface ImportInto extends SpaceVersions {
+  id: string
+  name: string
 }
 
 export function emptyGraph(): SpaceGraph {
