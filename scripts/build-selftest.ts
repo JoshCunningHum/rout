@@ -104,3 +104,12 @@ const folder = join(import.meta.dirname, '../src-tauri/target/selftest')
 mkdirSync(folder, { recursive: true })
 writeFileSync(join(folder, 'rout-selftest.ahk'), script)
 console.log(`Wrote ${join(folder, 'rout-selftest.ahk')}`)
+
+// A space as routd runs it, for scripts/check-running.ps1. It has one flow that ends by a mistake.
+const mistake = translated(programOf([key('start', '<F19>'), ['fail', 'setVariable', { variableId: 'n', value: draft('1 / $n') }]], ['start > fail'], { variables: [N] }), 'Live')
+const live = ahk.bundle([{ code: mistake, pictures: [], needsRoutd: false }], SCRIPT_SETTINGS, { isLive: true })
+mkdirSync(join(folder, 'live'), { recursive: true })
+writeFileSync(join(folder, 'live', 'space.ahk'), `${live}
+RoutInput.Down("F20")
+SetTimer () => RoutFlow({ space: ${classNameOf('Live')}, trigger: ${classNameOf('Live')}.triggers[1], isRunning: false }).Run(), -100
+`)

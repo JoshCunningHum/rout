@@ -1,0 +1,72 @@
+# Checks that an installed routd runs spaces with the real AutoHotkey: `check-running.ps1 <folder of routd.exe>`.
+# Only for the Windows build. It ends every script and routd of whoever runs it.
+param([Parameter(Mandatory)][string] $Folder)
+$ErrorActionPreference = 'Stop'
+
+$routd = Join-Path $Folder 'routd.exe'
+$live = 'src-tauri\target\selftest\live'
+$space = '00000000-0000-4000-8000-000000000001'
+$scripts = Join-Path $env:APPDATA "com.joshcunninghum.rout\scripts\$space"
+
+function Add-Version($version, $code) {
+  New-Item -ItemType Directory -Force "$scripts\$version" | Out-Null
+  [IO.File]::WriteAllText("$scripts\$version\space.ahk", $code)
+}
+function Get-Status { & $routd status | ConvertFrom-Json }
+function Get-Ahk { @(Get-Process AutoHotkey64 -ErrorAction Ignore) }
+function Wait-For($what, [scriptblock] $test) {
+  $until = (Get-Date).AddSeconds(10)
+  while (-not (& $test)) {
+    if ((Get-Date) -gt $until) { throw "$what didn't happen: $(& $routd status)" }
+    Start-Sleep -Milliseconds 50
+  }
+  Write-Host "OK  $what"
+}
+function Invoke-Routd {
+  $watch = [Diagnostics.Stopwatch]::StartNew()
+  $answer = & $routd @args
+  Write-Host "    routd $($args[0]) took $($watch.ElapsedMilliseconds) ms $answer"
+  if ($LASTEXITCODE -ne 0) { throw "routd $args ended with $LASTEXITCODE" }
+}
+
+$code = Get-Content "$live\space.ahk" -Raw
+Add-Version 1 $code
+Add-Version 2 "$code`n; Another version`n"
+Add-Version 3 "$code`nstatic oops {`n"
+
+Invoke-Routd run $space 1
+Wait-For 'The space runs' { (Get-Status).spaces[0].state -eq 'running' }
+$first = (Get-Ahk).Id
+if (@($first).Count -ne 1) { throw "There are $(@($first).Count) AutoHotkey processes" }
+# The space holds F20 down as soon as it starts, and one of its flows fails.
+Wait-For 'A mistake is passed on' { (Get-Status).spaces[0].mistakes -eq 1 }
+Write-Host "    $((Get-Status).spaces[0].error)"
+
+$answer = & $routd run $space 3
+Write-Host "    $answer"
+if ($LASTEXITCODE -ne 2) { throw 'A script that doesn''t load was started' }
+if ((Get-Ahk).Id -ne $first) { throw 'The running script was stopped for one that doesn''t load' }
+
+$watch = [Diagnostics.Stopwatch]::StartNew()
+Invoke-Routd run $space 2
+if ($watch.ElapsedMilliseconds -gt 1400) { throw 'The old script had to be ended by force' }
+Wait-For 'It was replaced' { (Get-Status).spaces[0].version -eq '2' -and (Get-Ahk).Count -eq 1 -and (Get-Ahk).Id -ne $first }
+
+Invoke-Routd panic
+Wait-For 'The panic key stops it' { (Get-Status).suspended -and (Get-Ahk).Count -eq 0 }
+Invoke-Routd resume
+Wait-For 'It goes on' { (Get-Status).spaces[0].state -eq 'running' }
+
+Get-Ahk | Stop-Process -Force
+Wait-For 'A crash is noticed' { (Get-Status).spaces[0].state -eq 'failed' }
+Invoke-Routd run $space 2
+Invoke-Routd stop $space
+Wait-For 'It stops' { (Get-Status).spaces.Count -eq 0 -and (Get-Ahk).Count -eq 0 }
+
+Invoke-Routd run $space 2
+Get-Process routd | Stop-Process -Force
+Wait-For 'Nothing is left without routd' { (Get-Ahk).Count -eq 0 }
+
+Invoke-Routd run $space 2
+Invoke-Routd quit
+Wait-For 'Nothing is left after quitting' { (Get-Ahk).Count -eq 0 -and -not (Get-Process routd -ErrorAction Ignore) }
