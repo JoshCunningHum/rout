@@ -1,0 +1,53 @@
+<script setup lang="ts">
+import { definitionOf } from '~/lib/nodes/registry'
+import type { CanvasNode } from '~/types/space'
+
+const props = defineProps<{ node: CanvasNode }>()
+const details = useDetails()
+
+const definition = computed(() => definitionOf(props.node.kind))
+const fields = computed(() => definition.value.fields.filter(field => field.when?.(props.node) ?? true))
+</script>
+
+<template>
+  <div class="space-y-4">
+    <div class="flex items-center gap-2">
+      <UIcon
+        :name="definition.icon"
+        class="size-4 shrink-0"
+        :style="{ color: `var(--node-${definition.category})` }"
+      />
+      <DetailsText
+        :value="node.label ?? ''"
+        :placeholder="node.label ? definition.label : details.state.title"
+        variant="none"
+        aria-label="Name"
+        @edit="details.edit({ type: 'rename', id: node.id, label: $event })"
+      />
+      <USwitch
+        v-if="node.kind !== 'comment'"
+        :model-value="node.enabled"
+        aria-label="On"
+        @update:model-value="details.edit({ type: 'toggle', ids: [node.id] })"
+      />
+    </div>
+
+    <div
+      data-fields
+      class="space-y-4"
+    >
+      <DetailsField
+        v-for="field in fields"
+        :key="field.path"
+        :node="node"
+        :field="field"
+      />
+      <p
+        v-if="!fields.length"
+        class="text-sm text-dimmed"
+      >
+        Nothing to set.
+      </p>
+    </div>
+  </div>
+</template>

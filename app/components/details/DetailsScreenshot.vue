@@ -1,0 +1,208 @@
+<script setup lang="ts">
+import { invoke } from '@tauri-apps/api/core'
+import type { Screenshot } from '~/lib/nodes/detection'
+import { boxBetween, clamp, moveBox, resizeBox, shiftBox, type PickBox, type Point } from '~/lib/picker/geometry'
+
+// A screenshot with where to look and what to find. Only the active one of the two can be changed.
+const props = defineProps<{
+  screenshot: Screenshot
+  region: PickBox | null
+  target: PickBox | null
+  active: 'region' | 'target'
+}>()
+const emit = defineEmits<{
+  region: [box: PickBox]
+  // `isNew` when it was drawn, rather than moved or resized.
+  target: [box: PickBox, isNew: boolean]
+}>()
+
+const shot = computed(() => props.screenshot.shot)
+
+// The picture
+
+const picture = shallowRef<Blob>()
+const url = useObjectUrl(picture)
+const failure = ref('')
+
+watch(() => props.screenshot.id, async (id) => {
+  picture.value = undefined
+  failure.value = ''
+  try {
+    const bytes = await invoke<ArrayBuffer>('screenshot_picture', { id })
+    if (id === props.screenshot.id) picture.value = new Blob([bytes], { type: 'image/png' })
+  } catch (error) {
+    failure.value = String(error)
+  }
+}, { immediate: true })
+
+// Zooming. `scale` is CSS px per pixel of the picture.
+
+const MAX_SCALE = 8
+const view = useTemplateRef<HTMLElement>('view')
+const stage = useTemplateRef<HTMLElement>('stage')
+const { width, height } = useElementSize(view)
+const fit = computed(() => Math.min(1, width.value / shot.value.width, height.value / shot.value.height))
+const zoom = ref(1)
+const scale = computed(() => fit.value * zoom.value)
+watch(() => props.screenshot.id, () => zoom.value = 1)
+
+// What is at this place stays there. The middle when missing.
+async function zoomBy(factor: number, at?: MouseEvent) {
+  if (!view.value || !stage.value || !fit.value) return
+  const frame = view.value.getBoundingClientRect()
+  const x = at?.clientX ?? frame.left + frame.width / 2
+  const y = at?.clientY ?? frame.top + frame.height / 2
+  const before = stage.value.getBoundingClientRect()
+  const old = scale.value
+  zoom.value = clamp(zoom.value * factor, 1, MAX_SCALE / fit.value)
+  const grown = scale.value / old
+  await nextTick()
+  const after = stage.value.getBoundingClientRect()
+  view.value.scrollLeft += after.left + (x - before.left) * grown - x
+  view.value.scrollTop += after.top + (y - before.top) * grown - y
+}
+
+function onWheel(event: WheelEvent) {
+  if (!event.ctrlKey && !event.metaKey) return
+  event.preventDefault()
+  void zoomBy(Math.exp(-event.deltaY / 200), event)
+}
+
+// Drawing, moving and resizing
+
+const whole = computed<PickBox>(() => ({ left: 0, top: 0, right: shot.value.width, bottom: shot.value.height }))
+// What to find is always inside where to look.
+const limits = computed(() => props.active === 'target' && props.region ? props.region : whole.value)
+
+let drag: { start: Point, change: (to: Point) => PickBox, isNew: boolean } | null = null
+// While dragging.
+const changed = shallowRef<PickBox | null>(null)
+
+function edgeAt(event: MouseEvent): Point {
+  const { left, top } = stage.value!.getBoundingClientRect()
+  return { x: Math.round((event.clientX - left) / scale.value), y: Math.round((event.clientY - top) / scale.value) }
+}
+
+function onPress(event: PointerEvent, from?: PickBox, sides?: (keyof PickBox)[]) {
+  if (event.button !== 0) return
+  const start = edgeAt(event)
+  const corner = { x: limits.value.left, y: limits.value.top }
+  const back = { x: -corner.x, y: -corner.y }
+  const area = { left: 0, top: 0, width: limits.value.right - corner.x, height: limits.value.bottom - corner.y }
+  const local = ({ x, y }: Point) => ({ x: x - corner.x, y: y - corner.y })
+  drag = {
+    start,
+    isNew: !from,
+    change(to) {
+      const by = { x: to.x - start.x, y: to.y - start.y }
+      const box = !from
+        ? boxBetween(local(start), local(to), area)
+        : sides ? resizeBox(shiftBox(from, back), sides, by, area) : moveBox(shiftBox(from, back), by, area)
+      return shiftBox(box, corner)
+    }
+  }
+}
+
+useEventListener(window, 'pointermove', (event) => {
+  if (!drag || !stage.value) return
+  const to = edgeAt(event)
+  // A plain click doesn't replace the area with a tiny one.
+  if (!changed.value && Math.hypot(to.x - drag.start.x, to.y - drag.start.y) * scale.value < 3) return
+  changed.value = drag.change(to)
+})
+useEventListener(window, 'pointerup', () => {
+  if (drag && changed.value) {
+    if (props.active === 'region') emit('region', changed.value)
+    else emit('target', changed.value, drag.isNew)
+  }
+  drag = null
+  changed.value = null
+})
+useEventListener(window, 'pointercancel', () => {
+  drag = null
+  changed.value = null
+})
+
+const shown = computed(() => ({
+  region: props.active === 'region' ? changed.value ?? props.region : props.region,
+  target: props.active === 'target' ? changed.value ?? props.target : props.target
+}))
+
+function styleOf({ left, top, right, bottom }: PickBox) {
+  return {
+    left: `${left * scale.value}px`,
+    top: `${top * scale.value}px`,
+    width: `${(right - left) * scale.value}px`,
+    height: `${(bottom - top) * scale.value}px`
+  }
+}
+</script>
+
+<template>
+  <div class="relative min-h-0">
+    <div
+      ref="view"
+      class="grid size-full overflow-auto rounded-md bg-muted ring ring-default"
+      @wheel="onWheel"
+    >
+      <p
+        v-if="failure"
+        class="m-auto p-4 text-sm text-muted"
+      >
+        The screenshot didn't open: {{ failure }}
+      </p>
+      <div
+        v-else
+        ref="stage"
+        class="relative m-auto cursor-crosshair touch-none overflow-hidden select-none"
+        :style="{ width: `${shot.width * scale}px`, height: `${shot.height * scale}px` }"
+        data-stage
+        @pointerdown="onPress($event)"
+      >
+        <img
+          v-if="url"
+          :src="url"
+          alt=""
+          draggable="false"
+          class="pointer-events-none size-full max-w-none"
+          :class="{ '[image-rendering:pixelated]': scale > 2 }"
+        >
+        <div
+          v-if="shown.region"
+          class="pointer-events-none absolute outline outline-inverted/70 outline-dashed"
+          :style="{ ...styleOf(shown.region), boxShadow: '0 0 0 100vmax rgb(0 0 0 / 0.45)' }"
+          data-region
+        />
+        <div
+          v-if="shown.target"
+          class="pointer-events-none absolute outline-2 outline-inverted"
+          :style="styleOf(shown.target)"
+          data-target
+        />
+        <PickerBox
+          v-if="shown[active]"
+          :style="styleOf(shown[active]!)"
+          @press="(event, sides) => onPress(event, shown[active]!, sides)"
+        />
+      </div>
+    </div>
+    <UFieldGroup class="absolute right-2 bottom-2">
+      <UButton
+        icon="i-lucide-minus"
+        size="xs"
+        color="neutral"
+        variant="subtle"
+        aria-label="Zoom out"
+        @click="zoomBy(1 / 1.5)"
+      />
+      <UButton
+        icon="i-lucide-plus"
+        size="xs"
+        color="neutral"
+        variant="subtle"
+        aria-label="Zoom in"
+        @click="zoomBy(1.5)"
+      />
+    </UFieldGroup>
+  </div>
+</template>

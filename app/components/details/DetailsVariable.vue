@@ -1,0 +1,157 @@
+<script setup lang="ts">
+import { setPath } from '~/lib/editor/paths'
+import { fromOrigin, toOrigin } from '~/lib/nodes/coordinates'
+import { emptyValue, VALUE_TYPES } from '~/lib/nodes/variables'
+import { variableProblems } from '~/lib/nodes/validation'
+import type { Picked } from '~/lib/picker/messages'
+import type { LiteralValue, PositionLiteral, RegionLiteral, ValueType, Variable } from '~/types/space'
+
+const props = defineProps<{ variable: Variable }>()
+const details = useDetails()
+
+const problems = computed(() => variableProblems(props.variable, details.state.variables))
+
+function change(change: Partial<Omit<Variable, 'id'>>, typing = false) {
+  details.edit({ type: 'variable', id: props.variable.id, change, typing })
+}
+
+// The old value rarely makes sense as another type.
+function setType(type: ValueType) {
+  change({ type, initial: emptyValue(type) })
+}
+
+function setPart(key: string, number: number) {
+  change({ initial: setPath(props.variable.initial as object, key, number) as LiteralValue }, true)
+}
+
+const seal = () => details.edit({ type: 'seal' })
+
+// The numbers of a position or region, without what they are measured from.
+const parts = computed(() => {
+  const { type, initial } = props.variable
+  if (type !== 'position' && type !== 'region') return []
+  return Object.entries(initial).filter(([key]) => key !== 'origin') as [string, number][]
+})
+
+const from = computed(() => fromOrigin((props.variable.initial as PositionLiteral | RegionLiteral).origin))
+const fromText = computed(() => from.value === '' ? 'the focused window' : from.value === 'desktop' ? 'the whole desktop' : `the screen ${from.value}`)
+
+const current = computed(() => {
+  if (props.variable.type !== 'region') return
+  const { left, top, right, bottom } = props.variable.initial as RegionLiteral
+  return { box: { left, top, right, bottom }, from: from.value }
+})
+
+function setPicked(picked: Picked) {
+  if (picked.kind === 'color') return
+  const origin = toOrigin(picked.from)
+  change({ initial: picked.kind === 'region' ? { ...picked.box, origin } : { x: picked.x, y: picked.y, origin } })
+}
+
+// One item per line, as text.
+const lines = computed(() => Array.isArray(props.variable.initial) ? props.variable.initial.join('\n') : '')
+</script>
+
+<template>
+  <div class="space-y-1.5 rounded-md p-2 ring ring-default">
+    <div class="flex items-center gap-1.5">
+      <DetailsText
+        :value="variable.name"
+        code
+        variant="none"
+        aria-label="Name"
+        :aria-invalid="!!problems.name"
+        @edit="change({ name: $event }, true)"
+      />
+      <USelect
+        :model-value="variable.type"
+        :items="VALUE_TYPES"
+        size="sm"
+        class="w-32 shrink-0"
+        aria-label="Type"
+        @update:model-value="setType"
+      />
+      <UButton
+        icon="i-lucide-x"
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        aria-label="Delete"
+        @click="details.edit({ type: 'removeVariable', id: variable.id })"
+      />
+    </div>
+
+    <p
+      v-if="problems.name"
+      class="px-2.5 text-[13px]/4.5 text-error"
+      role="status"
+    >
+      {{ problems.name }}
+    </p>
+
+    <USwitch
+      v-if="variable.type === 'boolean'"
+      :model-value="!!variable.initial"
+      :label="variable.initial ? 'Starts as true' : 'Starts as false'"
+      size="sm"
+      @update:model-value="change({ initial: $event })"
+    />
+    <template v-else-if="parts.length">
+      <div class="flex flex-wrap gap-x-4 gap-y-1 px-2.5">
+        <InputsInlineNumber
+          v-for="[key, number] in parts"
+          :key="key"
+          :label="key"
+          :value="number"
+          @edit="setPart(key, $event)"
+          @done="seal"
+        />
+      </div>
+      <div class="flex items-center justify-between gap-2 ps-2.5">
+        <span class="min-w-0 truncate text-[13px]/4.5 text-muted">From {{ fromText }}</span>
+        <UFieldGroup>
+          <InputsCoordinateButtons
+            :kind="variable.type === 'region' ? 'region' : 'position'"
+            :current="current"
+            @pick="setPicked"
+          />
+        </UFieldGroup>
+      </div>
+    </template>
+    <DetailsText
+      v-else-if="variable.type === 'list'"
+      :value="lines"
+      multiline
+      placeholder="One item per line"
+      aria-label="Starts as"
+      @edit="change({ initial: $event ? $event.split('\n') : [] }, true)"
+    />
+    <InputsNumber
+      v-else-if="variable.type === 'number'"
+      :value="Number(variable.initial)"
+      aria-label="Starts as"
+      @edit="$event !== undefined && change({ initial: $event }, true)"
+      @done="seal"
+    />
+    <InputsColor
+      v-else-if="variable.type === 'color'"
+      :value="String(variable.initial)"
+      @edit="change({ initial: $event }, true)"
+      @done="seal"
+    />
+    <DetailsText
+      v-else
+      :value="String(variable.initial)"
+      placeholder="Starts empty"
+      aria-label="Starts as"
+      @edit="change({ initial: $event }, true)"
+    />
+    <p
+      v-if="problems.initial"
+      class="px-2.5 text-[13px]/4.5 text-error"
+      role="status"
+    >
+      {{ problems.initial }}
+    </p>
+  </div>
+</template>
