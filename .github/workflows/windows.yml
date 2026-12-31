@@ -1,0 +1,126 @@
+# Checks and builds rout on Windows. A tag such as v0.0.1 also makes a draft release, which is published by hand.
+name: Windows
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check that the tag is the version
+        if: github.ref_type == 'tag'
+        run: |
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -ne "v$version") { throw "The tag is $env:GITHUB_REF_NAME, but package.json has $version" }
+
+      # The version is in package.json.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - run: rustup toolchain install stable --profile minimal
+      - run: rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: src-tauri/crates/routd/models/*.onnx
+          key: models-${{ hashFiles('scripts/fetch-models.ts') }}
+
+      - run: bun install --frozen-lockfile
+      # Checks the hash of each file, also of a cached one.
+      - run: bun scripts/fetch-models.ts
+
+      - run: bun run lint
+      - run: bun run typecheck
+      - run: bunx vitest run
+      # The Rust code reads the finished page while it's compiled.
+      - run: bun run generate
+      - run: cargo test --workspace --locked --manifest-path src-tauri/Cargo.toml
+
+      - name: Build the self-test
+        run: bunx vite-node --config vitest.config.ts scripts/build-selftest.ts
+      - name: Load the self-test in AutoHotkey, without running it
+        run: |
+          $zip = "$env:RUNNER_TEMP\ahk.zip"
+          Invoke-WebRequest 'https://github.com/AutoHotkey/AutoHotkey/releases/download/v2.0.36/AutoHotkey_2.0.36.zip' -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne '1ee596f7ea09bef288de4576148b870ffc4a87927450efb0756e253d73fb545f') { throw "The AutoHotkey download isn't the file that was expected" }
+          Expand-Archive $zip "$env:RUNNER_TEMP\ahk"
+          $errors = "$env:RUNNER_TEMP\ahk-errors.txt"
+          $options = '/ErrorStdOut=UTF-8', '/Validate', '"src-tauri\target\selftest\rout-selftest.ahk"'
+          $ahk = Start-Process "$env:RUNNER_TEMP\ahk\AutoHotkey64.exe" $options -PassThru -NoNewWindow -RedirectStandardError $errors
+          # An error could open a window, which nobody can close here.
+          if (-not $ahk.WaitForExit(60000)) { $ahk.Kill(); throw 'AutoHotkey took too long' }
+          Get-Content $errors
+          if ($ahk.ExitCode -ne 0) { throw "The self-test doesn't load" }
+
+      - run: bun scripts/licenses.ts
+      - run: bun scripts/build-routd.ts --release
+      - run: bun tauri build --config src-tauri/tauri.bundle.conf.json --bundles nsis
+
+      - name: Collect the files
+        run: |
+          New-Item -ItemType Directory release, licenses-all | Out-Null
+          Copy-Item src-tauri\target\release\bundle\nsis\*-setup.exe release
+          Copy-Item src-tauri\target\selftest\rout-selftest.ahk release
+          Copy-Item LICENSE, licenses\*, src-tauri\target\licenses\THIRD-PARTY.txt licenses-all
+          Compress-Archive licenses-all\* release\licenses.zip
+          Get-ChildItem release | Get-FileHash | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content "$env:RUNNER_TEMP\sums.txt"
+          Move-Item "$env:RUNNER_TEMP\sums.txt" release\SHA256SUMS.txt
+          Get-Content release\SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rout-windows
+          path: release/
+          if-no-files-found: error
+
+      # After the upload, so there is something to look at when it fails.
+      - name: Check that a clean Windows has every DLL
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1
+          $missing = foreach ($name in 'rout.exe', 'routd.exe') {
+            $dlls = & $dumpbin /nologo /dependents "src-tauri\target\release\$name" | Select-String '^\s+(\S+\.dll)$' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+            if (-not $dlls) { throw "dumpbin didn't list what $name needs" }
+            Write-Host "${name}: $($dlls -join ', ')"
+            # The build machine has Visual C++, and other computers may not.
+            $dlls | Where-Object { $_ -match '^(vcruntime|msvcp|concrt|vcomp)' -or -not ($_ -like 'api-ms-win-*' -or (Test-Path "$env:SystemRoot\System32\$_")) } | ForEach-Object { "$name needs $_" }
+          }
+          if ($missing) { throw ($missing -join '; ') }
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rout-windows
+          path: release
+      - run: gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag --title "rout ${GITHUB_REF_NAME#v}" --notes-file .github/release-notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
