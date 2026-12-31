@@ -59,3 +59,8 @@ export interface ImportInto extends SpaceVersions {
 export function emptyGraph(): SpaceGraph {
   return { version: GRAPH_VERSION, variables: [], nodes: [], edges: [] }
 }
+
+// Version 0.0.1 could save the settings of a space as one of its wires. Only a wire has a source.
+export const isStray = (edge: unknown) => typeof edge === 'object' && edge !== null && !('source' in edge)
+export const withoutStrays = (graph: SpaceGraph): SpaceGraph =>
+  graph.edges.some(isStray) ? { ...graph, edges: graph.edges.filter(edge => !isStray(edge)) } : graph

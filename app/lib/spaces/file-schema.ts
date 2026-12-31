@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { GRAPH_VERSION } from '~/constants/nodes'
 import type { Screenshot } from '~/lib/nodes/detection'
 import type { MousePath } from '~/lib/recording/paths'
+import { isStray } from './store'
 import type {
   CanvasNode, Condition, LiteralValue, NodeKind, NodeOf, Origin, SpaceGraph, Value, Variable
 } from '~/types/space'
@@ -198,7 +199,10 @@ const graph = z.object({
   version: z.literal(GRAPH_VERSION),
   variables: z.array(variable).refine(hasOwnIds, 'Two variables have the same id'),
   nodes: z.array(node).refine(hasOwnIds, 'Two nodes have the same id'),
-  edges: z.array(edge).refine(hasOwnIds, 'Two wires have the same id'),
+  edges: z.preprocess(
+    edges => Array.isArray(edges) ? edges.filter(edge => !isStray(edge)) : edges,
+    z.array(edge).refine(hasOwnIds, 'Two wires have the same id')
+  ),
   onlyIn: z.array(windowMatch).optional(),
   overrides: z.object({
     unexpectedWindow: z.object({ mode: z.enum(['allow', 'deny']), titles: z.array(textMatch) }).optional(),

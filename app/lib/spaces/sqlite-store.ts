@@ -7,7 +7,7 @@ import { countTriggers } from '~/lib/editor/triggers'
 import { screenshotOf } from './file-schema'
 import { canMoveFolder, movesOnDelete, nextPosition, type Library } from './library'
 import { withNewIds } from './space-file'
-import { emptyGraph, type SpaceStore } from './store'
+import { emptyGraph, withoutStrays, type SpaceStore } from './store'
 
 export function createSqliteStore(db: Db): SpaceStore {
   // For spaces saved before there was a count.
@@ -106,7 +106,7 @@ export function createSqliteStore(db: Db): SpaceStore {
     async loadGraph(id) {
       const [space] = await db.select({ graph: spaces.graph }).from(spaces).where(eq(spaces.id, id))
       if (!space) throw new Error('This space no longer exists')
-      return space.graph
+      return withoutStrays(space.graph)
     },
     async saveGraph(id, graph) {
       await db.update(spaces).set({ graph, changed: true, updatedAt: Date.now(), triggerCount: countTriggers(graph) }).where(eq(spaces.id, id))

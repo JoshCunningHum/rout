@@ -284,7 +284,7 @@ export function useSpaceEditor(graph: SpaceGraph, {
     const nodes = new Map(state.nodes)
     const edges = new Map(state.edges)
     for (const change of changes) {
-      if (change.target === 'variable') continue
+      if (change.target !== 'node' && change.target !== 'edge') continue
       const items = (change.target === 'node' ? nodes : edges) as Map<string, unknown>
       if (change.after) items.set(change.id, change.after)
       else items.delete(change.id)
@@ -317,7 +317,7 @@ export function useSpaceEditor(graph: SpaceGraph, {
         .filter(id => before.get(id) !== after.get(id))
         .map(id => ({ target, id, before: before.get(id), after: after.get(id) }))
     return [
-      ...changes.filter(change => change.target === 'variable'),
+      ...changes.filter(change => change.target !== 'node' && change.target !== 'edge'),
       ...diff('node', state.nodes, nodes) as Change[],
       ...diff('edge', state.edges, edges) as Change[]
     ]
