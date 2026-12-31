@@ -1,59 +1,199 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
+@import "@xyflow/vue/dist/base.css";
 
 @theme static {
   --font-sans: 'Public Sans', sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
-
-  --color-green-50: #EFFDF5;
-  --color-green-100: #D9FBE8;
-  --color-green-200: #B3F5D1;
-  --color-green-300: #75EDAE;
-  --color-green-400: #00DC82;
-  --color-green-500: #00C16A;
-  --color-green-600: #00A155;
-  --color-green-700: #007F45;
-  --color-green-800: #016538;
-  --color-green-900: #0A5331;
-  --color-green-950: #052E16;
 }
 
-@layer theme {
-  :root,
-  .light {
-    --ui-container: 80rem;
+/* Noir: near black, thin borders, white accent. Dark is the only theme for now. */
+.dark {
+  --ui-primary: white;
 
-    --ui-text-dimmed: var(--ui-color-neutral-500);
-    --ui-text-muted: var(--ui-color-neutral-600);
-    --ui-text-highlighted: var(--ui-color-neutral-950);
-    --ui-border-muted: color-mix(in oklab, var(--ui-color-neutral-100), var(--ui-color-neutral-200));
+  --ui-bg: #0A0A0A;
+  --ui-bg-muted: #101010;
+  --ui-bg-elevated: #171717;
+  --ui-bg-accented: #242424;
 
-    --code-keyword: #7C3AED;
-    --code-function: #2563EB;
-    --code-attribute: #BE185D;
-    --code-string: var(--ui-color-neutral-700);
-    --code-highlight: color-mix(in oklab, var(--ui-color-neutral-950) 4%, transparent);
+  --ui-border-muted: #1C1C1C;
+  --ui-border: #262626;
+  --ui-border-accented: #3A3A3A;
 
-    --file-typescript: #2563EB;
-    --file-vue: #15803D;
-  }
+  --ui-text-dimmed: var(--ui-color-neutral-500);
+  --ui-text-muted: var(--ui-color-neutral-400);
+  --ui-text-highlighted: var(--ui-color-neutral-50);
 
-  .dark {
-    --ui-bg: var(--ui-color-neutral-950);
-    --ui-bg-muted: color-mix(in oklab, var(--ui-color-neutral-950), var(--ui-color-neutral-900));
+  /* One color per node category (constants/nodes.ts). The only colors in the app. */
+  --node-trigger: oklch(0.8 0.1 85);
+  --node-mouse: oklch(0.74 0.09 235);
+  --node-keyboard: oklch(0.74 0.09 280);
+  --node-detection: oklch(0.76 0.09 165);
+  --node-flow: oklch(0.74 0.1 45);
+  --node-data: oklch(0.75 0.09 205);
+  --node-windows: oklch(0.74 0.09 320);
+  --node-system: oklch(0.72 0.1 20);
+  --node-script: oklch(0.78 0.09 125);
+  --node-notes: oklch(0.72 0 0);
+  --node-groups: oklch(0.72 0 0);
 
-    --ui-text-dimmed: color-mix(in oklab, var(--ui-color-neutral-400), var(--ui-color-neutral-500));
-    --ui-text-muted: var(--ui-color-neutral-400);
-    --ui-text-highlighted: var(--ui-color-neutral-50);
-    --ui-border-muted: color-mix(in oklab, var(--ui-color-neutral-900), var(--ui-color-neutral-800));
+  /* What a group can be colored with. */
+  --group-gray: oklch(0.68 0 0);
+  --group-red: oklch(0.7 0.1 20);
+  --group-orange: oklch(0.74 0.1 50);
+  --group-yellow: oklch(0.8 0.1 90);
+  --group-green: oklch(0.74 0.09 150);
+  --group-teal: oklch(0.74 0.08 195);
+  --group-blue: oklch(0.7 0.09 245);
+  --group-purple: oklch(0.7 0.09 295);
+  --group-pink: oklch(0.74 0.09 345);
+  /* Behind a node with a mistake in it. */
+  --node-error-bg: #2A191A;
 
-    --code-keyword: #C4B5FD;
-    --code-function: #93C5FD;
-    --code-attribute: #F9A8D4;
-    --code-string: var(--ui-color-neutral-300);
-    --code-highlight: rgb(255 255 255 / 4%);
+  /* Formulas (lib/formula/highlight.ts), in the same colors. */
+  --code-variable: var(--node-data);
+  --code-function: var(--node-trigger);
+  --code-operator: var(--node-windows);
+  --code-text: var(--node-script);
+  --code-number: var(--node-flow);
+  --code-boolean: var(--node-keyboard);
+  --code-color: var(--node-detection);
+  --code-plain: var(--ui-text-toned);
+}
 
-    --file-typescript: #60A5FA;
-    --file-vue: #4ADE80;
-  }
+/* Thin scrollbars everywhere. */
+* {
+  scrollbar-color: var(--ui-border-accented) transparent;
+  scrollbar-width: thin;
+}
+
+/* It's an app, not a page: dragging never selects its text, only what is in a field. */
+html {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+input,
+textarea,
+[contenteditable],
+.select-text {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+::selection {
+  background: rgb(255 255 255 / 25%);
+}
+
+/* Canvas */
+
+.vue-flow {
+  --xy-background-color: var(--ui-bg);
+  --xy-background-pattern-color: #2A2A2A;
+  --xy-edge-stroke: #6B6B6B;
+  --xy-edge-stroke-width: 1.5;
+  --xy-edge-stroke-selected: white;
+  --xy-connectionline-stroke: white;
+  --xy-connectionline-stroke-width: 1.5;
+  --xy-selection-background-color: rgb(255 255 255 / 4%);
+  --xy-selection-border: 1px solid rgb(255 255 255 / 35%);
+  --xy-minimap-background-color: var(--ui-bg-muted);
+  --xy-minimap-mask-background-color: rgb(0 0 0 / 55%);
+  --xy-attribution-background-color: transparent;
+  --xy-resize-background-color: transparent;
+}
+
+/* Vue Flow puts a box over a box selection, which hides the nodes in it from clicks. Selected nodes
+   already drag together without it. */
+.vue-flow__nodesselection {
+  display: none;
+}
+
+/* The buttons of a hovered node lie over its neighbors. Comments stay behind the nodes on them. */
+.vue-flow__node-node:hover {
+  z-index: 2000 !important;
+}
+
+/* Behind the wires and nodes, also when selected. Inner groups lie on outer ones. */
+.vue-flow__node-groupBox {
+  z-index: calc(var(--depth) - 100) !important;
+}
+
+.vue-flow__edge:hover .vue-flow__edge-path {
+  stroke: #A3A3A3;
+}
+
+/* Outputs that say whether it worked. */
+.vue-flow .success {
+  --tone: oklch(0.6 0.09 155);
+  --tone-hover: oklch(0.76 0.12 155);
+}
+
+.vue-flow .failure {
+  --tone: oklch(0.58 0.13 22);
+  --tone-hover: oklch(0.72 0.15 22);
+}
+
+.vue-flow__edge:is(.success, .failure) .vue-flow__edge-path {
+  stroke: var(--tone);
+}
+
+.vue-flow__edge:is(.success, .failure):hover .vue-flow__edge-path {
+  stroke: var(--tone-hover);
+}
+
+.vue-flow__edge.vue-flow__edge.selected .vue-flow__edge-path {
+  stroke: var(--xy-edge-stroke-selected);
+}
+
+/* The old place of a wire that is being replaced. */
+.vue-flow__edge.replacing .vue-flow__edge-path {
+  stroke: #6B6B6B;
+  stroke-dasharray: 5 5;
+  opacity: 0.7;
+}
+
+/* The dot stays small. The ::after around it is what the mouse hits. */
+.vue-flow__handle {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid #8A8A8A;
+  border-radius: 9999px;
+  background: var(--ui-bg);
+  transition: border-color 100ms, background-color 100ms, box-shadow 100ms;
+}
+
+.vue-flow__handle:is(.success, .failure) {
+  border-color: var(--tone);
+}
+
+.vue-flow__handle::after {
+  content: '';
+  position: absolute;
+  inset: -9px;
+  border-radius: 9999px;
+}
+
+.vue-flow__handle.connectionindicator:hover,
+.vue-flow__handle.connectingfrom,
+.vue-flow__handle.connectingto {
+  border-color: white;
+  background: white;
+  box-shadow: 0 0 0 4px rgb(255 255 255 / 15%);
+}
+
+.vue-flow__resize-control.handle {
+  border: none;
+  background: transparent;
+  width: 14px;
+  height: 14px;
+}
+
+.vue-flow__resize-control.line {
+  border-color: transparent;
+}
+
+/* Vue Flow looks for this class: dragging inside such an element doesn't move the node. */
+@utility nodrag {
+  cursor: auto;
 }

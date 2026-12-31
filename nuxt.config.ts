@@ -16,6 +16,13 @@ export default defineNuxtConfig({
 
   css: ['~/assets/css/main.css'],
 
+  // Dark only for now. Its own key, so a theme saved by the starter page doesn't come back.
+  colorMode: {
+    preference: 'dark',
+    fallback: 'dark',
+    storageKey: 'rout-color-mode'
+  },
+
   ui: {
     eslint: {
       rules: {
@@ -49,6 +56,13 @@ export default defineNuxtConfig({
         commaDangle: 'never',
         braceStyle: '1tbs'
       }
+    }
+  },
+
+  // The app has no server to fetch icons from, so every icon named in the source is bundled.
+  icon: {
+    clientBundle: {
+      scan: { globInclude: ['app/**/*.{vue,ts}'] }
     }
   }
 })
