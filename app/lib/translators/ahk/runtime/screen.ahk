@@ -17,11 +17,16 @@ class RoutScreen {
   static CornerOf(from) {
     if from = "" || from = "window"
       return RoutScreen.WindowCorner()
-    for screen in RoutScreen.All(from != "main") {
-      if screen.name == from
-        return [screen.left, screen.top]
+    screen := RoutScreen.Named(from)
+    return [screen.left, screen.top]
+  }
+
+  static Named(name) {
+    for screen in RoutScreen.All(name != "main") {
+      if screen.name == name
+        return screen
     }
-    throw TargetError("There is no screen " from)
+    throw TargetError("There is no screen " name)
   }
 
   ; Without the invisible border that Windows puts around a window. routd and the picker leave it out too.
@@ -54,8 +59,8 @@ class RoutScreen {
           name := base " " number, number += 1
         taken[name] := 1
       }
-      MonitorGet A_Index, &left, &top
-      result.Push({ name: name, left: left, top: top })
+      MonitorGet A_Index, &left, &top, &right, &bottom
+      result.Push({ name: name, left: left, top: top, right: right, bottom: bottom })
     }
     return result
   }
@@ -99,32 +104,58 @@ class RoutScreen {
     return "#" StrLower(SubStr(PixelGetColor(Round(at.x), Round(at.y)), 3))
   }
 
-  ; The active window
-
-  static Title() {
-    try return WinGetTitle("A")
-    return ""
-  }
-  static Program() {
-    try return WinGetProcessName("A")
-    return ""
-  }
-  static WindowClass() {
-    try return WinGetClass("A")
-    return ""
+  ; Nothing when the color isn't there in time. `tolerance` goes from 0 to 100 (anything), as for images.
+  static FindPixel(flow, position, color, tolerance, wait) {
+    most := Floor(765 * Min(Max(tolerance, 0), 100) / 100)
+    isThere := flow.LookFor(wait, 10, () => RoutScreen.Difference(RoutScreen.PixelColor(position), color) <= most)
+    return isThere ? { at: RoutValue.Settled(position) } : ""
   }
 
-  ; Whether the active window fits one of these. Everything set in it has to match.
+  static Difference(a, b) {
+    result := 0
+    loop 3
+      result += Abs(RoutValue.PartOfColor(a, A_Index) - RoutValue.PartOfColor(b, A_Index))
+    return result
+  }
+
+  ; The active window, or another one by its id
+
+  static Title(id := "A") {
+    try return WinGetTitle(id)
+    return ""
+  }
+  static Program(id := "A") {
+    try return WinGetProcessName(id)
+    return ""
+  }
+  static WindowClass(id := "A") {
+    try return WinGetClass(id)
+    return ""
+  }
+
+  ; Whether the active window fits one of these.
   static IsActive(windows) {
-    for window in windows {
-      fits := true
-      for part, rule in window.OwnProps() {
-        text := part = "title" ? RoutScreen.Title() : part = "exe" ? RoutScreen.Program() : RoutScreen.WindowClass()
-        fits := fits && RoutScreen.Matches(text, rule*)
-      }
-      if fits
+    for window in windows
+      if RoutScreen.Fits(window)
         return true
+    return false
+  }
+
+  ; Everything set in it has to match.
+  static Fits(window, id := "A") {
+    for part, rule in window.OwnProps() {
+      text := part = "title" ? RoutScreen.Title(id) : part = "exe" ? RoutScreen.Program(id) : RoutScreen.WindowClass(id)
+      if !RoutScreen.Matches(text, rule*)
+        return false
     }
+    return true
+  }
+
+  ; `rules` as in a window, such as `["equals", "Error", false]`.
+  static MatchesAny(text, rules) {
+    for rule in rules
+      if RoutScreen.Matches(text, rule*)
+        return true
     return false
   }
 

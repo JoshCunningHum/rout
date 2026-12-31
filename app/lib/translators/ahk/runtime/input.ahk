@@ -1,6 +1,8 @@
 ; Keys and buttons that a script holds down, so nothing stays stuck when it stops.
 class RoutInput {
   static held := Map()
+  ; As Windows counts them.
+  static modifiers := Map("!", 1, "^", 2, "+", 4, "#", 8)
 
   ; False when a script holds it already.
   static Down(name) {
@@ -26,6 +28,21 @@ class RoutInput {
       names.Push(name)
     for name in names
       RoutInput.Up(name)
+  }
+
+  ; The numbers of a hotkey, such as `^+e`. `!` on its own is Shift and 1, depending on the keyboard.
+  static PartsOf(key) {
+    modifiers := 0
+    while StrLen(key) > 1 && RoutInput.modifiers.Has(SubStr(key, 1, 1)) {
+      modifiers |= RoutInput.modifiers[SubStr(key, 1, 1)]
+      key := SubStr(key, 2)
+    }
+    code := StrLen(key) = 1 ? DllCall("VkKeyScanW", "UShort", Ord(key), "Short") : -1
+    if code = -1
+      return { vk: GetKeyVK(key), modifiers: modifiers }
+    ; Windows has Shift, Ctrl and Alt in another order there.
+    held := code >> 8 & 7
+    return { vk: code & 0xFF, modifiers: modifiers | (held & 1 ? 4 : 0) | (held & 2 ? 2 : 0) | (held & 4 ? 1 : 0) }
   }
 
   ; By the user. `key` is written as for a hotkey, such as `^+e`.

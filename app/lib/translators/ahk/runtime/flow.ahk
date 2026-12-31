@@ -28,6 +28,7 @@ class RoutFlow {
 
   Follow(link) {
     this.Check()
+    this.CheckWindow()
     if SubStr(link, 1, 5) = "exit " {
       if this.calls.Length = 1
         return ""
@@ -41,6 +42,24 @@ class RoutFlow {
   Check() {
     if this.round != Rout.round
       throw RoutStop()
+  }
+
+  ; Only for a space that has a rule for it.
+  CheckWindow() {
+    space := this.start.space
+    if !space.HasOwnProp("IsUnexpected") || !WinExist("A")
+      return
+    title := RoutScreen.Title()
+    if space.IsUnexpected(title)
+      throw RoutUnexpected("Stopped by an unexpected window: " title)
+  }
+
+  ; Whether a button can go down there, or where the mouse is. Outside of the click region of the space, it's skipped.
+  MayPress(at := "") {
+    this.Check()
+    this.CheckWindow()
+    space := this.start.space
+    return !space.HasOwnProp("ClickRegion") || RoutValue.ContainsPoint(space.ClickRegion(), at ? at : RoutScreen.Mouse())
   }
 
   Enter(link, exits) {
@@ -101,11 +120,40 @@ class RoutFlow {
     }
   }
 
+  ; What `look` gives, as soon as that is something. -1 goes on forever, and 0 only looks once.
+  LookFor(ms, pause, look) {
+    deadline := Rout.Ticks() + ms
+    loop {
+      this.Check()
+      if found := look()
+        return found
+      if ms >= 0 && Rout.Ticks() >= deadline
+        return ""
+      this.Wait(pause)
+    }
+  }
+
+  ; For what can fail, when something is connected to that. What it gives is in `result`.
+  Attempt(tool, name, options*) {
+    this.result := ""
+    try {
+      this.result := tool.%name%(options*)
+      return true
+    } catch RoutStop as stop {
+      throw stop
+    } catch RoutUnexpected as problem {
+      throw problem
+    } catch Any {
+      return false
+    }
+  }
+
   ; For a trigger in the middle of a flow. False when the time is up. -1 is forever, and 0 only checks if it's held.
-  WaitFor(key, ms, region := "", isInside := true) {
+  ; `rest` has the keys that come after it in a sequence, which can't be held.
+  WaitFor(key, ms, region := "", isInside := true, rest := []) {
     if ms = 0
-      return RoutInput.IsHeld(key) && RoutScreen.IsMouseAt(region, isInside)
-    waiter := { isDone: false, region: region, isInside: isInside }
+      return !rest.Length && RoutInput.IsHeld(key) && RoutScreen.IsMouseAt(region, isInside)
+    waiter := { isDone: false, region: region, isInside: isInside, rest: rest }
     waiting := Rout.waiting[key]
     waiting.Push(waiter)
     deadline := Rout.Ticks() + ms
@@ -123,6 +171,12 @@ class RoutFlow {
       }
     }
     return waiter.isDone
+  }
+
+  WaitForTime(schedule, ms) {
+    clock := RoutClock(schedule)
+    ; One that never comes would keep the flow here.
+    return clock.next != "" && this.LookFor(ms, 5, () => clock.IsDue()) != ""
   }
 
   ; Keyboard
@@ -222,6 +276,8 @@ class RoutFlow {
     to := RoutScreen.OnDesktop(to)
     if from
       this.MoveTo(from)
+    if !this.MayPress() || !this.MayPress(to)
+      return
     held := this.HoldAll(modifiers)
     RoutInput.Down(button)
     if ms {
@@ -244,6 +300,8 @@ class RoutFlow {
     this.Check()
     corner := path.Corner(isFromCursor)
     RoutMotion.Place(path.At(0, corner)*)
+    if !this.MayPress() || !this.MayPress(RoutPosition([path.At(path.last, corner)*, "desktop"]*))
+      return
     held := this.HoldAll(modifiers)
     RoutInput.Down(button)
     RoutMotion.Along(this, path.last, path.rate, index => path.At(index, corner))
@@ -279,7 +337,8 @@ class RoutFlow {
     held := this.HoldAll(modifiers)
     count := Round(count)
     loop count {
-      this.Check()
+      if !this.MayPress()
+        break
       RoutInput.Down(button)
       this.Wait(hold)
       RoutInput.Up(button)
@@ -293,7 +352,8 @@ class RoutFlow {
   ButtonDown(button, at := "", modifiers := []) {
     if at
       this.MoveTo(at)
-    this.Check()
+    if !this.MayPress()
+      return
     held := this.HoldAll(modifiers)
     RoutInput.Down(button)
     loop held.Length

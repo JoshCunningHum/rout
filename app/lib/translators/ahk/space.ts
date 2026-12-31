@@ -4,9 +4,9 @@ import { fromOrigin } from '~/lib/nodes/coordinates'
 import type { Variable } from '~/types/space'
 import type { ScriptPicture, TranslateOptions, Translation } from '../translator'
 import { ACTIONS, placeOf, type ActionContext } from './actions'
-import { hotkeyOf, mouseHotkeyOf } from './keys'
+import { hotkeyOf, mouseHotkeyOf, scheduleCode } from './keys'
 import { comment, quoted, uniqueNames } from './text'
-import { createWriter, literalCode, windowsCode } from './values'
+import { createWriter, literalCode, matchCode, windowsCode } from './values'
 
 // AHK can't read a line that is too long, and a path of ten seconds has 40 000 characters.
 const PATH_PART = 4000
@@ -66,6 +66,7 @@ export function translateSpace(program: Program, { space, settings, titleOf, pat
 
   const pictures: ScriptPicture[] = []
   const usedPaths: string[] = []
+  const scripts: string[] = []
   const methods = program.steps.flatMap(({ id, nodeIds, action, next }): string[] => {
     const name = steps.get(id)!
     const context: ActionContext = {
@@ -85,6 +86,10 @@ export function translateSpace(program: Program, { space, settings, titleOf, pat
       addPath(pathId) {
         if (!usedPaths.includes(pathId)) usedPaths.push(pathId)
         return `this.p${usedPaths.indexOf(pathId) + 1}`
+      },
+      addScript(code) {
+        if (!scripts.includes(code)) scripts.push(code)
+        return `this.c${scripts.indexOf(code) + 1}`
       }
     }
     return ['', about(nodeIds), `static ${name}(flow) {`, ...indented(linesOf(action, context, next)), '}']
@@ -110,13 +115,35 @@ export function translateSpace(program: Program, { space, settings, titleOf, pat
     return [`${name} := RoutPath(${quoted(fromOrigin(origin) || 'window')}, ${rate})`, ...parts.map(part => `${name}.Add(${quoted(part)})`)]
   })
 
+  function startOf({ trigger }: Entry): string {
+    if (trigger.kind === 'triggerTime') return `schedule: ${scheduleCode(trigger.schedule)}`
+    const rest = trigger.kind === 'triggerKey' ? splitKeys(trigger.keys).slice(1).map(press => quoted(hotkeyOf(press))) : []
+    return `key: ${quoted(keyOf(trigger)!)}${rest.length ? `, rest: [${rest.join(', ')}]` : ''}`
+  }
   const triggers = program.entries.map(entry =>
-    `{ key: ${quoted(keyOf(entry.trigger)!)}, when: ${quoted(whenOf(entry))}, first: ${linkCode(entry.first)} }`)
+    `{ ${startOf(entry)}, when: ${quoted(whenOf(entry))}, first: ${linkCode(entry.first)} }`)
   const waits = [...new Set(program.steps.flatMap(({ action }) => keyOf(action) ?? []))]
   const titles = program.steps.map(({ id, nodeIds }) => `${quoted(steps.get(id)!)}, ${quoted(titleOf(nodeIds[0]!))}`)
 
   const listOf = (name: string, open: string, items: string[], close: string) =>
     items.length ? [`static ${name} := ${open}`, ...indented(items.map((item, index) => index < items.length - 1 ? `${item},` : item)), close] : [`static ${name} := ${open}${close}`]
+
+  // Safety settings. See `CheckWindow` and `MayPress` in runtime/flow.ahk.
+  const { clickRegion, unexpectedWindow } = program.overrides ?? {}
+  const rules = [
+    ...(clickRegion ? [`static ClickRegion() => ${write.value(clickRegion, 'region')}`] : []),
+    ...(unexpectedWindow
+      ? [`static IsUnexpected(title) => ${unexpectedWindow.mode === 'allow' ? '!' : ''}RoutScreen.MatchesAny(title, [${unexpectedWindow.titles.map(matchCode).join(', ')}])`]
+      : [])
+  ]
+
+  // Script nodes know a variable by its own name.
+  const plainNames = uniqueNames(program.variables.map(({ name }) => name), '')
+  const varLines = scripts.length
+    ? listOf('vars', 'RoutVars(this, [', program.variables.map(({ type }, index) => `[${[plainNames[index]!, variables[index]!, type].map(quoted).join(', ')}]`), '])')
+    : []
+  // As typed, since spaces can matter in a text over several lines.
+  const scriptLines = scripts.flatMap((code, index) => ['', `static c${index + 1}(vars) {`, code, '}'])
 
   const lines = [
     comment(space.name),
@@ -129,9 +156,12 @@ export function translateSpace(program: Program, { space, settings, titleOf, pat
       ...listOf('steps', 'Map(', titles, ')'),
       `static IsActive() => ${program.onlyIn ? `RoutScreen.IsActive(${windowsCode(program.onlyIn)})` : 'true'}`,
       ...(pathLines.length ? ['static __New() {', ...indented(pathLines), '}'] : []),
+      ...varLines,
+      ...rules,
       ...checks,
       ...methods
     ]),
+    ...scriptLines,
     '}'
   ]
   return {

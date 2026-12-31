@@ -28,8 +28,13 @@ class Rout {
     Rout.spaces := spaces
     for space in spaces {
       for trigger in space.triggers {
+        start := { space: space, trigger: trigger, isRunning: false, rest: trigger.HasOwnProp("rest") ? trigger.rest : [] }
+        if trigger.HasOwnProp("schedule") {
+          RoutClock.Start(start)
+          continue
+        }
         Rout.AddKey(trigger.key)
-        Rout.triggers[trigger.key].Push({ space: space, trigger: trigger, isRunning: false })
+        Rout.triggers[trigger.key].Push(start)
       }
       for key in space.waits
         Rout.AddKey(key)
@@ -67,29 +72,48 @@ class Rout {
     Rout.chosen[key] := ""
     if !Rout.isOn
       return false
+    ; The next key of a sequence isn't the first one of another.
+    if RoutSequence.input && !InStr(key, "Button")
+      return false
     try {
       RoutScreen.UsePixels()
+      options := []
+      isSequence := false
       waiting := Rout.waiting[key]
       loop waiting.Length {
         waiter := waiting[-A_Index]
         if !waiter.isDone && RoutScreen.IsMouseAt(waiter.region, waiter.isInside) {
-          Rout.chosen[key] := waiter
-          return true
+          options.Push(waiter)
+          if !waiter.rest.Length
+            break
+          isSequence := true
         }
       }
-      for start in Rout.triggers[key] {
-        if start.space.IsActive() && (start.trigger.when = "" || start.space.%start.trigger.when%()) {
-          Rout.chosen[key] := start
-          return true
+      ; A flow that waits for only this key gets it right away.
+      if !options.Length || isSequence {
+        for start in Rout.triggers[key] {
+          ; After the first one, only longer ones can still matter.
+          if options.Length && !start.rest.Length || !Rout.CanStart(start)
+            continue
+          options.Push(start)
+          isSequence := isSequence || start.rest.Length > 0
         }
       }
+      if !options.Length
+        return false
+      Rout.chosen[key] := isSequence ? { options: options } : options[1]
+      return true
     }
     return false
   }
 
+  static CanStart(start) => start.space.IsActive() && (start.trigger.when = "" || start.space.%start.trigger.when%())
+
   static Press(key, *) {
     chosen := Rout.chosen[key]
     Rout.chosen[key] := ""
+    if chosen && chosen.HasOwnProp("options")
+      chosen := RoutSequence.Read(chosen.options, key)
     if !chosen
       return
     if chosen.HasOwnProp("isDone")
@@ -103,6 +127,7 @@ class Rout {
       RoutLive.Panic()
     Rout.isOn := !Rout.isOn
     Rout.round += 1
+    RoutSequence.Stop()
     RoutInput.ReleaseAll()
     TrayTip Rout.isOn ? "Running again" : "Stopped", "rout"
   }
@@ -123,6 +148,10 @@ class Rout {
     DllCall("QueryPerformanceCounter", "Int64*", &count := 0)
     return count / frequency * 1000
   }
+}
+
+; Ends a flow, whatever is connected to the step.
+class RoutUnexpected extends Error {
 }
 
 ; Ends a flow without an error.

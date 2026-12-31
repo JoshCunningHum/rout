@@ -1,5 +1,5 @@
 import { splitKeys } from '~/lib/keys'
-import type { KeyModifier, MouseButton } from '~/types/space'
+import type { KeyModifier, MouseButton, Schedule, Weekday } from '~/types/space'
 
 // Neovim's notation as AHK writes it. See docs/design/node-structure.md, Keyboard.
 
@@ -67,3 +67,15 @@ export const modifierNames = (modifiers: readonly KeyModifier[]) =>
 
 export const mouseHotkeyOf = (button: MouseButton, modifiers: readonly KeyModifier[]) =>
   MODIFIERS.filter(({ modifier }) => modifiers.includes(modifier)).map(({ symbol }) => symbol).join('') + BUTTONS[button]
+
+// As AHK counts them.
+const DAYS: Record<Weekday, number> = { sun: 1, mon: 2, tue: 3, wed: 4, thu: 5, fri: 6, sat: 7 }
+const UNITS = { seconds: 1000, minutes: 60_000, hours: 3_600_000 }
+
+// For `RoutClock`.
+export function scheduleCode({ kind, every, daily, once }: Schedule): string {
+  if (kind === 'every') return `{ every: ${every.amount * UNITS[every.unit]} }`
+  if (kind === 'daily') return `{ daily: "${daily.time.replace(/\D/g, '')}", days: "${daily.weekdays.map(day => DAYS[day]).sort().join('')}" }`
+  const digits = once.replace(/\D/g, '').slice(0, 14)
+  return `{ once: "${digits && digits.padEnd(14, '0')}" }`
+}

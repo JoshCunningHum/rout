@@ -38,7 +38,6 @@ class RoutTool {
     }
   }
 
-  ; Without a window, and in a way that the panic key can end.
   static Run(flow, options) {
     file := RoutTool.program
     if !FileExist(file)
@@ -46,65 +45,8 @@ class RoutTool {
     line := RoutTool.Quoted(file)
     for option in options
       line .= " " RoutTool.Quoted(option)
-
-    is64 := A_PtrSize = 8
-    security := Buffer(is64 ? 24 : 12, 0)
-    NumPut("UInt", security.Size, security)
-    NumPut("Int", 1, security, is64 ? 16 : 8)
-    if !DllCall("CreatePipe", "Ptr*", &reading := 0, "Ptr*", &writing := 0, "Ptr", security, "UInt", 0)
-      throw OSError()
-    DllCall("SetHandleInformation", "Ptr", reading, "UInt", 1, "UInt", 0)
-    ; STARTF_USESTDHANDLES, then the handles for output and errors.
-    startup := Buffer(is64 ? 104 : 68, 0)
-    NumPut("UInt", startup.Size, startup)
-    NumPut("UInt", 0x100, startup, is64 ? 60 : 44)
-    NumPut("Ptr", writing, "Ptr", writing, startup, is64 ? 88 : 60)
-    process := Buffer(is64 ? 24 : 16, 0)
-    ; CREATE_NO_WINDOW
-    isStarted := DllCall("CreateProcessW", "Str", file, "Str", line, "Ptr", 0, "Ptr", 0, "Int", true, "UInt", 0x08000000, "Ptr", 0, "Str", A_ScriptDir, "Ptr", startup, "Ptr", process)
-    problem := A_LastError
-    DllCall("CloseHandle", "Ptr", writing)
-    if !isStarted {
-      DllCall("CloseHandle", "Ptr", reading)
-      throw OSError(problem)
-    }
-    handle := NumGet(process, 0, "Ptr")
-    DllCall("CloseHandle", "Ptr", NumGet(process, A_PtrSize, "Ptr"))
-
-    parts := []
-    size := 0
-    try {
-      ; The end of the program counts and not the end of the pipe: `routd serve` can keep that open.
-      loop {
-        hasEnded := DllCall("WaitForSingleObject", "Ptr", handle, "UInt", 0) = 0
-        while DllCall("PeekNamedPipe", "Ptr", reading, "Ptr", 0, "UInt", 0, "Ptr", 0, "UInt*", &available := 0, "Ptr", 0) && available {
-          part := Buffer(available, 0)
-          if !DllCall("ReadFile", "Ptr", reading, "Ptr", part, "UInt", available, "UInt*", &count := 0, "Ptr", 0) || !count
-            break
-          parts.Push({ data: part, size: count })
-          size += count
-        }
-        if hasEnded
-          break
-        flow.Check()
-        Sleep 1
-      }
-      DllCall("GetExitCodeProcess", "Ptr", handle, "UInt*", &code := 0)
-    } catch Any as problem {
-      DllCall("TerminateProcess", "Ptr", handle, "UInt", 1)
-      throw problem
-    } finally {
-      DllCall("CloseHandle", "Ptr", handle)
-      DllCall("CloseHandle", "Ptr", reading)
-    }
-
-    all := Buffer(size + 1, 0)
-    at := 0
-    for part in parts {
-      DllCall("RtlMoveMemory", "Ptr", all.Ptr + at, "Ptr", part.data, "UPtr", part.size)
-      at += part.size
-    }
-    return { code: code, values: RoutTool.ValuesIn(StrGet(all, "UTF-8")) }
+    answer := RoutProcess.Run(flow, file, line, { folder: A_ScriptDir, isHidden: true, wait: -1, hasOutput: true, hasErrors: true })
+    return { code: answer.code, values: RoutTool.ValuesIn(StrGet(answer.output, "UTF-8")) }
   }
 
   ; One `name=value` for each line, with `\n` for a line break and `\\` for a backslash.

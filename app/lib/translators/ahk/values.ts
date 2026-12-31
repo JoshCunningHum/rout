@@ -81,7 +81,7 @@ export function literalCode(value: LiteralValue, isInList = false): string {
     : `RoutRegion(${value.left}, ${value.top}, ${value.right}, ${value.bottom}, ${from})`
 }
 
-const matchCode = ({ compare, text, matchCase }: TextMatch) => `["${compare}", ${quoted(text)}, ${matchCase}]`
+export const matchCode = ({ compare, text, matchCase }: TextMatch) => `["${compare}", ${quoted(text)}, ${matchCase}]`
 
 // For `RoutScreen.IsActive`. A part without a text is as good as missing.
 export function windowsCode(windows: readonly WindowMatch[]): string {

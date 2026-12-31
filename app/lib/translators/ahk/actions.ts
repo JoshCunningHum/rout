@@ -4,9 +4,9 @@ import { splitKeys } from '~/lib/keys'
 import { formulaText } from '~/lib/nodes/values'
 import type { NodeKind, NodeOf, Value, Variable } from '~/types/space'
 import type { ScriptPicture } from '../translator'
-import { buttonOf, heldKeys, hotkeyOf, modifierNames, mouseHotkeyOf } from './keys'
-import type { Writer } from './values'
+import { buttonOf, heldKeys, hotkeyOf, modifierNames, mouseHotkeyOf, scheduleCode } from './keys'
 import { quoted } from './text'
+import { windowsCode, type Writer } from './values'
 
 // The lines of one step for each kind. The last one says where it goes on.
 
@@ -21,6 +21,8 @@ export interface ActionContext {
   addPicture: (node: NodeOf<'detectImage'>) => ScriptPicture
   // How a recorded path is reached, such as `this.p1`.
   addPath: (pathId: string) => string
+  // The same for the code of a script node, such as `this.c1`.
+  addScript: (code: string) => string
 }
 
 type Lines<Kind extends Action['kind']> = (action: Extract<Action, { kind: Kind }>, context: ActionContext) => string[]
@@ -54,6 +56,19 @@ const found = (search: string, saves: string[], { to }: ActionContext) => [
   `return ${to('found')}`
 ]
 
+// What can fail, such as `RoutWindow.Focus`. Without anything connected to that, the mistake ends the flow.
+function attempt(tool: string, name: string, args: string[], { to, variable }: ActionContext, saveTo?: string) {
+  const saves = saveTo ? `${variable(saveTo).name} := ` : ''
+  const failed = to('failed')
+  if (failed === '""') return [`${saves}${tool}.${name}(${args.join(', ')})`, `return ${to('out')}`]
+  return [
+    `if !flow.Attempt(${[tool, quoted(name), ...args].join(', ')})`,
+    `  return ${failed}`,
+    ...(saves ? [`${saves}flow.result`] : []),
+    `return ${to('out')}`
+  ]
+}
+
 export const ACTIONS: { [Kind in Action['kind']]?: Lines<Kind> } = {
   if({ shared, branches }, { write, to }) {
     const writer = write.withShared(shared)
@@ -73,9 +88,12 @@ export const ACTIONS: { [Kind in Action['kind']]?: Lines<Kind> } = {
 
   end: () => ['return ""'],
 
-  triggerKey: ({ keys, waitTimeoutMS }, { to }) => [
-    `return flow.WaitFor(${quoted(hotkeyOf(splitKeys(keys)[0]!))}, ${waitTimeoutMS}) ? ${to('out')} : ""`
-  ],
+  triggerKey({ keys, waitTimeoutMS }, { to }) {
+    const [first, ...rest] = splitKeys(keys).map(hotkeyOf)
+    return [`return ${call('WaitFor', quoted(first!), String(waitTimeoutMS), undefined, undefined, rest.length ? listCode(rest) : undefined)} ? ${to('out')} : ""`]
+  },
+
+  triggerTime: ({ schedule, waitTimeoutMS }, { to }) => [`return flow.WaitForTime(${scheduleCode(schedule)}, ${waitTimeoutMS}) ? ${to('out')} : ""`],
 
   triggerMouse(node, { write, to }) {
     const place = placeOf(node, write)
@@ -144,6 +162,43 @@ export const ACTIONS: { [Kind in Action['kind']]?: Lines<Kind> } = {
       ? `flow.Paste(${code})`
       : `flow.Type(${code}, ${gapMs ? write.value(gapMs, 'number') : settings.typingGapMs})`
     return [line, `return ${to('out')}`]
+  },
+
+  focusWindow: ({ find, waitTimeoutMS }, context) => attempt('RoutWindow', 'Focus', ['flow', windowsCode(find), String(waitTimeoutMS)], context),
+
+  focusScreen: ({ screen }, context) => attempt('RoutWindow', 'FocusScreen', ['flow', quoted(screen ?? 'main')], context),
+
+  openProgram({ path, args, workingDir, waitForExit }, context) {
+    const { write } = context
+    const texts = `[${args.map(arg => write.value(arg, 'text')).join(', ')}]`
+    return attempt('RoutProgram', 'Open', ['flow', write.value(path, 'text'), texts, workingDir ? write.value(workingDir, 'text') : '""', String(waitForExit)], context)
+  },
+
+  openUrl: ({ url }, context) => attempt('RoutProgram', 'OpenUrl', [context.write.value(url, 'text')], context),
+
+  killProcess: ({ match, all }, context) => attempt('RoutProgram', 'Close', [quoted(match.compare), quoted(match.text), String(all)], context),
+
+  runCommand({ shell, command, hidden, saveOutputTo, waitTimeoutMS }, context) {
+    const args = ['flow', quoted(shell), context.write.value(command, 'text'), String(hidden), String(waitTimeoutMS), String(!!saveOutputTo)]
+    return attempt('RoutProgram', 'Command', args, context, saveOutputTo)
+  },
+
+  copyPath: ({ from, to, overwrite }, context) =>
+    attempt('RoutFile', 'Copy', [context.write.value(from, 'text'), context.write.value(to, 'text'), String(overwrite)], context),
+  movePath: ({ from, to, overwrite }, context) =>
+    attempt('RoutFile', 'Move', [context.write.value(from, 'text'), context.write.value(to, 'text'), String(overwrite)], context),
+  deletePath: ({ path, permanent }, context) => attempt('RoutFile', 'Delete', [context.write.value(path, 'text'), String(permanent)], context),
+  createFolder: ({ path }, context) => attempt('RoutFile', 'CreateFolder', [context.write.value(path, 'text')], context),
+  readFile: ({ path, saveTo }, context) => attempt('RoutFile', 'Read', [context.write.value(path, 'text')], context, saveTo),
+  writeFile: ({ path, text, mode }, context) =>
+    attempt('RoutFile', 'Write', [context.write.value(path, 'text'), context.write.value(text, 'text'), String(mode === 'append')], context),
+
+  script: ({ code }, { to, addScript }) => [...(code.trim() ? [`${addScript(code)}(this.vars)`] : []), `return ${to('out')}`],
+
+  detectPixel(node, context) {
+    const { write } = context
+    const search = `RoutScreen.FindPixel(flow, ${write.value(node.at, 'position')}, ${write.value(node.color, 'color')}, ${write.value(node.tolerance, 'number')}, ${node.waitTimeoutMS})`
+    return found(search, save(node.savePositionTo, 'found.at', context), context)
   },
 
   detectImage(node, context) {

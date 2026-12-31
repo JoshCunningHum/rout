@@ -26,14 +26,8 @@ class RoutLive {
 
   ; The panic key in Windows' own numbers, since routd listens for the second press.
   static Ready() {
-    static numbers := Map("!", 1, "^", 2, "+", 4, "#", 8)
-    key := RoutLive.panicKey
-    modifiers := 0
-    while StrLen(key) > 1 && numbers.Has(SubStr(key, 1, 1)) {
-      modifiers += numbers[SubStr(key, 1, 1)]
-      key := SubStr(key, 2)
-    }
-    RoutLive.Say("ready " modifiers " " GetKeyVK(key))
+    key := RoutInput.PartsOf(RoutLive.panicKey)
+    RoutLive.Say("ready " key.modifiers " " key.vk)
   }
 
   ; What is held down, so routd can let go of it when this script can't.
