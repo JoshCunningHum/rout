@@ -55,6 +55,13 @@ export function* valuesIn(source: unknown): Generator<Value> {
   for (const inner of Object.values(source)) yield* valuesIn(inner)
 }
 
+// The same object when `change` changes nothing directly in it.
+export function mapInside<Source extends object>(source: Source, change: (inner: unknown) => unknown): Source {
+  const entries = Object.entries(source).map(([key, value]) => [key, change(value)] as const)
+  if (entries.every(([key, value]) => value === (source as Record<string, unknown>)[key])) return source
+  return (Array.isArray(source) ? entries.map(([, value]) => value) : Object.fromEntries(entries)) as Source
+}
+
 // Renaming
 
 // Goes by tokens, so text in quotes stays, and a formula that isn't finished is changed too.
@@ -76,7 +83,5 @@ export function renameInFormulas<Source>(source: Source, from: string, to: strin
     const text = renameInFormula(String(source.text), from, to)
     return text === source.text ? source : { ...source, text }
   }
-  const entries = Object.entries(source).map(([key, value]) => [key, renameInFormulas(value, from, to)] as const)
-  if (entries.every(([key, value]) => value === (source as Record<string, unknown>)[key])) return source
-  return (Array.isArray(source) ? entries.map(([, value]) => value) : Object.fromEntries(entries)) as Source
+  return mapInside(source, inner => renameInFormulas(inner, from, to))
 }
