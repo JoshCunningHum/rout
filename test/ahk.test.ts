@@ -280,6 +280,10 @@ describe('scripts', () => {
     }
   })
 
+  it('only spreads a list as the last item, since AHK can\'t do it before others', () => {
+    expect(RUNTIME.split('\n').filter(line => /[\w)\]]\*,/.test(line.replace(/;.*/, '')))).toEqual([])
+  })
+
   it('uses no word of AHK as a name in the runtime', () => {
     const words = ['as', 'and', 'contains', 'false', 'in', 'is', 'isset', 'not', 'or', 'super', 'true', 'unset', 'break', 'case', 'catch', 'continue', 'else', 'finally', 'for', 'global', 'goto', 'if', 'local', 'loop', 'return', 'switch', 'throw', 'try', 'until', 'while']
     const names = [...RUNTIME.matchAll(/(?<![.\w])(\w+) :=/g)].map(match => match[1]!.toLowerCase())

@@ -324,3 +324,20 @@ describe('copies', () => {
     expect((editor.nodes.get(alone!) as NodeOf<'functionCall'>).functionId).toBe(f)
   })
 })
+
+describe('settings', () => {
+  it('stay out of the wires of a space with functions', () => {
+    const f = node(0, 'function')
+    call(f)
+    const windows = [{ exe: { compare: 'equals' as const, text: 'game.exe', matchCase: false } }]
+    editor.setOnlyIn(windows)
+    editor.setOverrides({ clickRegion: { kind: 'draft', text: '[0, 0, 5, 5]' } })
+    expect(editor.edges.size).toBe(0)
+    expect(editor.onlyIn).toEqual(windows)
+    expect(editor.toGraph().overrides).toBeDefined()
+    editor.undo()
+    editor.undo()
+    expect(editor.onlyIn).toBeUndefined()
+    expect(editor.toGraph().overrides).toBeUndefined()
+  })
+})

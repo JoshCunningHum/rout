@@ -125,6 +125,14 @@ describe('reading a file', () => {
     expect(() => again(change(file))).toThrow(message)
   })
 
+  it('reads a file with settings between its wires, from version 0.0.1', async () => {
+    const wire = { id: 'w', source: 'a', sourceHandle: 'out', target: 'b', targetHandle: 'in' }
+    const strays = [[{ exe: { compare: 'equals', text: '', matchCase: false } }], { clickRegion: draft('[0, 0, 5, 5]') }]
+    const data = JSON.parse(JSON.stringify(await toFile(spaceOf({ graph: graphOf([node('wait', 'a'), node('wait', 'b')]) }), async () => PNG)))
+    data.space.graph.edges = [strays[0], wire, strays[1]]
+    expect(readFile(JSON.stringify(data)).space.graph.edges).toEqual([wire])
+  })
+
   it('refuses half a file', async () => {
     expect(() => readFile(JSON.stringify({ format: 'rout/space' }).slice(0, -4))).toThrow('isn\'t a rout space')
   })
