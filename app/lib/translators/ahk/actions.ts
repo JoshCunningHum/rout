@@ -109,7 +109,7 @@ export const ACTIONS: { [Kind in Action['kind']]?: Lines<Kind> } = {
     return [`${name} := ${type === 'position' || type === 'region' ? `RoutValue.Settled(${code})` : code}`, `return ${to('out')}`]
   },
 
-  // There is no log to write to outside of rout.
+  // There is no log to write to outside of rout. What a live script writes is in `about` of space.ts.
   log: (_, { to }) => [`return ${to('out')}`],
 
   click({ button, count, at, modifiers, mode, holdMs, gapMs }, { write, to }) {

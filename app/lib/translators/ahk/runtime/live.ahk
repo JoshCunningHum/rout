@@ -40,9 +40,52 @@ class RoutLive {
     RoutLive.Say("held " numbers)
   }
 
-  static Report(what, problem) {
-    text := what ": " (problem is Error ? problem.Message : "Something went wrong")
-    RoutLive.Say("error " RegExReplace(text, "\s+", " "))
+  static Report(what, problem, flow := "") {
+    message := problem is Error ? problem.Message : "Something went wrong"
+    if flow
+      RoutLive.Log("end", "error", flow, RoutLive.AboutOf(flow, flow.step = "" ? flow.start.name : flow.step), 0, message)
+    else
+      RoutLive.Log("space", "error", "", "", 0, what ": " message)
+    RoutLive.Say("error " RegExReplace(what ": " message, "\s+", " "))
+  }
+
+  ; The log. `about` of a space has what only that needs, by step: the `node`, the `ways` it can go on, and what it
+  ; `saves`. A Log node has its `message` there, since it does nothing in a script that works on its own.
+
+  static AboutOf(flow, name) => flow.start.space.HasOwnProp("about") ? flow.start.space.about.Get(name, "") : ""
+
+  static Began(flow) {
+    if RoutLive.isOn
+      RoutLive.Log("start", "info", flow, RoutLive.AboutOf(flow, flow.start.name), 0, "")
+  }
+
+  static Ended(flow, ms) {
+    if RoutLive.isOn
+      RoutLive.Log("end", "info", flow, "", ms, "")
+  }
+
+  ; What a step did, and where it goes on. What it typed is never in here.
+  static Did(flow, next, ms) {
+    if !RoutLive.isOn || !(about := RoutLive.AboutOf(flow, flow.step))
+      return
+    space := flow.start.space
+    if about.HasOwnProp("message") {
+      message := about.message
+      RoutLive.Log("message", about.level, flow, about, ms, message(space))
+      return
+    }
+    note := flow.note
+    if note = "" && about.HasOwnProp("saves")
+      note := about.saves (about.HasOwnProp("value") ? " = " RoutValue.Text(space.%about.value%) : " changed")
+    if note = "" && about.HasOwnProp("ways")
+      note := about.ways.Get(next, "")
+    RoutLive.Log("step", flow.hasFailed ? "warning" : "info", flow, about, ms, note)
+  }
+
+  static Log(kind, level, flow, about, ms, text) {
+    text := StrReplace(StrReplace(SubStr(text, 1, 2000), "\", "\\"), "`r")
+    node := about ? about.node : "-"
+    RoutLive.Say("log " kind " " level " " (flow ? flow.number : 0) " " node " " Round(ms) " " StrReplace(text, "`n", "\n"))
   }
 
   ; routd stops all the others, and starts everything again after the next press.

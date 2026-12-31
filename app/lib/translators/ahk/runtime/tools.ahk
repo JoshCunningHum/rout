@@ -26,7 +26,10 @@ class RoutTool {
       options.Push("--region", place)
     }
     options.Push("--wait", String(wait))
-    return RoutTool.Found(RoutTool.Run(flow, options), from)
+    found := RoutTool.Found(RoutTool.Run(flow, options), from)
+    ; Never the text itself, since it can be anything on the screen.
+    flow.note := !found ? "Not found" : found.at ? "Found at " RoutValue.Text(found.at) : "Found"
+    return found
   }
 
   ; What an answer of routd says, with the position from the corner of `from`.

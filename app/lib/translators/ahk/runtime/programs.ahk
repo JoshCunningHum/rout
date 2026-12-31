@@ -31,10 +31,10 @@ class RoutProgram {
   static OpenUrl(url) {
     url := Trim(url)
     if !(url ~= "i)^https?://[^\s/]") || url ~= "[\x00-\x1f]"
-      throw ValueError("This isn't a web address: " url)
+      throw ValueError("This isn't a web address")
     url := StrReplace(StrReplace(url, " ", "%20"), '"', "%22")
     if DllCall("shell32\ShellExecuteW", "Ptr", 0, "Str", "open", "Str", url, "Ptr", 0, "Ptr", 0, "Int", 1, "Ptr") <= 32
-      throw Error("Windows couldn't open " url)
+      throw Error("Windows couldn't open this address")
   }
 
   static Close(compare, name, isAll) {

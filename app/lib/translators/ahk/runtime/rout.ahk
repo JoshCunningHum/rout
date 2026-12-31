@@ -27,8 +27,8 @@ class Rout {
 
     Rout.spaces := spaces
     for space in spaces {
-      for trigger in space.triggers {
-        start := { space: space, trigger: trigger, isRunning: false, rest: trigger.HasOwnProp("rest") ? trigger.rest : [] }
+      for index, trigger in space.triggers {
+        start := { space: space, trigger: trigger, name: "t" index, isRunning: false, rest: trigger.HasOwnProp("rest") ? trigger.rest : [] }
         if trigger.HasOwnProp("schedule") {
           RoutClock.Start(start)
           continue
@@ -132,9 +132,9 @@ class Rout {
     TrayTip Rout.isOn ? "Running again" : "Stopped", "rout"
   }
 
-  static Report(what, problem) {
+  static Report(what, problem, flow := "") {
     if RoutLive.isOn {
-      RoutLive.Report(what, problem)
+      RoutLive.Report(what, problem, flow)
       return
     }
     TrayTip problem is Error ? problem.Message : "Something went wrong", what

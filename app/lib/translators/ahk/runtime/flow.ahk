@@ -1,26 +1,35 @@
 ; One run of a trigger. Each step is a method of its space, and gives the next one: `s5`, `exit x1` to leave a
 ; function, or nothing to end.
 class RoutFlow {
+  static count := 0
+
   __New(start) {
     this.start := start
+    this.number := ++RoutFlow.count
     this.round := Rout.round
     this.step := ""
+    ; What the step has to say in the log, and whether something in it went wrong.
+    this.note := ""
+    this.hasFailed := false
     ; Where each exit of a function goes on, and the loops that are running, for each call.
     this.calls := [{ exits: Map(), loops: [] }]
   }
 
   Run() {
     this.start.isRunning := true
+    from := Rout.Ticks()
     try {
+      RoutLive.Began(this)
       RoutScreen.UsePixels()
       link := this.start.trigger.first
       while link != ""
         link := this.Follow(link)
+      RoutLive.Ended(this, Rout.Ticks() - from)
     } catch RoutStop {
       RoutInput.ReleaseAll()
     } catch Any as problem {
       RoutInput.ReleaseAll()
-      Rout.Report(this.start.space.title ": " this.start.space.steps.Get(this.step, "trigger"), problem)
+      Rout.Report(this.start.space.title ": " this.start.space.steps.Get(this.step, "trigger"), problem, this)
     } finally {
       this.start.isRunning := false
     }
@@ -35,7 +44,12 @@ class RoutFlow {
       return this.calls.Pop().exits.Get(SubStr(link, 6), "")
     }
     this.step := link
-    return this.start.space.%link%(this)
+    this.note := ""
+    this.hasFailed := false
+    from := Rout.Ticks()
+    next := this.start.space.%link%(this)
+    RoutLive.Did(this, next, Rout.Ticks() - from)
+    return next
   }
 
   ; The panic key stops a flow here.
@@ -59,7 +73,11 @@ class RoutFlow {
     this.Check()
     this.CheckWindow()
     space := this.start.space
-    return !space.HasOwnProp("ClickRegion") || RoutValue.ContainsPoint(space.ClickRegion(), at ? at : RoutScreen.Mouse())
+    if !space.HasOwnProp("ClickRegion") || RoutValue.ContainsPoint(space.ClickRegion(), at ? at : RoutScreen.Mouse())
+      return true
+    this.note := "Skipped, since it's outside of the click region"
+    this.hasFailed := true
+    return false
   }
 
   Enter(link, exits) {
@@ -143,7 +161,9 @@ class RoutFlow {
       throw stop
     } catch RoutUnexpected as problem {
       throw problem
-    } catch Any {
+    } catch Any as problem {
+      this.note := problem is Error ? problem.Message : "Something went wrong"
+      this.hasFailed := true
       return false
     }
   }
@@ -250,6 +270,7 @@ class RoutFlow {
 
   MoveTo(position) {
     this.Check()
+    this.note := RoutValue.Text(position)
     at := RoutScreen.OnDesktop(position)
     RoutMotion.Place(at.x, at.y)
   }

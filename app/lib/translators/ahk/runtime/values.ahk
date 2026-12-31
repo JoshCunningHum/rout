@@ -89,7 +89,7 @@ class RoutValue {
     if text ~= "^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$"
       return StrLen(text) > 18 ? Float(text) : Number(text)
     if fallback = ""
-      throw ValueError('"' text '" is not a number')
+      throw ValueError("This text is not a number")
     return fallback
   }
 

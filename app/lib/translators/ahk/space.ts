@@ -18,7 +18,7 @@ const indented = (lines: string[], by = 1) => lines.map(line => line && '  '.rep
 // The id, since names can be the same or have anything in them.
 export const classNameOf = (spaceId: string) => `Space_${spaceId.replace(/\W/g, '_')}`
 
-export function translateSpace(program: Program, { space, settings, titleOf, paths }: TranslateOptions): Translation {
+export function translateSpace(program: Program, { space, settings, titleOf, outputsOf, paths }: TranslateOptions): Translation {
   const about = (nodeIds: string[]) => comment([...new Set(nodeIds.map(titleOf))].join(', '))
   const variables = uniqueNames(program.variables.map(({ name }) => name), 'v_')
   const variablesById = new Map(program.variables.map((variable, index): [string, { variable: Variable, name: string }] =>
@@ -145,6 +145,35 @@ export function translateSpace(program: Program, { space, settings, titleOf, pat
   // As typed, since spaces can matter in a text over several lines.
   const scriptLines = scripts.flatMap((code, index) => ['', `static c${index + 1}(vars) {`, code, '}'])
 
+  // For the log. A text can come from the screen, so its value stays out of there.
+
+  const waysOf = ({ nodeIds, next }: Program['steps'][number]) => {
+    const ways = new Map<string, string[]>()
+    for (const { id, label } of nodeIds.flatMap(id => outputsOf?.(id) ?? [])) {
+      // Nothing is connected, so the flow ends there. A mistake ends it in another way, and of several nodes in one
+      // step, some outputs lead to the next of them.
+      if (!(id in next) && (id === 'failed' || nodeIds.length > 1)) continue
+      const link = linkCode(next[id])
+      ways.set(link, [...ways.get(link) ?? [], label])
+    }
+    return ways.size > 1 ? [`ways: Map(${[...ways].map(([link, labels]) => `${link}, ${quoted(labels.join(' or '))}`).join(', ')})`] : []
+  }
+  const savedIn = (action: Action) => {
+    if (action.kind !== 'setVariable') return []
+    const { variable, name } = variablesById.get(action.variableId!)!
+    const isShown = ['number', 'boolean', 'position', 'region', 'color'].includes(variable.type)
+    return [`saves: ${quoted(variable.name)}`, ...(isShown ? [`value: ${quoted(name.replace('this.', ''))}`] : [])]
+  }
+  const messageOf = (action: Action) =>
+    action.kind === 'log' ? [`level: ${quoted(action.level)}`, `message: (this) => ${write.value(action.message, 'text')}`] : []
+  const aboutLine = (name: string, nodeId: string, more: string[] = []) =>
+    `${classNameOf(space.id)}.about[${quoted(name)}] := { ${[`node: ${quoted(nodeId)}`, ...more].join(', ')} }`
+  const aboutLines = [
+    `${classNameOf(space.id)}.about := Map()`,
+    ...program.entries.map(({ trigger }, index) => aboutLine(`t${index + 1}`, trigger.id)),
+    ...program.steps.map(step => aboutLine(steps.get(step.id)!, step.nodeIds[0]!, [...waysOf(step), ...savedIn(step.action), ...messageOf(step.action)]))
+  ]
+
   const lines = [
     comment(space.name),
     `class ${classNameOf(space.id)} {`,
@@ -166,6 +195,7 @@ export function translateSpace(program: Program, { space, settings, titleOf, pat
   ]
   return {
     code: lines.join('\n'),
+    about: aboutLines,
     pictures,
     needsRoutd: program.steps.some(({ action }) => action.kind === 'detectImage' || action.kind === 'detectText')
   }

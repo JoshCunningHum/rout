@@ -12,6 +12,8 @@ export interface TranslateOptions {
   space: { id: string, name: string }
   settings: ScriptSettings
   titleOf: (nodeId: string) => string
+  // With their labels, for the log.
+  outputsOf?: (nodeId: string) => { id: string, label: string }[]
   paths: MousePaths
 }
 
@@ -24,6 +26,8 @@ export interface ScriptPicture {
 
 export interface Translation {
   code: string
+  // What only a live script needs, to say in the log what it does.
+  about: string[]
   pictures: ScriptPicture[]
   // Whether it needs routd next to it.
   needsRoutd: boolean
