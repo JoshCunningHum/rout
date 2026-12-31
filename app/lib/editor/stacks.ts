@@ -9,7 +9,7 @@ import type { Change } from './history'
 type Nodes = ReadonlyMap<string, CanvasNode>
 type Edges = ReadonlyMap<string, GraphEdge>
 
-interface Point { x: number, y: number }
+export interface Point { x: number, y: number }
 export interface Box extends Point { width: number, height: number }
 
 // A place to drop: on top of `lower`, under `upper`, or between both.
@@ -59,10 +59,13 @@ export function canDrop(ids: string[], { upper, lower }: Seam, nodes: Nodes): bo
   })
 }
 
+// Points only have a name when there are several on one side, and on a call, where they are what the function asks for.
+export const namesPoints = (node: CanvasNode, count: number) => count > 1 || (node.kind === 'functionCall' && count > 0)
+
 // Matches what CanvasNode.vue draws.
 export function nodeHeight(node: CanvasNode, context: SummaryContext): number {
   const points = Math.max(nodeInputs(node, context).length, nodeOutputs(node, context).length)
-  const rows = (definitionOf(node.kind).summary(node as never, context) ? 1 : 0) + (points > 1 ? points : 0)
+  const rows = (definitionOf(node.kind).summary(node as never, context) ? 1 : 0) + (namesPoints(node, points) ? points : 0)
   return NODE_SIZE.title + (rows ? rows * NODE_SIZE.row + NODE_SIZE.end : 0)
 }
 

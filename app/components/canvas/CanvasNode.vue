@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Handle, Position, useVueFlow, type NodeProps } from '@xyflow/vue'
 import type { FlowNode } from '~/composables/use-canvas'
+import { namesPoints } from '~/lib/editor/stacks'
 import { definitionOf, nodeInputs, nodeOutputs, nodeTitle } from '~/lib/nodes/registry'
 
 // Draws every kind from the registry, except comments. Rows are 20 px high and the title is 40, so
@@ -13,12 +14,12 @@ const definition = computed(() => definitionOf(node.value.kind))
 const summary = computed(() => definition.value.summary(node.value, canvas.summaryContext))
 const inputs = computed(() => nodeInputs(node.value, canvas.summaryContext))
 const outputs = computed(() => nodeOutputs(node.value, canvas.summaryContext))
-// Points only have a name when there are several on that side.
 const rows = computed(() => {
-  const [left, right] = [inputs.value, outputs.value].map(points => points.length > 1 ? points : [])
+  const [left, right] = [inputs.value, outputs.value].map(points => namesPoints(node.value, points.length) ? points : [])
   return Array.from({ length: Math.max(left!.length, right!.length) }, (_, index) => ({ input: left![index], output: right![index] }))
 })
-// A call has the color of its function.
+// A call has the color of its function, also in its title and a little in its background.
+const isCall = computed(() => node.value.kind === 'functionCall')
 const color = computed(() => {
   if (node.value.kind !== 'functionCall') return `var(--node-${definition.value.category})`
   return `var(--group-${canvas.summaryContext.functionOf(node.value.functionId)?.color ?? 'gray'})`
@@ -49,7 +50,7 @@ const breaks = computed(() => props.dragging
   <div
     class="relative w-50 rounded-lg ring transition-shadow"
     :class="[
-      hasError ? 'bg-(--node-error-bg)' : 'bg-elevated',
+      hasError ? 'bg-(--node-error-bg)' : isCall ? 'bg-[color-mix(in_oklab,var(--node-color)_12%,var(--ui-bg-elevated))]' : 'bg-elevated',
       selected ? 'ring-primary shadow-lg shadow-black/50' : 'ring-default hover:ring-accented',
       { 'rounded-t-none': edges.above, 'rounded-b-none': edges.below, 'rounded-br-none': side === 'right', 'rounded-bl-none': side === 'left' }
     ]"
@@ -73,7 +74,8 @@ const breaks = computed(() => props.dragging
         />
         <span
           v-else
-          class="truncate text-sm font-medium text-highlighted"
+          class="truncate text-sm font-medium"
+          :class="isCall ? 'text-(--node-color)' : 'text-highlighted'"
           data-title
         >{{ nodeTitle(node, canvas.summaryContext) }}</span>
         <UIcon
@@ -107,7 +109,7 @@ const breaks = computed(() => props.dragging
     </div>
 
     <Handle
-      v-for="input in inputs.length === 1 && !edges.above ? inputs : []"
+      v-for="input in inputs.length === 1 && !namesPoints(node, 1) && !edges.above ? inputs : []"
       :id="input.id"
       :key="input.id"
       type="target"
@@ -119,7 +121,7 @@ const breaks = computed(() => props.dragging
       v-for="({ input, output }, index) in rows"
       :key="index"
       class="relative flex h-5 justify-between gap-2 px-3 text-xs/5"
-      :class="node.kind === 'functionCall' ? 'text-(--node-color)' : 'text-muted'"
+      :class="isCall ? 'text-(--node-color)' : 'text-muted'"
     >
       <span
         class="truncate"
@@ -130,13 +132,13 @@ const breaks = computed(() => props.dragging
         :class="{ 'opacity-35': !on }"
       >{{ output?.label }}</span>
       <Handle
-        v-if="input"
+        v-if="input && !edges.above"
         :id="input.id"
         type="target"
         :position="Position.Left"
       />
       <Handle
-        v-if="output"
+        v-if="output && !edges.below"
         :id="output.id"
         type="source"
         :position="Position.Right"
@@ -144,7 +146,7 @@ const breaks = computed(() => props.dragging
       />
     </div>
     <Handle
-      v-for="output in outputs.length === 1 && !edges.below ? outputs : []"
+      v-for="output in outputs.length === 1 && !namesPoints(node, 1) && !edges.below ? outputs : []"
       :id="output.id"
       :key="output.id"
       type="source"
