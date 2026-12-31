@@ -6,6 +6,13 @@ pub type Result<T> = std::result::Result<T, String>;
 #[derive(Debug, PartialEq)]
 pub enum Command {
     Quit,
+    /// A space and the version of its script.
+    Run(String, String),
+    Stop(String),
+    Suspend,
+    Resume,
+    Status,
+    Watch,
     Search(Search),
 }
 
@@ -95,6 +102,17 @@ impl Options {
 
 pub fn parse(arguments: &[String]) -> Result<Command> {
     let (name, rest) = arguments.split_first().ok_or("There is no command")?;
+    match (name.as_str(), rest) {
+        ("run", [space, version]) => return Ok(Command::Run(space.clone(), version.clone())),
+        ("run", _) => return Err("run needs a space and the version of its script".to_string()),
+        ("stop", [space]) => return Ok(Command::Stop(space.clone())),
+        ("stop", _) => return Err("stop needs a space".to_string()),
+        ("panic", []) => return Ok(Command::Suspend),
+        ("resume", []) => return Ok(Command::Resume),
+        ("status", []) => return Ok(Command::Status),
+        ("watch", []) => return Ok(Command::Watch),
+        _ => {}
+    }
     let mut options = Options::new(rest)?;
     let goal = match name.as_str() {
         "quit" => {
@@ -265,6 +283,9 @@ mod tests {
             "read-text --region picture:0,0,10,10",
             "read-text --in a.png --region window:0,0,10,10",
             "quit --wait 5",
+            "run space",
+            "stop",
+            "status now",
         ] {
             assert!(parsed(line).is_err(), "{line}");
         }

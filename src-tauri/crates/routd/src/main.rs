@@ -6,15 +6,26 @@
 mod answer;
 mod command;
 mod pipe;
+mod process;
 mod search;
 mod serve;
+mod spaces;
+#[cfg(windows)]
+mod tray;
 
 use answer::Answer;
 use std::process::ExitCode;
 
 const HELP: &str = "\
 routd serve        Run in the background
-routd quit         Stop it
+routd quit         Stop every space, then this
+routd run SPACE VERSION
+                   Start a space with the script that rout wrote for it, or replace the one that is running
+routd stop SPACE   Stop a space
+routd panic        Stop everything, like the panic key
+routd resume       Start again what that stopped
+routd status       Say how every space is doing, as JSON
+routd watch        The same again after each change
 routd find-image   Find a picture on the screen
   --image FILE       What to find
   --tolerance N      How different it may be, from 0 (exact) to 100. 10 when missing
@@ -23,7 +34,7 @@ routd read-text    Read text on the screen
   --text PATTERN     What to find, as a regular expression. Any text when missing
   --match-case       Uppercase and lowercase are different
 
-Both take:
+find-image and read-text also take:
   --region PLACE:LEFT,TOP,RIGHT,BOTTOM
                      Where to look. PLACE is window (the active one), desktop, or screen:NAME.
                      The main screen when missing
@@ -39,6 +50,7 @@ fn main() -> ExitCode {
             print!("{HELP}");
             return ExitCode::SUCCESS;
         }
+        Some("status" | "watch") => pipe::print(arguments),
         Some(_) => pipe::ask(arguments),
     }
     .unwrap_or_else(Answer::error);

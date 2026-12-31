@@ -30,22 +30,48 @@ fn text(error: impl std::fmt::Display) -> String {
 /// Starts `routd serve` if it isn't running.
 pub fn ask(arguments: Vec<String>) -> Result<Answer> {
     let is_quit = arguments.first().is_some_and(|name| name == "quit");
-    let mut stream = match connect() {
+    let stream = match connect() {
         Ok(stream) => stream,
         Err(_) if is_quit => return Ok(Answer::done()),
         Err(_) => start()?,
     };
+    let mut answer = String::new();
+    BufReader::new(request(stream, arguments)?)
+        .read_line(&mut answer)
+        .map_err(text)?;
+    serde_json::from_str(&answer).map_err(|_| "routd stopped before it answered".to_string())
+}
+
+/// For an answer that goes on: prints each line, until `routd` stops or nobody reads them anymore.
+pub fn print(arguments: Vec<String>) -> Result<Answer> {
+    let stream = connect().or_else(|_| start())?;
+    let mut lines = BufReader::new(request(stream, arguments)?);
+    let mut output = std::io::stdout();
+    let mut line = Vec::new();
+    while lines
+        .read_until(b'\n', &mut line)
+        .is_ok_and(|count| count > 0)
+    {
+        if output
+            .write_all(&line)
+            .and_then(|()| output.flush())
+            .is_err()
+        {
+            break;
+        }
+        line.clear();
+    }
+    Ok(Answer::done())
+}
+
+fn request(mut stream: Stream, arguments: Vec<String>) -> Result<Stream> {
     let request = Request {
         arguments: with_full_paths(arguments)?,
     };
     let mut line = serde_json::to_string(&request).map_err(text)?;
     line.push('\n');
     stream.write_all(line.as_bytes()).map_err(text)?;
-    let mut answer = String::new();
-    BufReader::new(stream)
-        .read_line(&mut answer)
-        .map_err(text)?;
-    serde_json::from_str(&answer).map_err(|_| "routd stopped before it answered".to_string())
+    Ok(stream)
 }
 
 /// The running `routd` was started in another folder.
