@@ -1,0 +1,202 @@
+import { describe, expect, it } from 'vitest'
+import { SCRIPT_SETTINGS } from '~/constants/script-settings'
+import { optimize } from '~/lib/analyzer/optimize'
+import { toCondition, toValue } from '~/lib/analyzer/values'
+import { FUNCTIONS } from '~/lib/formula/functions'
+import { draft, emptyCondition } from '~/lib/nodes/values'
+import { ahk } from '~/lib/translators/ahk'
+import { RUNTIME } from '~/lib/translators/ahk/bundle'
+import { heldKeys, hotkeyOf, unknownKeys } from '~/lib/translators/ahk/keys'
+import { comment, quoted, uniqueNames } from '~/lib/translators/ahk/text'
+import { createWriter } from '~/lib/translators/ahk/values'
+import type { Condition, SpaceGraph } from '~/types/space'
+import { FLOW_CASES, log, programOf, rows, type Spec } from './flow-cases'
+import { CASE_VARIABLES, FORMULA_CASES, FORMULA_ERRORS } from './formula-cases'
+import { runEntry } from './run-program'
+
+const write = createWriter(CASE_VARIABLES, new Map(CASE_VARIABLES.map(({ id, name }) => [id, `$${name}`])))
+const code = (formula: string) => write.value(toValue(formula, CASE_VARIABLES))
+
+function translated(specs: Spec[], wires: string[] = [], rest: Partial<SpaceGraph> = {}, space = { id: 'a-1', name: 'Test' }) {
+  return ahk.translate(programOf(specs, wires, rest), { space, settings: SCRIPT_SETTINGS, titleOf: id => id })
+}
+const key: Spec = ['k', 'triggerKey', { keys: '<F5>' }]
+// The lines of the only step after a trigger.
+function step(kind: Spec[1], change: object, rest: Partial<SpaceGraph> = {}) {
+  const text = translated([key, ['x', kind, change]], ['k > x'], rest).code
+  return /static s1\(flow\) \{\n([\s\S]*?)\n {2}\}/.exec(text)![1]!.split('\n').map(line => line.slice(4))
+}
+
+// Quotes and brackets that don't match would keep a script from loading.
+function isBalanced(text: string): boolean {
+  const open: string[] = []
+  let quote = ''
+  for (let at = 0; at < text.length; at++) {
+    const character = text[at]!
+    if (character === '`') at++
+    else if (character === '\n' && quote) return false
+    else if (quote) quote = character === quote ? '' : quote
+    else if (character === '"' || character === '\'') quote = character
+    else if (character === ';' && /\s/.test(text[at - 1] ?? '\n')) at = text.indexOf('\n', at) < 0 ? text.length : text.indexOf('\n', at) - 1
+    else if ('([{'.includes(character)) open.push(character)
+    else if (')]}'.includes(character) && open.pop() !== '([{'[')]}'.indexOf(character)]) return false
+  }
+  return !quote && !open.length
+}
+
+describe('text', () => {
+  it('keeps everything in quotes', () => {
+    expect(quoted('a "b" `c` ; d\n\te')).toBe('"a `"b`" ``c`` `; d`n`te"')
+  })
+  it('keeps comments on one line', () => {
+    expect(comment('a\nMsgBox\r\u2028b')).toBe('; a MsgBox b')
+  })
+  it('tells names apart that AHK doesn\'t', () => {
+    expect(uniqueNames(['health', 'Health', 'health_2'], 'v_')).toEqual(['v_health', 'v_Health_2', 'v_health_2_2'])
+  })
+})
+
+describe('keys', () => {
+  it.each([
+    ['a', 'a'], ['G', '+g'], ['!', '!'], ['<C-S-e>', '^+e'], ['<S-C-E>', '^+e'], ['<D-lt>', '#<'], ['<CR>', 'Enter'],
+    ['<A-PageUp>', '!PgUp'], ['<f12>', 'F12'], ['<C-->', '^-'], ['<Space>', 'Space']
+  ])('writes %s', (press, hotkey) => expect(hotkeyOf(press)).toBe(hotkey))
+  it('says what is held', () => expect(heldKeys('<C-S-1>')).toEqual(['Ctrl', 'Shift', '1']))
+  it('finds keys that AHK doesn\'t have', () => expect(unknownKeys('a<Return><F25><M-a><Esc>')).toEqual(['<Return>', '<F25>', '<M-a>']))
+})
+
+describe('values', () => {
+  it.each([
+    ['1 + 2 * 3', '1 + 2 * 3'],
+    ['(1 + 2) * 3', '(1 + 2) * 3'],
+    ['10 - (4 - 3)', '10 - (4 - 3)'],
+    ['- -5', '-(-5)'],
+    ['$health % 5', 'Mod($health, 5)'],
+    ['$health < 5 && !$on', '$health < 5 && !$on'],
+    ['($health > 1) == $on', '$health > 1 = $on'],
+    ['$name + $health', '$name . RoutValue.Text($health)'],
+    ['$name + (1 + $health)', '$name . RoutValue.Text(1 + $health)'],
+    ['$name + $on', '$name . RoutValue.Text(RoutValue.Truth($on))'],
+    ['$name != \'a\'', '!RoutValue.Equal($name, "a")'],
+    ['$spot - [10, 5]', 'RoutValue.Subtract($spot, RoutPosition(10, 5))'],
+    ['position(1, 2, \'main\')', 'RoutPosition(1, 2, "main")'],
+    ['$items[0] > 5', 'RoutValue.Need(RoutValue.At($items, 0), "number") > 5'],
+    ['[1, true]', '[1, RoutValue.Truth(true)]'],
+    ['get_x($spot + [1, 2])', '(RoutValue.Add($spot, RoutPosition(1, 2))).x'],
+    ['regex_test($name, \'a)b\')', 'RoutValue.RegexTest($name, "a)b")'],
+    ['key_down(\'<C-Space>\')', 'RoutInput.IsHeld("^Space")']
+  ])('writes %s', (formula, text) => expect(code(formula)).toBe(text))
+
+  it('writes conditions', () => {
+    const tree = (condition: Condition) => write.condition(toCondition(condition, CASE_VARIABLES))
+    const [a, b] = [emptyCondition('$health < 5'), emptyCondition('$on || $health > 9')]
+    expect(tree({ kind: 'group', match: 'all', conditions: [a, b] })).toBe('$health < 5 && ($on || $health > 9)')
+    expect(tree({ kind: 'group', match: 'none', conditions: [a, b] })).toBe('!($health < 5 || $on || $health > 9)')
+    expect(tree({ kind: 'compare', left: draft('$name'), operator: '==', right: draft('\'A\''), matchCase: true })).toBe('RoutValue.Equal($name, "A", true)')
+    const exe = { compare: 'equals' as const, text: 'game.exe', matchCase: false }
+    expect(tree({ kind: 'activeWindow', windows: [{ exe }, {}] })).toBe('RoutScreen.IsActive([{ exe: ["equals", "game.exe", false] }])')
+  })
+
+  it('only calls what the runtime has', () => {
+    const own = new Set([...RUNTIME.matchAll(/^ {2}static (\w+)\(/gm)].map(match => match[1]!.toLowerCase()))
+    const calls = [...FORMULA_CASES.map(([formula]) => formula), ...FORMULA_ERRORS].map(code).join('\n')
+    for (const [, name] of calls.matchAll(/Rout(?:Value|Screen|Input)\.(\w+)\(/g)) expect(own).toContain(name!.toLowerCase())
+  })
+
+  it('has a case for every function that doesn\'t depend on the active window', () => {
+    const formulas = FORMULA_CASES.map(([formula]) => formula).join(' ')
+    expect(Object.keys(FUNCTIONS).filter(name => !formulas.includes(`${name}(`))).toEqual(['active_window_title', 'active_window_exe'])
+  })
+
+  it.each([...FORMULA_CASES.map(([formula]) => formula), ...FORMULA_ERRORS])('closes everything in %s', formula => expect(isBalanced(code(formula))).toBe(true))
+})
+
+describe('steps', () => {
+  it.each<[Spec[1], object, string[]]>([
+    ['click', { button: 'right', at: draft('[1, 2]'), modifiers: ['shift', 'ctrl'], count: draft('2'), gapMs: draft('40') },
+      ['flow.Click("RButton", 2, RoutPosition(1, 2), ["Ctrl", "Shift"], , 40)', 'return ""']],
+    ['click', { mode: 'down' }, ['flow.ButtonDown("LButton")', 'return ""']],
+    ['moveMouse', { to: draft('mouse_position()') }, ['flow.MoveTo(RoutScreen.Mouse())', 'return ""']],
+    ['pressKeys', { keys: 'G<C-s>' }, ['flow.Press([["Shift", "g"], ["Ctrl", "s"]], 60, 50)', 'return ""']],
+    ['pressKeys', { keys: 'ab', timings: [{ holdMs: 5 }, { gapMs: 0 }] }, ['flow.Press([["a"], ["b"]], 60, 50, [[5, 50], [60, 0]])', 'return ""']],
+    ['pressKeys', { keys: 'w', mode: 'down' }, ['flow.KeysDown([["w"]])', 'return ""']],
+    ['typeText', { text: draft('\'gg "wp"\'') }, ['flow.Type("gg `"wp`"", 100)', 'return ""']],
+    ['typeText', { text: draft('\'a\''), method: 'paste' }, ['flow.Paste("a")', 'return ""']],
+    ['wait', { ms: draft('$n * 2') }, ['flow.Wait(this.v_n * 2)', 'return ""']],
+    ['log', { message: draft('1') }, ['return ""']],
+    ['setVariable', { variableId: 'n', value: draft('5') }, ['this.v_n := 5', 'return ""']],
+    ['triggerKey', { keys: '<C-a>', waitTimeoutMS: 2000 }, ['return flow.WaitFor("^a", 2000) ? "" : ""']],
+    ['triggerMouse', { button: 'left', modifiers: [], where: 'outside', range: draft('[0, 0, 5, 5]'), waitTimeoutMS: -1 },
+      ['return flow.WaitFor("LButton", -1, RoutRegion(0, 0, 5, 5), false) ? "" : ""']],
+    ['detectText', { text: draft('HP: "\\d+"'), matchCase: true, waitTimeoutMS: 100 },
+      ['found := RoutTool.ReadText(flow, "HP: `"\\d+`"", true, "", 100)', 'if !found', '  return ""', 'return ""']]
+  ])('writes %s', (kind, change, lines) => expect(step(kind, change)).toEqual(lines))
+
+  it('keeps where a position is measured from', () => {
+    const spot = { id: 's', name: 'spot', type: 'position' as const, initial: { x: 1, y: 2, origin: { kind: 'screen' as const, screenId: 'main' } } }
+    expect(step('setVariable', { variableId: 's', value: draft('[3, 4]') }, { variables: [spot] })[0]).toBe('this.v_spot := RoutValue.Settled(RoutPosition(3, 4))')
+  })
+
+  it('cuts out a picture once', () => {
+    const find = { screenshotId: 'shot', target: { left: 0, top: 0, right: 5, bottom: 5 }, region: draft('[0, 0, 9, 9]') }
+    const { pictures, needsRoutd } = translated([key, ['x', 'detectImage', find], ['y', 'detectImage', find]], ['k > x', 'x.found > y'])
+    expect(pictures).toEqual([{ file: 'a_1-1.png', screenshotId: 'shot', target: find.target }])
+    expect(needsRoutd).toBe(true)
+  })
+})
+
+describe('scripts', () => {
+  it('checks a guard once for all of its triggers', () => {
+    const other: Spec = ['m', 'triggerMouse', { button: '4', modifiers: ['alt'], where: 'inside', range: draft('[0, 0, 5, 5]') }]
+    const program = optimize(programOf([['i', 'if', rows('$n > 1')], key, other, log('a'), ['s', 'setVariable', { variableId: 'n', value: draft('random(1, 2)') }]], ['i.r0 > k', 'i.r0 > m', 'k > a', 'm > a', 'a > s']))
+    const { code } = ahk.translate(program, { space: { id: 'a', name: 'A' }, settings: SCRIPT_SETTINGS, titleOf: id => id })
+    expect(code).toContain('{ key: "F5", when: "g1", first: "s1" }')
+    expect(code).toContain('{ key: "!XButton1", when: "g2", first: "s1" }')
+    expect(code).toContain('static g1() => this.v_n > 1 ; i')
+    expect(code).toContain('static g2() => this.g1() && RoutScreen.IsMouseAt(RoutRegion(0, 0, 5, 5), true) ; m')
+  })
+
+  it('never runs what is typed as a name', () => {
+    const nasty = 'x"\n} ; `"\nMsgBox "gotcha" ; */'
+    const { code } = ahk.translate(
+      programOf([key, log('a', '\'\' + $n')], ['k > a'], { variables: [{ id: 'n', name: 'n', type: 'text', initial: nasty }] }),
+      { space: { id: 'a', name: nasty }, settings: SCRIPT_SETTINGS, titleOf: () => nasty }
+    )
+    expect(isBalanced(code)).toBe(true)
+    expect(code.split('\n').some(line => line.trim().startsWith('MsgBox'))).toBe(false)
+  })
+
+  it('puts two spaces with the same keys and variables in one script', () => {
+    const one = (id: string) => translated([key, log('a')], ['k > a'], {}, { id, name: 'Same' })
+    const script = ahk.bundle([one('1-a'), one('2-b')], SCRIPT_SETTINGS)
+    expect(script).toContain('Rout.Start([Space_1_a, Space_2_b], "^!F12")')
+    expect(isBalanced(script)).toBe(true)
+  })
+
+  it.each([
+    [[key, ['x', 'drag', { to: draft('[1, 2]') }]], 'This can\'t be translated yet'],
+    [[key, ['x', 'moveMouse', { to: draft('[1, 2]'), motion: 'glide' }]], 'Only jumping can be translated yet'],
+    [[key, ['x', 'triggerKey', { keys: 'gd' }]], 'Several keys in a row can\'t be translated yet']
+  ] as [Spec[], string][])('says what it can\'t write yet', (specs, message) => {
+    expect(ahk.obstacles(programOf(specs, ['k > x']))).toEqual([{ nodeId: 'x', message }])
+  })
+
+  it('refuses to leave out a safety setting', () => {
+    expect(ahk.obstacles(programOf([key], [], { overrides: { clickRegion: draft('[0, 0, 5, 5]') } }))).toHaveLength(1)
+  })
+
+  it.each(FLOW_CASES)('$name', ({ specs, wires, logs }) => {
+    const program = programOf(specs, wires)
+    for (const one of [program, optimize(program)]) {
+      expect(isBalanced(ahk.translate(one, { space: { id: 'a', name: 'A' }, settings: SCRIPT_SETTINGS, titleOf: id => id }).code)).toBe(true)
+      expect(runEntry(one, 0, { randoms: [0], app: '' }).filter(line => line.startsWith('log ')).map(line => line.slice(4)).join(' ')).toBe(logs)
+    }
+  })
+
+  it('uses no word of AHK as a name in the runtime', () => {
+    const words = ['as', 'and', 'contains', 'false', 'in', 'is', 'isset', 'not', 'or', 'super', 'true', 'unset', 'break', 'case', 'catch', 'continue', 'else', 'finally', 'for', 'global', 'goto', 'if', 'local', 'loop', 'return', 'switch', 'throw', 'try', 'until', 'while']
+    const names = [...RUNTIME.matchAll(/(?<![.\w])(\w+) :=/g)].map(match => match[1]!.toLowerCase())
+    expect(names.filter(name => words.includes(name))).toEqual([])
+    expect(isBalanced(RUNTIME)).toBe(true)
+  })
+})
