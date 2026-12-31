@@ -45,7 +45,7 @@ export const FUNCTION_GROUPS: { title: string, functions: Record<string, Formula
       abs: define(number, 'number', 'The number without its minus sign.', 'abs(-5)'),
       min: define({ a: 'number', b: 'number' }, 'number', 'The smaller of two numbers.', 'min(3, 8)'),
       max: define({ a: 'number', b: 'number' }, 'number', 'The larger of two numbers.', 'max(3, 8)'),
-      random: define({ min: 'number', max: 'number' }, 'number', 'A random number between `min` and `max`, a new one each time.', 'random(100, 250)')
+      random: define({ min: 'number', max: 'number' }, 'number', 'A random number from `min` to `max`, a new one each time. It has decimals, so use `round()` for a whole number.', 'round(random(100, 250))')
     }
   },
   {
@@ -56,7 +56,7 @@ export const FUNCTION_GROUPS: { title: string, functions: Record<string, Formula
       lower: define(text, 'text', 'The text in lower case.', 'lower(\'GG\')'),
       trim: define(text, 'text', 'The text without the spaces before and after it.', 'trim(\'  hi  \')'),
       replace: define({ text: 'text', find: 'text', with: 'text' }, 'text', 'The text with `find` replaced by `with`.', 'replace(\'1,250\', \',\', \'\')'),
-      slice: define({ text: 'text', start: 'number', end: 'number?' }, 'text', 'A part of the text. Without `end`, it goes on to the end of the text.', 'slice(\'level 12\', 6)')
+      slice: define({ text: 'text', start: 'number', end: 'number?' }, 'text', 'The text from `start` up to `end`, counted from 0. The character at `end` is left out. Without `end`, it goes on to the end of the text.', 'slice(\'level 12\', 0, 5)')
     }
   },
   {
@@ -121,10 +121,10 @@ export const FUNCTION_GROUPS: { title: string, functions: Record<string, Formula
       key_down: define({ key: 'text' }, 'boolean', 'Whether a key is held down right now.', 'key_down(\'<Space>\')'),
       active_window_title: define({}, 'text', 'The title of the active window.', 'active_window_title() contains \'Ranked\''),
       active_window_exe: define({}, 'text', 'The file name of the program that the active window belongs to.', 'active_window_exe() == \'game.exe\''),
-      now: define({}, 'number', 'The current time as a number. Subtract an earlier one to see how much time went by.', 'now()'),
+      now: define({}, 'number', 'The current time in milliseconds. Subtract an earlier one to see how much time went by.', 'now()'),
       hour: define({}, 'number', 'The hour of the day right now.', 'hour() >= 18'),
       minute: define({}, 'number', 'The minute of the hour right now.', 'minute() == 30'),
-      weekday: define({}, 'number', 'The day of the week right now, as a number.', 'weekday()')
+      weekday: define({}, 'number', 'The day of the week right now, from 0 for Sunday to 6 for Saturday.', 'weekday() == 6')
     }
   }
 ]

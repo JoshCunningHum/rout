@@ -237,8 +237,9 @@ export function problemsOf(graph: SpaceGraph, flow: Flow, reach: Reach, reachabl
       warn('startsAnother', short.id, `${nameOf(long)} starts with the same keys, and both can fire`)
       warn('startsAnother', long.id, `${nameOf(short)} is the start of these keys, and both can fire`)
     } else {
-      warn('sameInput', short.id, `This fires together with ${other(long)}`)
-      warn('sameInput', long.id, `This fires together with ${other(short)}`)
+      // The upper one comes first.
+      warn('sameInput', short.id, `Same input as ${other(long)}. When both can fire, only this one runs, since it's higher up`)
+      warn('sameInput', long.id, `Same input as ${other(short)}. When both can fire, only that one runs, since it's higher up`)
     }
   }
 
