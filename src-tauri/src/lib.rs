@@ -1,3 +1,10 @@
+mod apps;
+mod capture;
+mod detection;
+mod screenshots;
+#[cfg(target_os = "macos")]
+mod window_picture;
+
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 #[tauri::command]
 fn greet(name: &str) -> String {
@@ -17,7 +24,24 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_sql::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet])
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .manage(capture::Picker::default())
+        .invoke_handler(tauri::generate_handler![
+            greet,
+            apps::list_apps,
+            capture::list_screens,
+            capture::list_windows,
+            capture::pick,
+            capture::picker_setup,
+            capture::picker_picture,
+            capture::picker_ready,
+            capture::finish_pick,
+            screenshots::take_screenshot,
+            screenshots::screenshot_picture,
+            screenshots::delete_screenshots,
+            detection::test_detection,
+            detection::read_target
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

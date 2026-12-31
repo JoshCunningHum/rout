@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "picker",
+  "description": "Capability for the windows that pick on the screen. They only use rout's own commands",
+  "windows": [
+    "picker-*"
+  ],
+  "permissions": []
+}
