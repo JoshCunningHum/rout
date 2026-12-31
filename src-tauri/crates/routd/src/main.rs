@@ -5,6 +5,7 @@
 
 mod answer;
 mod command;
+mod log;
 mod pipe;
 mod process;
 mod search;
@@ -26,6 +27,8 @@ routd panic        Stop everything, like the panic key
 routd resume       Start again what that stopped
 routd status       Say how every space is doing, as JSON
 routd watch        The same again after each change
+routd log SPACE    What a space did, as JSON, and then what it does
+routd clear SPACE  Forget what a space did
 routd find-image   Find a picture on the screen
   --image FILE       What to find
   --tolerance N      How different it may be, from 0 (exact) to 100. 10 when missing
@@ -50,7 +53,7 @@ fn main() -> ExitCode {
             print!("{HELP}");
             return ExitCode::SUCCESS;
         }
-        Some("status" | "watch") => pipe::print(arguments),
+        Some("status" | "watch" | "log") => pipe::print(arguments),
         Some(_) => pipe::ask(arguments),
     }
     .unwrap_or_else(Answer::error);

@@ -3,10 +3,11 @@ use crate::{
     command::{Command, Result, Search, parse},
     pipe,
     search::{self, File, Live, Tools},
-    spaces::{Spaces, Status},
+    spaces::Spaces,
 };
 use interprocess::local_socket::{Stream, prelude::*};
 use screen::Screen;
+use serde::Serialize;
 use std::{
     io::Write,
     process::exit,
@@ -22,6 +23,8 @@ use std::{
 const IDLE_TIME: Duration = Duration::from_secs(10 * 60);
 /// How often `watch` writes an empty line, to notice that nobody listens anymore.
 const WATCH_TIME: Duration = Duration::from_secs(5);
+/// Between two parts of a log, so a busy space doesn't keep its reader busy too.
+const LOG_PAUSE: Duration = Duration::from_millis(100);
 
 /// What only the main thread can do, or has to know.
 enum Event {
@@ -87,6 +90,11 @@ fn handle(mut stream: Stream, events: &Sender<Event>, tools: &Tools, spaces: &Ar
             return;
         }
         Ok(Command::Watch) => return watch(&mut stream, spaces),
+        Ok(Command::Log(space)) => return log(&mut stream, spaces, &space),
+        Ok(Command::Clear(space)) => {
+            spaces.logs.clear(&space);
+            Ok(Answer::done())
+        }
         Ok(Command::Run(space, version)) => spaces.run(&space, &version).map(|()| Answer::done()),
         Ok(Command::Stop(space)) => {
             spaces.stop(&space);
@@ -104,8 +112,8 @@ fn handle(mut stream: Stream, events: &Sender<Event>, tools: &Tools, spaces: &Ar
     let _ = pipe::send(&mut stream, &answer.unwrap_or_else(Answer::error));
 }
 
-fn send_line(stream: &mut Stream, status: &Status) -> std::io::Result<()> {
-    let line = serde_json::to_string(status)?;
+fn send_line(stream: &mut Stream, value: &impl Serialize) -> std::io::Result<()> {
+    let line = serde_json::to_string(value)?;
     stream.write_all(format!("{line}\n").as_bytes())
 }
 
@@ -118,6 +126,23 @@ fn watch(stream: &mut Stream, spaces: &Spaces) {
         };
         if sent.is_err() {
             return;
+        }
+    }
+}
+
+fn log(stream: &mut Stream, spaces: &Spaces, id: &str) {
+    let mut place = None;
+    loop {
+        let batch = spaces.logs.next(id, &mut place, WATCH_TIME);
+        let sent = match &batch {
+            Some(batch) => send_line(stream, batch),
+            None => stream.write_all(b"\n"),
+        };
+        if sent.is_err() {
+            return;
+        }
+        if batch.is_some_and(|batch| !batch.is_full()) {
+            thread::sleep(LOG_PAUSE);
         }
     }
 }

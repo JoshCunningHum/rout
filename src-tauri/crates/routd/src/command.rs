@@ -13,6 +13,8 @@ pub enum Command {
     Resume,
     Status,
     Watch,
+    Log(String),
+    Clear(String),
     Search(Search),
 }
 
@@ -111,6 +113,9 @@ pub fn parse(arguments: &[String]) -> Result<Command> {
         ("resume", []) => return Ok(Command::Resume),
         ("status", []) => return Ok(Command::Status),
         ("watch", []) => return Ok(Command::Watch),
+        ("log", [space]) => return Ok(Command::Log(space.clone())),
+        ("clear", [space]) => return Ok(Command::Clear(space.clone())),
+        ("log" | "clear", _) => return Err(format!("{name} needs a space")),
         _ => {}
     }
     let mut options = Options::new(rest)?;

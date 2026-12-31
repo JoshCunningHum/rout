@@ -1,9 +1,9 @@
 //! Runs the spaces that are turned on: one script for each, as a child process. See docs/design/running.md.
 //!
 //! A script says how it's doing in lines on its standard output: `ready MODIFIERS KEY` with the panic key,
-//! `held 160,65` with what it holds down, `error TEXT` when a flow ends by a mistake, and `panic`.
+//! `held 160,65` with what it holds down, `error TEXT` when a flow ends by a mistake, `log` for log.rs, and `panic`.
 
-use crate::{command::Result, process};
+use crate::{command::Result, log::Logs, process};
 use serde::Serialize;
 use std::{
     collections::BTreeMap,
@@ -92,6 +92,8 @@ pub struct SpaceStatus {
 
 #[derive(Default)]
 pub struct Spaces {
+    /// These stay when a space stops.
+    pub logs: Logs,
     inner: Mutex<Inner>,
     changed: Condvar,
     /// Only one space is started or stopped at a time. The panic key doesn't wait for it.
@@ -131,6 +133,7 @@ impl Spaces {
         let script = match checked {
             Ok(script) => script,
             Err(error) => {
+                self.logs.say(id, "error", &error);
                 let mut inner = locked(&self.inner);
                 if inner.spaces.get(id).is_none_or(|space| space.run.is_none()) {
                     let space = Space::new(version, State::Failed, Some(error.clone()));
@@ -284,6 +287,7 @@ impl Spaces {
             if let Err(error) = &started {
                 space.state = State::Failed;
                 space.error = Some(error.clone());
+                self.logs.say(id, "error", error);
             }
             inner.spaces.insert(id.to_string(), space);
             self.tell(&mut inner);
@@ -398,6 +402,10 @@ impl Spaces {
     }
 
     fn hear(self: &Arc<Self>, id: &str, number: u64, line: &str) {
+        // By far the most lines, and nobody has to wait for them.
+        if let Some(rest) = line.strip_prefix("log ") {
+            return self.logs.hear(id, rest);
+        }
         let mut inner = locked(&self.inner);
         let inner = &mut *inner;
         let Some(space) = inner.spaces.get_mut(id) else {
@@ -414,6 +422,7 @@ impl Spaces {
                 });
                 if run.end.is_none() {
                     space.state = State::Running;
+                    self.logs.say(id, "info", "Running");
                 }
             }
             "held" => {
@@ -446,15 +455,28 @@ impl Spaces {
         process::release(&run.held);
         match run.end {
             Some(End::Stopped) => {
+                self.logs.say(id, "info", "Stopped");
                 inner.spaces.remove(id);
             }
-            Some(End::Suspended) => space.state = State::Suspended,
-            Some(End::Replaced) => space.state = State::Starting,
-            Some(End::Failed(error)) => space.fail(error),
-            None => space.fail(problem_in(problems).unwrap_or_else(|| match status.code() {
-                Some(code) => format!("It stopped by itself with code {code}"),
-                None => "It stopped by itself".to_string(),
-            })),
+            Some(End::Suspended) => {
+                self.logs.say(id, "warning", "Stopped by the panic key");
+                space.state = State::Suspended;
+            }
+            Some(End::Replaced) => {
+                self.logs.say(id, "info", "Restarting");
+                space.state = State::Starting;
+            }
+            end => {
+                let error = match end {
+                    Some(End::Failed(error)) => error,
+                    _ => problem_in(problems).unwrap_or_else(|| match status.code() {
+                        Some(code) => format!("It stopped by itself with code {code}"),
+                        None => "It stopped by itself".to_string(),
+                    }),
+                };
+                self.logs.say(id, "error", &error);
+                space.fail(error);
+            }
         }
         self.tell(&mut inner);
     }
