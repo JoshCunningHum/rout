@@ -1,6 +1,6 @@
 [package]
 name = "recorder"
-version = "0.1.0"
+version = "0.0.1"
 license = "GPL-2.0-or-later"
 description = "Listens to the mouse and keyboard while rout records"
 edition = "2024"

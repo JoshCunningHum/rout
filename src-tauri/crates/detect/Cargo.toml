@@ -1,6 +1,6 @@
 [package]
 name = "detect"
-version = "0.1.0"
+version = "0.0.1"
 license = "GPL-2.0-or-later"
 description = "Finds images and text on the screen for rout"
 edition = "2024"
