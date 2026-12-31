@@ -62,19 +62,24 @@ jobs:
 
       - name: Build the self-test
         run: bunx vite-node --config vitest.config.ts scripts/build-selftest.ts
-      - name: Load the self-test in AutoHotkey, without running it
+      - name: Run the self-test in AutoHotkey
         run: |
           $zip = "$env:RUNNER_TEMP\ahk.zip"
           Invoke-WebRequest 'https://github.com/AutoHotkey/AutoHotkey/releases/download/v2.0.36/AutoHotkey_2.0.36.zip' -OutFile $zip
           if ((Get-FileHash $zip).Hash -ne '1ee596f7ea09bef288de4576148b870ffc4a87927450efb0756e253d73fb545f') { throw "The AutoHotkey download isn't the file that was expected" }
           Expand-Archive $zip "$env:RUNNER_TEMP\ahk"
           $errors = "$env:RUNNER_TEMP\ahk-errors.txt"
-          $options = '/ErrorStdOut=UTF-8', '/Validate', '"src-tauri\target\selftest\rout-selftest.ahk"'
-          $ahk = Start-Process "$env:RUNNER_TEMP\ahk\AutoHotkey64.exe" $options -PassThru -NoNewWindow -RedirectStandardError $errors
-          # An error could open a window, which nobody can close here.
-          if (-not $ahk.WaitForExit(60000)) { $ahk.Kill(); throw 'AutoHotkey took too long' }
-          Get-Content $errors
-          if ($ahk.ExitCode -ne 0) { throw "The self-test doesn't load" }
+          $test = '"src-tauri\target\selftest\rout-selftest.ahk"'
+          # Loaded first, since an error could open a window, which nobody can close here.
+          foreach ($options in @('/ErrorStdOut=UTF-8', '/Validate', $test), @('/ErrorStdOut=UTF-8', $test, '--quiet')) {
+            $ahk = Start-Process "$env:RUNNER_TEMP\ahk\AutoHotkey64.exe" $options -PassThru -NoNewWindow -RedirectStandardError $errors
+            $isDone = $ahk.WaitForExit(120000)
+            Get-Content $errors
+            if (-not $isDone) { $ahk.Kill(); throw 'AutoHotkey took too long' }
+            if ('/Validate' -in $options -and $ahk.ExitCode -ne 0) { throw "The self-test doesn't load" }
+          }
+          Get-Content "$env:TEMP\rout-selftest.txt"
+          if ($ahk.ExitCode -ne 0) { throw 'The self-test found mistakes' }
 
       - run: bun scripts/licenses.ts
       - run: bun scripts/build-routd.ts --release
