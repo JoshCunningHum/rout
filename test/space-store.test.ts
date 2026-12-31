@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { folderPath, libraryTree } from '~/lib/spaces/library'
+import { folderPath, libraryTree, searchTree, type LibraryItem } from '~/lib/spaces/library'
 import { createLocalStore } from '~/lib/spaces/local-store'
 import { createNode } from '~/lib/nodes/registry'
 import { emptyGraph } from '~/lib/spaces/store'
@@ -60,6 +60,28 @@ describe('the sidebar tree', () => {
     expect(tree[1]!.children![0]!.children).toEqual([])
     expect(tree[0]!.children).toBeUndefined()
     expect(folderPath(library, inner.id).map(item => item.name)).toEqual(['B', 'D'])
+  })
+})
+
+describe('searching the sidebar', () => {
+  const space = (name: string): LibraryItem => ({ type: 'space', id: name, name, parentId: null })
+  const folder = (name: string, children: LibraryItem[]): LibraryItem => ({ type: 'folder', id: name, name, parentId: null, children })
+  const items = [folder('Games', [folder('Farm', [space('Water'), space('Harvest')]), space('Chess')]), space('Farm mail')]
+
+  it('keeps the folders around what matches', () => {
+    expect(searchTree(items, ' WATER ')).toEqual([folder('Games', [folder('Farm', [space('Water')])])])
+  })
+
+  it('keeps everything in a folder that matches', () => {
+    expect(searchTree(items, 'farm')).toEqual([
+      folder('Games', [folder('Farm', [space('Water'), space('Harvest')])]),
+      space('Farm mail')
+    ])
+  })
+
+  it('finds nothing, or shows everything without a text', () => {
+    expect(searchTree(items, 'zzz')).toEqual([])
+    expect(searchTree(items, '  ')).toBe(items)
   })
 })
 
