@@ -7,7 +7,7 @@ export type TriggerNode = Extract<CanvasNode, { waitTimeoutMS: number, kind: `tr
 
 export const isTrigger = (node: CanvasNode): node is TriggerNode => node.kind.startsWith('trigger')
 
-const isGuard = (node: CanvasNode | undefined) => node?.kind === 'if' || node?.kind === 'switch'
+export const isGuard = (node: CanvasNode | undefined) => node?.kind === 'if' || node?.kind === 'switch'
 
 // From top to bottom, as on the canvas. `at` is where a node is drawn.
 export function startingTriggers(

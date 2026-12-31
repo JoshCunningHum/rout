@@ -42,3 +42,18 @@ export function toNotation(press: KeyPress): string | null {
   const parts = [...others, ...shift, name ?? character]
   return parts.length > 1 || name ? `<${parts.join('-')}>` : character
 }
+
+// `g<C-s>` is two key presses: `g` and `<C-s>`.
+export const splitKeys = (keys: string): string[] => keys.match(/<[^<>\s]+>|\S/gu) ?? []
+
+// The same for every way to write a key press: `<c-S>` is `<C-s>`, and `<Return>` stays as it is.
+export function normalKey(press: string): string {
+  const parts = press.length > 2 && press.startsWith('<') && press.endsWith('>') ? press.slice(1, -1).split(/-(?=.)/) : [press]
+  const name = parts.pop()!
+  // Upper case on its own is Shift, but after a modifier it's the same key.
+  const key = parts.length || name.length > 1 ? name.toLowerCase() : name
+  return [...parts.map(part => part.toUpperCase()).sort(), key].join('-')
+}
+
+// The key itself, without what is held with it.
+export const bareKey = (press: string) => normalKey(press).split(/-(?=.)/).at(-1)!.toLowerCase()
