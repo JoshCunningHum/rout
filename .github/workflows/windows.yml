@@ -96,7 +96,7 @@ jobs:
           path: release/
           if-no-files-found: error
 
-      # After the upload, so there is something to look at when it fails.
+      # After the upload, so there is something to look at when one of these fails.
       - name: Check that a clean Windows has every DLL
         run: |
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
@@ -105,10 +105,52 @@ jobs:
             $dlls = & $dumpbin /nologo /dependents "src-tauri\target\release\$name" | Select-String '^\s+(\S+\.dll)$' | ForEach-Object { $_.Matches[0].Groups[1].Value }
             if (-not $dlls) { throw "dumpbin didn't list what $name needs" }
             Write-Host "${name}: $($dlls -join ', ')"
-            # The build machine has Visual C++, and other computers may not.
-            $dlls | Where-Object { $_ -match '^(vcruntime|msvcp|concrt|vcomp)' -or -not ($_ -like 'api-ms-win-*' -or (Test-Path "$env:SystemRoot\System32\$_")) } | ForEach-Object { "$name needs $_" }
+            # The build machine has the Visual C++ Runtime, and other computers may not. The installer asks for it, but only
+            # routd may need it.
+            $runtime = $dlls | Where-Object { $_ -match '^(vcruntime|msvcp|concrt|vcomp)' }
+            $system = $dlls | Where-Object { $_ -notin $runtime -and -not ($_ -like 'api-ms-win-*' -or (Test-Path "$env:SystemRoot\System32\$_")) }
+            if ($name -ne 'routd.exe') { $system = @($system) + @($runtime) }
+            $system | Where-Object { $_ } | ForEach-Object { "$name needs $_" }
           }
           if ($missing) { throw ($missing -join '; ') }
+
+          $hook = Get-Content src-tauri\windows\installer.nsh -Raw
+          $wanted = [int][regex]::Match($hook, 'VC_RUNTIME_MINOR (\d+)').Groups[1].Value
+          $url = [regex]::Match($hook, 'VC_RUNTIME_URL "([^"]+)"').Groups[1].Value
+          $linker = & $dumpbin /nologo /headers src-tauri\target\release\routd.exe | Select-String '14\.(\d+) linker version' | Select-Object -First 1
+          $built = [int]$linker.Matches[0].Groups[1].Value
+          Invoke-WebRequest $url -OutFile "$env:RUNNER_TEMP\vc_redist.exe"
+          $file = Get-Item "$env:RUNNER_TEMP\vc_redist.exe"
+          $signature = Get-AuthenticodeSignature $file
+          Write-Host "routd is built with 14.$built, the installer asks for 14.$wanted, and Microsoft has $($file.VersionInfo.FileVersion)"
+          if ($built -gt $wanted) { throw "Set VC_RUNTIME_MINOR in installer.nsh to $built" }
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notlike '*O=Microsoft Corporation*') { throw "$url isn't a file from Microsoft" }
+          if ($file.VersionInfo.FileMajorPart -ne 14 -or $file.VersionInfo.FileMinorPart -lt $wanted) { throw "$url is too old" }
+
+      - name: Install rout and start it
+        run: |
+          $setup = Get-Item release\*-setup.exe
+          $install = Start-Process $setup /S -PassThru
+          if (-not $install.WaitForExit(120000)) { $install.Kill(); throw 'The installer took too long' }
+          if ($install.ExitCode -ne 0) { throw "The installer ended with $($install.ExitCode)" }
+          $folder = "$env:LOCALAPPDATA\rout"
+          Get-ChildItem $folder -Recurse -File | ForEach-Object { "$($_.FullName.Substring($folder.Length + 1)) $($_.Length)" }
+
+          $tests = 'src-tauri\crates\routd\tests'
+          & "$folder\routd.exe" find-image --image "$tests\button.png" --in "$tests\game.png"
+          if ($LASTEXITCODE -ne 0) { throw "routd didn't find the image: $LASTEXITCODE" }
+          & "$folder\routd.exe" read-text --in "$tests\game.png"
+          if ($LASTEXITCODE -ne 0) { throw "routd couldn't read text: $LASTEXITCODE" }
+          & "$folder\routd.exe" quit
+
+          $app = Start-Process "$folder\rout.exe" -PassThru
+          Start-Sleep 20
+          $app.Refresh()
+          Get-ChildItem "$env:LOCALAPPDATA\com.joshcunninghum.rout\logs" -ErrorAction Ignore | Get-Content
+          if ($app.HasExited) { throw "rout closed by itself with $($app.ExitCode)" }
+          Write-Host "The window is called '$($app.MainWindowTitle)'"
+          if (-not $app.MainWindowTitle) { throw "rout didn't open a window" }
+          $app.Kill()
 
   release:
     if: github.ref_type == 'tag'
