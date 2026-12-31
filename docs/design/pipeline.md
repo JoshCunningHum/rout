@@ -47,8 +47,12 @@ Every output counts, including `failed` and `notFound`.
 An If or Switch with no input is reachable when it guards a trigger, directly or through others. Otherwise it gets the "not
 reachable" warning, like any other node.
 
-A Go to never changes how a flow starts. A trigger or guard with no incoming edge still starts its flow when a Go to
-targets it, and the flow that jumps there runs it as a mid-flow step.
+A Go to counts as a wire, also for [what starts a flow](./node-structure.md#triggers). A trigger that a flow jumps back to is
+therefore in the middle of that flow, and starts nothing. That gets the "not reachable" warning.
+
+A flow that leaves a function goes on at the call that entered it. One that started inside the function ends there.
+
+A guard that is off cuts off the trigger behind it, unless another guard still leads there.
 
 ### Trimming
 
@@ -70,8 +74,8 @@ A node with several ways in stays as long as one of them still works.
 
 ## Problems
 
-A problem has a `severity`, a `code`, a `message` and the `nodeId` it belongs to, so the editor can mark that node and
-list everything in one panel. **Errors** stop the space from running or being exported. **Warnings** don't.
+A problem has a `severity`, a `code`, a `message` and the `nodeId` or `variableId` it belongs to. Without either, it's about the
+space's settings. The editor marks the nodes, red for errors and amber for warnings, and lists everything in one menu. **Errors** stop the space from running or being exported. **Warnings** don't.
 
 | Severity | Problem |
 | --- | --- |
@@ -94,7 +98,16 @@ list everything in one panel. **Errors** stop the space from running or being ex
 | Warning | `runCommand` contains a variable |
 | Warning | A script node can bypass blocked keys or the click region |
 
-Errors only count on nodes that end up in the program, so an unfinished flow with no trigger doesn't block the rest.
+Errors only count on nodes that end up in the program, so an unfinished flow with no trigger doesn't block the rest. The list
+shows those last.
+
+- "Not reachable" is only in the list, and only for the first node of a loose flow.
+- A key that goes down counts as coming up when any reachable node lets go of it, also in another flow.
+
+::: info Not checked yet
+Blocked keys and script nodes that get around them, the click region, what a platform doesn't support, the resolution of an
+image, and triggers in other spaces. What they need isn't built yet.
+:::
 
 Nodes cut off by a disabled node are dimmed instead of getting a warning, since turning that node off was a choice.
 
@@ -140,25 +153,28 @@ classDiagram
     variables
   }
   class Entry {
+    nodeIds
     trigger
     guard?
-    firstStep
+    first
   }
   class Step {
     id
-    nodeId
+    nodeIds
     action
     next: per output
+    functionId?
   }
   class ProgramFunction {
-    entryPoints
-    exitPoints
+    entries: per input
   }
   class Problem {
     severity
     code
     message
-    nodeId
+    nodeId?
+    variableId?
+    counts
   }
   class Analysis
   Analysis *-- "0..1" Program
@@ -166,11 +182,16 @@ classDiagram
   Program *-- "1..*" Entry
   Program *-- "*" Step
   Program *-- "*" ProgramFunction
-  ProgramFunction *-- "*" Step
 ```
 
 A program is only steps and links. Translators never see groups, switches or wires, so a new editor feature doesn't have
-to change every translator. Each step keeps the `nodeId` it came from, for logs and for highlighting the running node.
+to change every translator. Each step keeps the ids of the nodes it came from, for logs and for highlighting the running node.
+
+- **Next** is another step, an exit of the function around it, or nothing, which ends the flow.
+- **A trigger as a step** is in the middle of a flow, which waits there.
+- **A call** is a step too, also for a function box that runs in place. It names the function and the input.
+- **The value of a Switch** is worked out once and shared by its branches, so `random()` gives all of them the same number.
+- **A guard** is one condition. A lower output of an If also needs the rows above it to fail.
 
 There is no program when there are errors, or when nothing is reachable.
 

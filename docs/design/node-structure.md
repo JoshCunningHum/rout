@@ -8,8 +8,8 @@ The types are in `app/types/space.ts`, the shared constants in `app/constants/no
 
 ::: warning Ahead of the code
 The code has the nodes in [Actions](./actions.md), plus If, Switch, Loop, Go to, End, groups, functions,
-calls and comments. [Formulas](./values.md) are saved as the text you typed. Conditions are
-already checked for mistakes (`app/lib/formula/`), but nothing is saved as a tree yet.
+calls and comments. [Formulas](./values.md) are saved as the text you typed. They
+become trees in the [program](./pipeline.md#program). Turning that into a script comes later.
 :::
 
 ## Space
@@ -242,6 +242,9 @@ What leads into a trigger decides what it does:
 A space can have as many triggers as needed. The editor lists every trigger that starts a flow, and picking one moves the
 canvas to it. The list shows the trigger's `label`, or its keys or button when it has none.
 A Go to counts as a wire here. The sidebar shows how many there are next to each space.
+
+What a disabled node cuts off is dimmed like the node itself. `P`, or the button in the toolbar, lists the
+[problems](./pipeline.md#problems) of the space, and picking one moves the canvas to it.
 
 ### Guards
 

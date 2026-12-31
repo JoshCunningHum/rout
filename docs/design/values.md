@@ -84,6 +84,9 @@ $area + [-5, -5, 5, 5]
 
 `from` can be left out. See [Positions](./windows-and-screens.md#positions).
 
+`?` in the editor opens a list of all of them, with what they do and an example. Those texts are in
+`app/lib/formula/functions.ts`.
+
 Functions return a new value and never change a variable. Only Set Var does. To add to a list, set
 `$list` to `push($list, 5)`.
 
@@ -97,7 +100,8 @@ Some useful combinations:
 
 The field works like a code editor:
 
-- `$` lists the space's variables, and letters list the functions. Each suggestion shows its type.
+- `$` lists the space's variables, and letters list the functions. Each suggestion shows its type, and a box
+  next to the list says what the highlighted function does.
 - Inside a function, a hint shows its parameters.
 - Mistakes are underlined while typing, with the reason.
 - Types that fit the field are listed first. A `wait` offers numbers before text.
@@ -112,11 +116,13 @@ the reason, and the node gets a red mark.
 - A case of a Switch has to give the same type as the Switch's value.
 - "Save … to" needs a variable of the type that is saved.
 - A variable's name has letters, digits and `_`, doesn't start with a digit, and is used once.
-- Something empty isn't marked, so a new node doesn't start out with errors.
+- Something empty isn't marked in the form. On the canvas, a field that is needed gets marked once the node isn't
+  selected anymore.
 
 ## How it's stored
 
-A formula is saved as a tree, not as the text you typed. `$health < $threshold * 2` becomes:
+A space keeps formulas as the text you typed, so spaces and brackets stay as they were. In the
+[program](./pipeline.md#program) each one is a tree (`app/lib/analyzer/values.ts`). `$health < $threshold * 2` becomes:
 
 ```mermaid
 flowchart TD
@@ -132,11 +138,13 @@ flowchart TD
 | `variable` | `variableId` |
 | `operation` | `operator`, `operands` |
 | `call` | `function`, `args` |
-| `condition` | A [condition](./conditions.md), giving true or false |
 
-- Variables are saved by id, so renaming one updates every formula that shows it.
+- Renaming a variable changes `$old` to `$new` in every formula of the space, in the same undo step. That happens when you
+  leave the name field, and not with a name that is taken or can't be used. `'$old'` in quotes stays.
+- In the tree, variables have their id instead of their name.
+- `[40, 80]` is a call to `position` where one is needed, and to `list` elsewhere.
 - Each [translator](./pipeline.md#translators) writes the tree in its own language, so nothing depends on AHK's syntax.
-- Text that isn't a valid formula yet is kept as a draft in the field, and the node counts as having an error.
+- Text that isn't a valid formula yet is saved too, and the node counts as having an error.
 
 ## When it runs
 
