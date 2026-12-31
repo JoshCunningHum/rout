@@ -52,7 +52,7 @@ describe('why a space can\'t run', () => {
   it.each([
     [[wait()], 'Add a trigger to start a flow.'],
     [[key, wait({ ms: draft('$gone') })], /gone/],
-    [[key, node('killProcess', 'w', { match: { compare: 'equals', text: 'a.exe' } })], 'This can\'t be translated yet.']
+    [[key, node('script', 'w', { code: '#HotIf' })], /^A script node can't have hotkeys/]
   ] as [CanvasNode[], string | RegExp][])('says it in one line', (nodes, reason) => {
     expect(reasonFor(nodes)).toMatch(reason)
   })

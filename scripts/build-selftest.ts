@@ -6,6 +6,7 @@ import { SCRIPT_SETTINGS } from '../app/constants/script-settings'
 import type { Program } from '../app/lib/analyzer/program'
 import { optimize } from '../app/lib/analyzer/optimize'
 import { operation, literal, toValue } from '../app/lib/analyzer/values'
+import { newSchedule } from '../app/lib/nodes/schedule'
 import { draft } from '../app/lib/nodes/values'
 import { ahk } from '../app/lib/translators/ahk'
 import { HEADER, RUNTIME } from '../app/lib/translators/ahk/bundle'
@@ -67,12 +68,39 @@ const key = (id: string, keys: string, waitTimeoutMS = -1): Spec => [id, 'trigge
 const triggers = translated(programOf([
   key('start', '<F24>'), log('a'), key('again', '<F24>', 2000), log('b'), key('late', '<F23>', 100), log('c'),
   ['guard', 'if', rows('$n == 1')], key('one', '<F22>'), log('first'), key('two', '<F22>'), log('second'),
+  key('short', '<F13>'), log('shortLog', '\'short\''), key('long', '<F13><F14>'), log('longLog', '\'long\''), key('longer', '<F13><F15><C-F16>'), log('longerLog', '\'longer\''),
+  key('ask', '<F17>'), key('both', '<F18><F19>', 2000), log('bothLog', '\'both\''),
+  ['clock', 'if', rows('$n == 5')], ['time', 'triggerTime', { schedule: { ...newSchedule(), every: { amount: 1, unit: 'seconds' } } }], log('timeLog', '\'time\''),
   key('forever', '<F21>'), log('loop'), ['hold', 'pressKeys', { keys: '<F20>', mode: 'down' }],
   ['repeat', 'loop', { repeat: { kind: 'forever', count: draft('1'), condition: { kind: 'formula', value: draft('true') } } }], ['rest', 'wait', { ms: draft('10') }]
 ], [
   'start > a', 'a > again', 'again > b', 'b > late', 'late > c', 'guard.r0 > one', 'one > first', 'two > second',
+  'short > shortLog', 'long > longLog', 'longer > longerLog', 'ask > both', 'both > bothLog', 'clock.r0 > time', 'time > timeLog',
   'forever > loop', 'loop > hold', 'hold > repeat', 'repeat.body > rest', 'rest > repeat'
 ], { variables: [N] }), 'Triggers').replace(`class ${classNameOf('Triggers')} {`, 'class TriggerSpace {')
+
+const position = { x: 1, y: 2, origin: { kind: 'window' as const } }
+const scripts = translated(programOf([
+  key('start', '<F24>'),
+  ['script', 'script', { code: `vars.n += 2
+vars.text := "
+(
+two
+lines
+)"
+if !vars.on
+  vars.on := true
+vars.spot := RoutPosition(3, 4)
+vars.items := [1, 2]
+vars.tint := "#ff8800"` }],
+  log('all', '$n + \' \' + $text + \' \' + $on + \' \' + $spot + \' \' + length($items) + \' \' + $tint')
+], ['start > script', 'script > all'], {
+  variables: [
+    { ...N, initial: 10 }, { id: 'text', name: 'text', type: 'text', initial: '' }, { id: 'on', name: 'on', type: 'boolean', initial: false },
+    { id: 'spot', name: 'spot', type: 'position', initial: position }, { id: 'items', name: 'items', type: 'list', initial: [] },
+    { id: 'tint', name: 'tint', type: 'color', initial: '#000000' }
+  ]
+}), 'Scripts').replace(`class ${classNameOf('Scripts')} {`, 'class ScriptSpace {')
 
 // Keys
 
@@ -96,6 +124,7 @@ const script = `${[
   readFileSync(join(import.meta.dirname, 'selftest.ahk'), 'utf8').trim(),
   formulas,
   triggers,
+  scripts,
   ...flows.map(flow => flow.code),
   RUNTIME
 ].join('\n\n')}\n`

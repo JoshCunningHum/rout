@@ -1,3 +1,12 @@
+; A space with safety settings.
+class SelfTestSafe {
+  static title := "Safe"
+  static region := ""
+  static unexpected := "something else"
+  static ClickRegion() => this.region
+  static IsUnexpected(title) => RoutScreen.MatchesAny(title, [["startsWith", this.unexpected, false]])
+}
+
 ; Checks on Windows what the tests on a Mac can't. Built by scripts/build-selftest.ts, which adds the runtime
 ; and the cases. It only types and clicks in its own window, and writes one report to the temporary folder.
 class SelfTest {
@@ -45,7 +54,7 @@ class SelfTest {
   static Run() {
     ; Errors go to the report instead of a notification.
     Rout.DefineProp("Report", { Call: (self, what, problem) => SelfTest.problems.Push(what ": " (problem is Error ? problem.Message : "?")) })
-    SetTimer () => SelfTest.Finish("It took too long and was stopped"), -90000
+    SetTimer () => SelfTest.Finish("It took too long and was stopped"), -120000
     SelfTest.Say("AutoHotkey " A_AhkVersion ", " (A_PtrSize * 8) " bit, Windows " A_OSVersion ", " MonitorGetCount() " screens")
     Rout.Start([TriggerSpace], "^!F11")
     SelfTest.Attempt("Formulas", SelfTestFormulas)
@@ -56,6 +65,9 @@ class SelfTest {
     SelfTest.Attempt("Screens", () => SelfTest.Screens())
     SelfTest.Attempt("Window", () => SelfTest.Window())
     SelfTest.Attempt("Options", () => SelfTest.Options())
+    SelfTest.Attempt("Programs", () => SelfTest.Programs())
+    SelfTest.Attempt("Script nodes", () => SelfTest.Scripts())
+    SelfTest.Attempt("Files", () => SelfTest.Files())
     SelfTest.Attempt("routd", () => SelfTest.Routd())
     SelfTest.Finish()
   }
@@ -95,6 +107,40 @@ class SelfTest {
     SendLevel 0
   }
 
+  static Sequence(name, keys, expected) {
+    SelfTest.SendLater(keys)
+    Sleep 1500
+    SelfTest.Trace(name, expected)
+  }
+  static SendLater(keys) {
+    for index, key in keys
+      SelfTest.Later(100 * index, SelfTest.Send.Bind(SelfTest, key))
+  }
+
+  static Times() {
+    TriggerSpace.v_n := 5
+    Sleep 2500
+    TriggerSpace.v_n := 0
+    trace := Trim(TriggerSpace.v_trace)
+    SelfTest.Expect("Every second, while its guard holds: " trace, trace = "time time" || trace = "time time time", true)
+    TriggerSpace.v_trace := ""
+
+    soon := DateAdd(A_Now, 2, "Seconds")
+    from := Rout.Ticks()
+    SelfTest.Expect("A flow waits for a time", SelfTest.NewFlow().WaitForTime({ once: soon }, 4000), true)
+    took := Rout.Ticks() - from
+    SelfTest.Expect("It took " Round(took) " ms", took > 900 && took < 2200, true)
+    SelfTest.Expect("A time that is over", SelfTest.NewFlow().WaitForTime({ once: "20200101000000" }, -1), false)
+    SelfTest.Expect("A time that doesn't come soon enough", SelfTest.NewFlow().WaitForTime({ every: 60000 }, 50), false)
+
+    ; Today's is over, or it would be tomorrow.
+    past := FormatTime(DateAdd(A_Now, -2, "Minutes"), "HHmm")
+    later := RoutClock({ daily: past, days: "1234567" })
+    SelfTest.Expect("The next day", later.next > A_Now && DateDiff(later.next, A_Now, "Minutes") >= 1430, true)
+    weekday := RoutClock({ daily: past, days: FormatTime(A_Now, "WDay") })
+    SelfTest.Expect("The same day next week", DateDiff(weekday.next, A_Now, "Days") >= 6, true)
+  }
+
   ; A flow pauses whatever started it, also this test. Only a timer gets in between.
   static Later(ms, action) => SetTimer(action, -ms)
 
@@ -121,6 +167,20 @@ class SelfTest {
     SendEvent "{F22}"
     Sleep 100
     SelfTest.Trace("Keys sent by a script start nothing", "")
+
+    SelfTest.Sequence("Two keys in a row", ["{F13}", "{F14}"], "long")
+    SelfTest.Sequence("Three keys, with a modifier", ["{F13}", "{F15}", "^{F16}"], "longer")
+    SelfTest.Later(600, () => SelfTest.Trace("A short sequence waits for a longer one", ""))
+    SelfTest.Sequence("The short one runs after the pause", ["{F13}"], "short")
+    SelfTest.Sequence("A wrong key ends a sequence, and starts its own trigger", ["{F13}", "{F22}"], "short second")
+    SelfTest.Sequence("A sequence can start again", ["{F13}", "{F13}", "{F14}"], "short long")
+    SelfTest.Sequence("Without its modifier, the last key is a wrong one", ["{F13}", "{F15}", "{F16}"], "short")
+    SelfTest.SendLater(["{F18}", "{F19}"])
+    SelfTest.Send("{F17}")
+    Sleep 600
+    SelfTest.Trace("A flow waits for a sequence", "both")
+
+    SelfTest.Attempt("Times", () => SelfTest.Times())
 
     SelfTest.Later(100, () => SelfTest.Send("{F21}"))
     SelfTest.Later(200, () => SelfTest.Expect("A running flow holds its key", RoutInput.held.Has("F20"), 1))
@@ -185,6 +245,8 @@ class SelfTest {
       SelfTest.Expect("The color under the mouse", RoutScreen.PixelColor(center) ~= "^#[\da-f]{6}$", 1)
       SelfTest.Expect("The active window by its title", RoutScreen.IsActive([{ title: ["startsWith", "ROUT self", false] }]), true)
       SelfTest.Expect("Another title", RoutScreen.IsActive([{ title: ["equals", "rout", false] }]), false)
+      SelfTest.Attempt("Pixels", () => SelfTest.Pixels(center))
+      SelfTest.Attempt("Focus", () => SelfTest.Focus(box))
     }
     box.Destroy()
     SelfTest.Attempt("Mouse", () => SelfTest.Mouse())
@@ -197,6 +259,44 @@ class SelfTest {
     }
   }
 
+  static Pixels(center) {
+    flow := SelfTest.NewFlow()
+    color := RoutScreen.PixelColor(center)
+    ; Another one that differs by 3 of 765, which is 0.39 %.
+    near := "#"
+    loop 3 {
+      part := RoutValue.PartOfColor(color, A_Index)
+      near .= Format("{:02x}", part > 0 ? part - 1 : part + 1)
+    }
+    SelfTest.Expect("The same color", RoutValue.Text(RoutScreen.FindPixel(flow, center, color, 0, 0).at), RoutValue.Text(center))
+    SelfTest.Expect("A color that is close", RoutScreen.FindPixel(flow, center, near, 0.4, 0) != "", true)
+    SelfTest.Expect("A color that isn't close enough", RoutScreen.FindPixel(flow, center, near, 0.3, 0), "")
+    from := Rout.Ticks()
+    RoutScreen.FindPixel(flow, center, near, 0, 120)
+    took := Rout.Ticks() - from
+    SelfTest.Expect("Waiting for a color, took " Round(took), took >= 120 && took < 200, true)
+  }
+
+  static Focus(box) {
+    flow := SelfTest.NewFlow()
+    other := Gui("+AlwaysOnTop -DPIScale", "rout other window")
+    other.Show("x0 y0 w200 h100")
+    WinWaitActive(other.Hwnd, , 3)
+    RoutWindow.Focus(flow, [{ title: ["equals", "not there", false] }, { title: ["equals", "Rout self-test", false], class: ["contains", "gui", false] }], 0)
+    SelfTest.Expect("Focus the second way to find a window", WinActive("A"), box.Hwnd)
+    RoutWindow.Focus(flow, [{ title: ["equals", "rout other window", true] }], 0)
+    SelfTest.Expect("Focus another window", WinActive("A"), other.Hwnd)
+    SelfTest.Fails("A window that isn't there", () => RoutWindow.Focus(flow, [{ title: ["equals", "not there", false] }], 60))
+    SelfTest.Expect("The same with something connected to Failed", flow.Attempt(RoutWindow, "Focus", flow, [{ title: ["equals", "not there", false] }], 0), false)
+    WinGetPos , , &width, &height, box.Hwnd
+    box.Move((A_ScreenWidth - width) // 2, (A_ScreenHeight - height) // 2)
+    RoutWindow.FocusScreen(flow, "main")
+    SelfTest.Expect("Focus the main screen", WinActive("A"), box.Hwnd)
+    SelfTest.Fails("A screen that isn't there", () => RoutWindow.FocusScreen(flow, "not there"))
+    other.Destroy()
+    WinActivate box.Hwnd
+  }
+
   ; In an empty window, which writes down what it gets.
   static Mouse() {
     box := Gui("+AlwaysOnTop -DPIScale", "rout self-test")
@@ -205,11 +305,9 @@ class SelfTest {
     if !WinWaitActive(box.Hwnd, , 3)
       throw Error("The window of the self-test didn't get the focus, so the mouse wasn't used")
     log := [], moves := 0, wheel := ""
-    ; Otherwise a press is missed when it comes right after a move.
-    Thread "Interrupt", 0
-    handlers := Map(0x200, Moved, 0x201, Pressed, 0x202, Released, 0x20A, Turned, 0x20E, Turned)
-    for message, handler in handlers
-      OnMessage(message, handler)
+    ; OnMessage misses a press that comes right after a move. This sees every message of the window.
+    watcher := CallbackCreate(Watch, "Fast", 6)
+    DllCall("comctl32\SetWindowSubclass", "Ptr", box.Hwnd, "Ptr", watcher, "UPtr", 1, "UPtr", 0)
     flow := SelfTest.NewFlow()
     client := Buffer(8, 0)
     DllCall("ClientToScreen", "Ptr", box.Hwnd, "Ptr", client)
@@ -238,10 +336,22 @@ class SelfTest {
     Check("A glide", () => flow.GlideTo(At(333, 222), 200, 500), "", 200, 260, 20)
     SelfTest.Expect("Where the glide ends", RoutValue.Text(RoutScreen.Mouse()), RoutValue.Text(RoutScreen.OnDesktop(At(333, 222))))
 
-    for message, handler in handlers
-      OnMessage(message, handler, 0)
-    Thread "Interrupt", 17
+    ; Only the left half may be clicked.
+    SelfTestSafe.region := RoutRegion(left, top, left + 350, top + 400)
+    safe := RoutFlow({ space: SelfTestSafe, trigger: { first: "" }, isRunning: false })
+    Check("A click in the click region", () => safe.Click("LButton", 1, At(100, 100)), "down 100 100, up 100 100", 0, 500, 0)
+    Check("A click outside of it", () => safe.Click("LButton", 2, At(500, 100)), "", 0, 500, 0)
+    Check("A drag that would end outside", () => safe.Drag("LButton", At(100, 100), At(500, 100)), "", 0, 500, 0)
+    Check("A button that goes down outside", () => safe.ButtonDown("LButton", At(500, 100)), "", 0, 500, 0)
+    SelfTestSafe.unexpected := "ROUT self"
+    SelfTest.Fails("A click with an unexpected window", () => safe.Click("LButton", 1, At(100, 100)))
+    SelfTest.Fails("It can't be caught", () => safe.Attempt(safe, "CheckWindow"))
+    SelfTestSafe.unexpected := "something else"
+    safe.CheckWindow()
+
+    DllCall("comctl32\RemoveWindowSubclass", "Ptr", box.Hwnd, "Ptr", watcher, "UPtr", 1)
     box.Destroy()
+    CallbackFree watcher
 
     Check(name, action, expected, atLeast, atMost, fewestMoves) {
       if !WinActive(box.Hwnd)
@@ -260,19 +370,17 @@ class SelfTest {
       SelfTest.Expect(name ": time", took >= atLeast && took <= atMost, true)
       SelfTest.Expect(name ": moves", moves >= fewestMoves, true)
     }
-    Moved(*) {
-      moves += 1
-    }
-    Pressed(wide, long, *) {
-      log.Push("down " Place(long))
-    }
-    Released(wide, long, *) {
-      log.Push("up " Place(long))
-    }
-    Turned(wide, *) {
-      amount := wide >> 16 & 0xFFFF
-      wheel .= (amount > 0x7FFF ? amount - 0x10000 : amount) " "
-      return 0
+    Watch(id, message, wide, long, *) {
+      switch message {
+        case 0x200: moves += 1
+        case 0x201: log.Push("down " Place(long))
+        case 0x202: log.Push("up " Place(long))
+        case 0x20A, 0x20E:
+          amount := wide >> 16 & 0xFFFF
+          wheel .= (amount > 0x7FFF ? amount - 0x10000 : amount) " "
+          return 0
+      }
+      return DllCall("comctl32\DefSubclassProc", "Ptr", id, "UInt", message, "Ptr", wide, "Ptr", long, "Ptr")
     }
     Place(long) => (long & 0xFFFF) " " (long >> 16 & 0xFFFF)
   }
@@ -297,6 +405,122 @@ class SelfTest {
     }
     values := RoutTool.ValuesIn("found=1`ntext=C:\\new\nline=2`n")
     SelfTest.Expect("An answer of routd", values["text"], "C:\new`nline=2")
+  }
+
+  ; Only things that end by themselves, or that this started.
+  static Programs() {
+    flow := SelfTest.NewFlow()
+    Output := (shell, command, wait := -1) => RoutProgram.Command(flow, shell, command, true, wait, true)
+    SelfTest.Formula("What PowerShell writes", () => Output("powershell", "Write-Output 'a `"b`" é 😀'"), 'a "b" é 😀')
+    SelfTest.Formula("What cmd writes", () => Output("cmd", 'echo a "b c" & echo d'), 'a "b c" `r`nd')
+    SelfTest.Formula("More than a pipe holds", () => StrLen(Output("powershell", "'x' * 200000")), 200000)
+    SelfTest.Fails("A command that fails", () => Output("cmd", "exit 3"))
+    SelfTest.Fails("Two lines for cmd", () => Output("cmd", "echo a`necho b"))
+    from := Rout.Ticks()
+    SelfTest.Fails("A command that takes too long", () => Output("cmd", "ping -n 20 127.0.0.1", 500))
+    SelfTest.Expect("It was ended in time", Rout.Ticks() - from < 1500, true)
+    Sleep 100
+    SelfTest.Expect("Nothing it started is left", ProcessExist("ping.exe"), 0)
+    from := Rout.Ticks()
+    RoutProgram.Command(flow, "cmd", "ping -n 2 127.0.0.1", true, 0, false)
+    SelfTest.Expect("A command that isn't waited for", Rout.Ticks() - from < 500, true)
+
+    file := A_Temp "\rout self-test arguments.txt"
+    if FileExist(file)
+      FileDelete file
+    code := "[IO.File]::WriteAllLines('" file "', [string[]]$args)"
+    script := A_Temp "\rout self-test.ps1"
+    if FileExist(script)
+      FileDelete script
+    FileAppend code, script
+    args := ["two words", 'a "quote"', "C:\folder\", "&calc"]
+    RoutProgram.Open(flow, "powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, args*], A_Temp, true)
+    SelfTest.Expect("Open a program with arguments, and wait", RTrim(FileRead(file, "UTF-8"), "`r`n"), RoutValue.Join(args, "`r`n"))
+    FileDelete file
+    FileDelete script
+    SelfTest.Fails("A program that isn't there", () => RoutProgram.Open(flow, "C:\not there.exe", [], "", false))
+    SelfTest.Fails("Quotes for a batch file", () => RoutProgram.Open(flow, "C:\a.bat", ['" & calc'], "", false))
+    for url in ["file:///C:/Windows", "calc.exe", "javascript:alert(1)", "https://", "http://a`nb"]
+      SelfTest.Fails("The address " url, RoutProgram.OpenUrl.Bind(RoutProgram, url))
+
+    copy := A_Temp "\rout-selftest-ping.exe"
+    FileCopy A_WinDir "\System32\PING.EXE", copy, true
+    loop 3
+      Run '"' copy '" -n 60 127.0.0.1', , "Hide"
+    Sleep 300
+    RoutProgram.Close("equals", "ROUT-selftest-ping.exe", false)
+    Sleep 200
+    count := 0
+    for process in RoutProgram.All()
+      count += process.name = "rout-selftest-ping.exe"
+    SelfTest.Expect("Close the first one", count, 2)
+    RoutProgram.Close("contains", "out-selftest-pin", true)
+    Sleep 200
+    SelfTest.Expect("Close every one", ProcessExist("rout-selftest-ping.exe"), 0)
+    SelfTest.Fails("Close a program that isn't running", () => RoutProgram.Close("equals", "rout-selftest-ping.exe", false))
+    SelfTest.Fails("Close a program without a name", () => RoutProgram.Close("contains", "", true))
+    FileDelete copy
+  }
+
+  static Scripts() {
+    start := { space: ScriptSpace, trigger: ScriptSpace.triggers[1], isRunning: false }
+    SelfTest.problems := []
+    RoutFlow(start).Run()
+    SelfTest.Expect("What a script node changed", Trim(ScriptSpace.v_trace), "12 two`nlines true (3, 4) 2 #ff8800")
+    SelfTest.Expect("Mistakes in it", SelfTest.problems.Length ? SelfTest.problems[1] : "", "")
+    for name, value in Map("n", "x", "on", 5, "items", Map(), "spot", 1, "tint", "red")
+      SelfTest.Fails("The wrong type for vars." name, ((name, value) => ScriptSpace.vars.%name% := value).Bind(name, value))
+  }
+
+  ; In a new folder of its own.
+  static Files() {
+    home := A_Temp "\rout self-test " A_TickCount
+    RoutFile.CreateFolder(home "\a\b")
+    SelfTest.Expect("Create folders", DirExist(home "\a\b") != "", true)
+    file := home "\a\one.txt"
+    RoutFile.Write(file, "é 😀`n", false)
+    RoutFile.Write(file, "two", true)
+    SelfTest.Expect("Write and add", RoutFile.Read(file), "é 😀`ntwo")
+    RoutFile.Write(file, "new", false)
+    SelfTest.Expect("Replace what's in it", RoutFile.Read(file), "new")
+    for encoding in ["UTF-8", "UTF-16", "UTF-8-RAW", "CP1252"] {
+      other := home "\" encoding ".txt"
+      FileAppend "é1", other, encoding
+      ; The last one depends on the language of Windows.
+      if encoding != "CP1252" || DllCall("GetACP") = 1252
+        SelfTest.Formula("Read " encoding, RoutFile.Read.Bind(RoutFile, other), "é1")
+    }
+    FileAppend "", home "\empty.txt"
+    SelfTest.Formula("Read an empty file", () => RoutFile.Read(home "\empty.txt"), "")
+
+    RoutFile.Copy(file, home "\two.txt", false)
+    SelfTest.Expect("Copy a file", RoutFile.Read(home "\two.txt"), "new")
+    SelfTest.Fails("Copy over something", () => RoutFile.Copy(file, home "\two.txt", false))
+    RoutFile.Write(file, "newer", false)
+    RoutFile.Copy(file, home "\two.txt", true)
+    SelfTest.Expect("Copy over something that may go", RoutFile.Read(home "\two.txt"), "newer")
+    RoutFile.Move(home "\two.txt", home "\a\b", false)
+    SelfTest.Expect("Move a file to a folder", FileExist(home "\a\b\two.txt") != "" && !FileExist(home "\two.txt"), true)
+    RoutFile.Copy(home "\a", home "\c", false)
+    SelfTest.Expect("Copy a folder", FileExist(home "\c\b\two.txt") != "", true)
+    RoutFile.Move(home "\c", home "\d", false)
+    SelfTest.Expect("Move a folder", FileExist(home "\d\b\two.txt") != "" && !FileExist(home "\c"), true)
+    SelfTest.Fails("A folder into itself", () => RoutFile.Copy(home "\a", home "\a\b\a", false))
+    SelfTest.Fails("A file onto itself", () => RoutFile.Move(file, home "\a\b\..\ONE.txt", true))
+    SelfTest.Expect("It's still there", RoutFile.Read(file), "newer")
+
+    RoutFile.Delete(home "\a\b\..\one.txt", true)
+    SelfTest.Expect("Delete a file", FileExist(file), "")
+    RoutFile.Delete(home "\a", false)
+    SelfTest.Expect("A folder goes to the Recycle Bin", FileExist(home "\a"), "")
+    for path in ["", "  ", "a.txt", "..\a.txt", home "\*", home "\?.txt", "\\.\C:", "C:", "\Windows", home "\not there"]
+      SelfTest.Fails("Delete " path, RoutFile.Delete.Bind(RoutFile, path, false))
+    ; Only looks at the path, so nothing can go wrong here.
+    for path in ["C:\", "C:/", "c:\Windows\..", "\\server\share\", "\\server"]
+      SelfTest.Expect("A whole drive: " path, RoutFile.IsDrive(RoutFile.Exact(path)) > 0, true)
+    SelfTest.Expect("Not a whole drive", RoutFile.IsDrive(RoutFile.Exact(home)), 0)
+    RoutFile.Delete(home, true)
+    SelfTest.Expect("Delete a folder", FileExist(home), "")
   }
 
   ; Asks for something it doesn't know, so nothing on the screen is looked at.

@@ -247,8 +247,8 @@ describe('calls', () => {
     expect(wires({ a, b, c, d, f, use: use.id })).toEqual(['a>use.in', 'b>c', 'c>f.out', 'f.in>b', 'use.out>d'])
     expect((editor.nodes.get(jump) as NodeOf<'goTo'>).target?.nodeId).toBe(use.id)
     expect(use.position).toEqual({ x, y })
-    expect(editor.boxes.get(f)).toMatchObject({ x, y: y + 80 })
-    expect(editor.positions.get(b)!.y).toBe(80)
+    expect(editor.boxes.get(f)).toMatchObject({ x, y: y + 110 })
+    expect(editor.positions.get(b)!.y).toBe(110)
     // Nothing left to replace.
     expect(editor.isUsedOutside(f)).toBe(false)
   })

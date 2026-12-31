@@ -3,6 +3,7 @@ import { SCRIPT_SETTINGS } from '~/constants/script-settings'
 import { optimize } from '~/lib/analyzer/optimize'
 import { toCondition, toValue } from '~/lib/analyzer/values'
 import { FUNCTIONS } from '~/lib/formula/functions'
+import { newSchedule } from '~/lib/nodes/schedule'
 import { draft, emptyCondition } from '~/lib/nodes/values'
 import { ahk } from '~/lib/translators/ahk'
 import { RUNTIME } from '~/lib/translators/ahk/bundle'
@@ -138,11 +139,44 @@ describe('steps', () => {
     ['log', { message: draft('1') }, ['return ""']],
     ['setVariable', { variableId: 'n', value: draft('5') }, ['this.v_n := 5', 'return ""']],
     ['triggerKey', { keys: '<C-a>', waitTimeoutMS: 2000 }, ['return flow.WaitFor("^a", 2000) ? "" : ""']],
+    ['triggerKey', { keys: 'g<C-d>', waitTimeoutMS: -1 }, ['return flow.WaitFor("g", -1, , , ["^d"]) ? "" : ""']],
+    ['triggerTime', { schedule: { ...newSchedule(), every: { amount: 2, unit: 'minutes' } }, waitTimeoutMS: 500 },
+      ['return flow.WaitForTime({ every: 120000 }, 500) ? "" : ""']],
     ['triggerMouse', { button: 'left', modifiers: [], where: 'outside', range: draft('[0, 0, 5, 5]'), waitTimeoutMS: -1 },
       ['return flow.WaitFor("LButton", -1, RoutRegion(0, 0, 5, 5), false) ? "" : ""']],
     ['detectText', { text: draft('HP: "\\d+"'), matchCase: true, waitTimeoutMS: 100 },
-      ['found := RoutTool.ReadText(flow, "HP: `"\\d+`"", true, "", 100)', 'if !found', '  return ""', 'return ""']]
+      ['found := RoutTool.ReadText(flow, "HP: `"\\d+`"", true, "", 100)', 'if !found', '  return ""', 'return ""']],
+    ['detectPixel', { at: draft('[1, 2]'), color: draft('#ff8800'), tolerance: draft('5'), waitTimeoutMS: 0 },
+      ['found := RoutScreen.FindPixel(flow, RoutPosition(1, 2), "#ff8800", 5, 0)', 'if !found', '  return ""', 'return ""']],
+    ['focusWindow', { find: [{ exe: { compare: 'equals', text: 'game.exe', matchCase: false } }], waitTimeoutMS: 500 },
+      ['RoutWindow.Focus(flow, [{ exe: ["equals", "game.exe", false] }], 500)', 'return ""']],
+    ['openProgram', { path: draft('\'C:\\a b.exe\''), args: [draft('\'n\' + $n'), draft('\'x y\'')], waitForExit: true },
+      ['RoutProgram.Open(flow, "C:\\a b.exe", ["n" . RoutValue.Text(this.v_n), "x y"], "", true)', 'return ""']],
+    ['openUrl', { url: draft('\'https://a.b\'') }, ['RoutProgram.OpenUrl("https://a.b")', 'return ""']],
+    ['killProcess', { match: { compare: 'contains', text: 'game' }, all: true }, ['RoutProgram.Close("contains", "game", true)', 'return ""']],
+    ['runCommand', { shell: 'cmd', command: draft('\'dir\''), waitTimeoutMS: 50 }, ['RoutProgram.Command(flow, "cmd", "dir", true, 50, false)', 'return ""']],
+    ['copyPath', { from: draft('\'C:\\a\''), to: draft('\'C:\\b\'') }, ['RoutFile.Copy("C:\\a", "C:\\b", false)', 'return ""']],
+    ['movePath', { from: draft('\'C:\\a\''), to: draft('\'C:\\b\''), overwrite: true }, ['RoutFile.Move("C:\\a", "C:\\b", true)', 'return ""']],
+    ['deletePath', { path: draft('\'C:\\a\'') }, ['RoutFile.Delete("C:\\a", false)', 'return ""']],
+    ['createFolder', { path: draft('\'C:\\a\'') }, ['RoutFile.CreateFolder("C:\\a")', 'return ""']],
+    ['readFile', { path: draft('\'C:\\a\'') }, ['RoutFile.Read("C:\\a")', 'return ""']],
+    ['writeFile', { path: draft('\'C:\\a\''), text: draft('\'n\' + $n'), mode: 'append' }, ['RoutFile.Write("C:\\a", "n" . RoutValue.Text(this.v_n), true)', 'return ""']],
+    ['focusScreen', { screen: 'DELL "2"' }, ['RoutWindow.FocusScreen(flow, "DELL `"2`"")', 'return ""']]
   ])('writes %s', (kind, change, lines) => expect(step(kind, change)).toEqual(lines))
+
+  it('goes on when something fails, if that is connected', () => {
+    const { code } = translated([key, ['x', 'focusScreen', { screen: 'main' }], log('a'), log('b')], ['k > x', 'x.out > a', 'x.failed > b'])
+    expect(code).toContain('if !flow.Attempt(RoutWindow, "FocusScreen", flow, "main")\n      return "s2"\n    return "s3"')
+  })
+
+  it('saves what a command and a file give', () => {
+    const variables = [{ id: 't', name: 't', type: 'text' as const, initial: '' }]
+    expect(step('readFile', { path: draft('\'C:\\a\''), saveTo: 't' }, { variables })[0]).toBe('this.v_t := RoutFile.Read("C:\\a")')
+    const { code } = translated(
+      [key, ['x', 'runCommand', { command: draft('\'dir\''), saveOutputTo: 't' }], log('a', '$t')], ['k > x', 'x.failed > a'], { variables }
+    )
+    expect(code).toContain('return "s2"\n    this.v_t := flow.result\n    return ""')
+  })
 
   it('keeps where a position is measured from', () => {
     const spot = { id: 's', name: 'spot', type: 'position' as const, initial: { x: 1, y: 2, origin: { kind: 'screen' as const, screenId: 'main' } } }
@@ -179,6 +213,17 @@ describe('scripts', () => {
     expect(code).toContain('static g2() => this.g1() && RoutScreen.IsMouseAt(RoutRegion(0, 0, 5, 5), true) ; m')
   })
 
+  it('has the other keys of a sequence, and the time of a time trigger', () => {
+    const schedule = { ...newSchedule(), once: '2027-01-31T18:00' }
+    const { code } = translated([
+      ['k', 'triggerKey', { keys: 'g<lt>D' }], ['d', 'triggerTime', { schedule: { ...schedule, kind: 'daily', daily: { time: '08:05', weekdays: ['sun', 'fri', 'mon'] } } }],
+      ['o', 'triggerTime', { schedule: { ...schedule, kind: 'once' } }], log('a')
+    ], ['k > a', 'd > a', 'o > a'])
+    expect(code).toContain('{ key: "g", rest: ["<", "+d"], when: "", first: "s1" }')
+    expect(code).toContain('{ schedule: { daily: "0805", days: "126" }, when: "", first: "s1" }')
+    expect(code).toContain('{ schedule: { once: "20270131180000" }, when: "", first: "s1" }')
+  })
+
   it('never runs what is typed as a name', () => {
     const nasty = 'x"\n} ; `"\nMsgBox "gotcha" ; */'
     const { code } = ahk.translate(
@@ -197,16 +242,34 @@ describe('scripts', () => {
   })
 
   it.each([
-    [[key, ['x', 'killProcess', { match: { compare: 'equals', text: 'game.exe' } }]], 'This can\'t be translated yet'],
     [[key, ['x', 'moveMouse', { to: draft('[1, 2]'), motion: 'path', pathId: 'gone' }]], 'Its recorded path is gone, so pick another motion'],
-    [[key, ['x', 'drag', { to: draft('[1, 2]'), motion: 'path', pathId: 'gone' }]], 'Its recorded path is gone, so pick another motion'],
-    [[key, ['x', 'triggerKey', { keys: 'gd' }]], 'Several keys in a row can\'t be translated yet']
+    [[key, ['x', 'drag', { to: draft('[1, 2]'), motion: 'path', pathId: 'gone' }]], 'Its recorded path is gone, so pick another motion']
   ] as [Spec[], string][])('says what it can\'t write yet', (specs, message) => {
     expect(ahk.obstacles(programOf(specs, ['k > x']), PATHS)).toEqual([{ nodeId: 'x', message }])
   })
 
-  it('refuses to leave out a safety setting', () => {
-    expect(ahk.obstacles(programOf([key], [], { overrides: { clickRegion: draft('[0, 0, 5, 5]') } }), PATHS)).toHaveLength(1)
+  it('has the safety settings', () => {
+    const titles = [{ compare: 'contains' as const, text: 'Error', matchCase: false }]
+    const code = (mode: 'allow' | 'deny') => translated([key], [], { overrides: { clickRegion: draft('[0, 0, $n, 5]'), unexpectedWindow: { mode, titles } } }).code
+    expect(code('deny')).toContain('static ClickRegion() => RoutRegion(0, 0, this.v_n, 5)')
+    expect(code('deny')).toContain('static IsUnexpected(title) => RoutScreen.MatchesAny(title, [["contains", "Error", false]])')
+    expect(code('allow')).toContain('static IsUnexpected(title) => !RoutScreen.MatchesAny(')
+  })
+
+  it('has the code of a script node as it was typed', () => {
+    const typed = 'text := "\n(\n  two\n)"\nvars.n += StrLen(text) ; }'
+    const script = translated([key, ['x', 'script', { code: typed }], ['y', 'script', { code: typed }], ['z', 'script', { code: ' ' }]], ['k > x', 'x > y', 'y > z']).code
+    expect(script.split(typed)).toHaveLength(2)
+    expect(script).toContain(`static c1(vars) {\n${typed}\n}`)
+    expect(script).toContain('static vars := RoutVars(this, [\n    ["n", "v_n", "number"]\n  ])')
+    expect(script).toContain('this.c1(this.vars)\n    return "s2"')
+  })
+
+  it.each([
+    ['#Include a.ahk', true], ['  #HotIf WinActive("a")', true], ['^!a::MsgBox', true], ['F1 & a::\n{\n}', true], ['::btw::by the way', true], ['a up::x()', true],
+    ['x := "a::b"', false], ['MsgBox "::"', false], ['; note', false], ['Send "#r"', false], ['x := y ? 1 : 2', false]
+  ])('knows whether a function can have %s', (typed, isWrong) => {
+    expect(ahk.obstacles(programOf([key, ['x', 'script', { code: typed }]], ['k > x']), PATHS)).toHaveLength(isWrong ? 1 : 0)
   })
 
   it.each(FLOW_CASES)('$name', ({ specs, wires, logs }) => {
