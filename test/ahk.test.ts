@@ -284,6 +284,20 @@ describe('scripts', () => {
     expect(RUNTIME.split('\n').filter(line => /[\w)\]]\*,/.test(line.replace(/;.*/, '')))).toEqual([])
   })
 
+  // AHK ignores case, so a variable `number` hides `Number()` in its whole function.
+  it('has no variable that hides a function it calls', () => {
+    const code = RUNTIME.split('\n').map(line => line.replace(/"[^"]*"/g, '""').replace(/(^|\s);.*/, '')).join('\n')
+    const methods = code.split(/\n(?= {2}(?:static )?\w+\()/).map(method => method.replace(/^ {2}(?:static )?\w+/, ''))
+    expect(methods.length).toBeGreaterThan(100)
+    const hidden = methods.flatMap((method) => {
+      const assigned = [...method.matchAll(/(?<![\w.%])(\w+) (?::|\.|\+|-)= /g)].map(match => match[1]!)
+      const looped = [...method.matchAll(/\bfor ([\w, ]+?) in /g)].flatMap(match => match[1]!.split(/,\s*/))
+      const names = new Set([...assigned, ...looped].map(name => name.toLowerCase()))
+      return [...method.matchAll(/(?<![\w.])([A-Z]\w*)\(/g)].map(match => match[1]!).filter(name => names.has(name.toLowerCase()))
+    })
+    expect(hidden).toEqual([])
+  })
+
   it('uses no word of AHK as a name in the runtime', () => {
     const words = ['as', 'and', 'contains', 'false', 'in', 'is', 'isset', 'not', 'or', 'super', 'true', 'unset', 'break', 'case', 'catch', 'continue', 'else', 'finally', 'for', 'global', 'goto', 'if', 'local', 'loop', 'return', 'switch', 'throw', 'try', 'until', 'while']
     const names = [...RUNTIME.matchAll(/(?<![.\w])(\w+) :=/g)].map(match => match[1]!.toLowerCase())

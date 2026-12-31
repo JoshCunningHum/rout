@@ -527,6 +527,10 @@ class SelfTest {
 
   ; Asks for something it doesn't know, so nothing on the screen is looked at.
   static Routd() {
+    found := RoutTool.Found({ code: 0, values: RoutTool.ValuesIn("x=12`ny=34`ntext=Play") }, "main")
+    SelfTest.Expect("Where routd found something", RoutValue.Text(found.at.x) " " RoutValue.Text(found.at.y) " " found.at.from " " found.text, "12 34 main Play")
+    SelfTest.Expect("When it found nothing", RoutTool.Found({ code: 1, values: Map() }, "main"), "")
+    SelfTest.Fails("When it couldn't look", () => RoutTool.Found({ code: 2, values: Map("error", "No screen") }, "main"))
     if !FileExist(A_ScriptDir "\routd.exe")
       return SelfTest.Say("Note    routd.exe isn't next to this script, so calling it wasn't checked")
     from := Rout.Ticks()
