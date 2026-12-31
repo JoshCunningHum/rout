@@ -288,10 +288,11 @@ class SelfTest {
     SelfTest.Expect("Focus another window", WinActive("A"), other.Hwnd)
     SelfTest.Fails("A window that isn't there", () => RoutWindow.Focus(flow, [{ title: ["equals", "not there", false] }], 60))
     SelfTest.Expect("The same with something connected to Failed", flow.Attempt(RoutWindow, "Focus", flow, [{ title: ["equals", "not there", false] }], 0), false)
-    WinGetPos , , &width, &height, box.Hwnd
-    box.Move((A_ScreenWidth - width) // 2, (A_ScreenHeight - height) // 2)
     RoutWindow.FocusScreen(flow, "main")
-    SelfTest.Expect("Focus the main screen", WinActive("A"), box.Hwnd)
+    SelfTest.Expect("Focus the window in front on the main screen", WinActive("A"), other.Hwnd)
+    other.Hide()
+    RoutWindow.FocusScreen(flow, "main")
+    SelfTest.Expect("Focus the next one when that is gone", WinActive("A"), box.Hwnd)
     SelfTest.Fails("A screen that isn't there", () => RoutWindow.FocusScreen(flow, "not there"))
     other.Destroy()
     WinActivate box.Hwnd
@@ -373,7 +374,8 @@ class SelfTest {
     Watch(id, message, wide, long, *) {
       switch message {
         case 0x200: moves += 1
-        case 0x201: log.Push("down " Place(long))
+        ; The second one is a press that Windows takes for a double click.
+        case 0x201, 0x203: log.Push("down " Place(long))
         case 0x202: log.Push("up " Place(long))
         case 0x20A, 0x20E:
           amount := wide >> 16 & 0xFFFF
