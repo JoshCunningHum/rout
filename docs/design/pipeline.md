@@ -211,7 +211,8 @@ There is no program when there are errors, or when nothing is reachable.
 
 **Program** in the toolbar, also at the end of the problem list, shows the program as numbered lines: a block for each trigger with
 what it needs, one for steps that several triggers get to, then one for each function. `→ 5` is where a line goes on when that isn't the next line. **Before** and
-**After** show it without and with the optimizer. Picking a line moves the canvas to its node. With errors, it lists those instead.
+**After** show it without and with the optimizer. Picking a line moves the canvas to its node. **Script** is the finished text for AHK, to
+copy, or a list of what can't be translated yet. With errors, it lists those instead.
 
 ## Translators
 
@@ -222,14 +223,17 @@ classDiagram
   class Translator {
     <<interface>>
     supports(kind)
-    translate(program, settings)
+    obstacles(program)
+    translate(program, options)
+    bundle(translations, settings)
   }
   Translator <|.. AhkTranslator
   Translator <|.. KarabinerTranslator
 ```
 
 The platform picks the translator. `supports` tells the editor which nodes to offer, and the analyzer which ones to
-report.
+report. `obstacles` lists what a translator can't write in this program, so a script never silently leaves something out.
+`translate` writes one space, and `bundle` puts one or more of them into a finished script.
 
 **Calculating with positions and regions:** the program only says `+` with a position on both sides, and each translator
 works out the numbers. AHK has no such type, so its translator adds small helper functions to the script. See
@@ -242,7 +246,7 @@ works out the numbers. AHK has no such type, so its translator adds small helper
 | --- | --- | --- |
 | Output | An `.ahk` script | Rules in Karabiner's JSON config |
 | Triggers | Keys and mouse | Keys and mouse buttons |
-| Guards | [`#HotIf`](https://www.autohotkey.com/docs/v2/lib/_HotIf.htm) | App conditions only |
+| Guards | [`HotIf`](https://www.autohotkey.com/docs/v2/lib/HotIf.htm) | App conditions only |
 | Actions | All | Key presses, and little else |
 | Detection | Pixels in AHK, images and text through [`routd`](./tools.md) | To verify |
 | Loops, variables | Yes | No |
@@ -251,20 +255,49 @@ The Karabiner column is a first estimate to check that the design fits. Building
 
 ### AHK output
 
-Guards become `#HotIf` blocks around the hotkeys they cover:
+::: warning Not confirmed on Windows yet
+`just selftest` writes a script that checks all of this there. Until its report is back, this section is how it's meant to work.
+:::
+
+The translator is in `app/lib/translators/ahk`. A script is the shared library (`runtime/*.ahk`), one class for each space, and one
+line that starts them:
 
 ```txt
-#HotIf WinActive("ahk_exe game.exe")
-F5::StartFlow("farm")
-F6::StartFlow("heal")
-#HotIf
+Rout.Start([Space_b12564a1], "^!F12")
+
+; Test Space
+class Space_b12564a1 {
+  static v_health := 30
+  static triggers := [
+    { key: "^+e", when: "g1", first: "s1" }
+  ]
+  static g1() => this.v_health < 50 ; Low health
+
+  ; Heal
+  static s1(flow) {
+    flow.Click("LButton", 1, RoutPosition(88, 139))
+    return "s2"
+  }
+}
 ```
 
-*Proposed.* Each step becomes a function that does its work and returns the next step, and a small loop keeps calling
-them until there is none. Loops and Go to then need no nesting, and a flow can be stopped between any two steps. A
-function call remembers where to continue once the function leaves through one of its output points.
+- **Names** come from the space's id, so spaces never clash in one script. What you typed as a name is only in comments and messages.
+  Variables that differ only in case get a number, since AHK ignores case.
+- **A step** does its work and returns the next one, and a small loop calls them until there is none. Loops and Go to need no
+  nesting, and a flow can be stopped between any two steps.
+- **A call** remembers where each output of the function goes on.
+- **Triggers** are registered with [`Hotkey`](https://www.autohotkey.com/docs/v2/lib/Hotkey.htm). Each key has one check for all
+  spaces, and the first trigger whose guard holds runs. Windows drops a check that takes too long, so there is only one.
+- **A flow that waits** for a key in the middle gets the press before any trigger that starts one. A key can run several AHK threads
+  (`T50`), so a flow can also wait for the key it was started with.
+- **Formulas** use AHK's own operators only where both types are known and AHK does the same. Everything else goes through
+  `RoutValue`, for [the same results everywhere](./values.md#functions).
+- **Image and text detection** call [`routd`](./tools.md) without a window, and the panic key ends that too.
+- **A mistake** while running ends the flow and shows a notification with the name of the step.
+- **Log** does nothing in an exported script.
 
-Image and text detection become calls to [`routd`](./tools.md), through one helper function at the top of the script.
+Not translated yet: key sequences, time triggers, drag, scroll, gliding and recorded paths, pixels, windows and screens, programs,
+commands, files, script nodes, the click region, and unexpected windows.
 
 Before running, rout checks the script with AHK's
 [`/Validate`](https://www.autohotkey.com/docs/v2/Scripts.htm) switch, which loads it without running it. This catches

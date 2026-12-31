@@ -113,7 +113,7 @@ rout keeps AHK's defaults:
 - **A different trigger** in the same space [pauses the running flow](https://www.autohotkey.com/docs/v2/misc/Threads.htm),
   runs its own, and then the first one continues.
 
-Spaces are separate processes, so their flows don't pause each other.
+Spaces are separate processes, so their flows don't pause each other. In one script with several spaces, they do.
 
 ## States
 

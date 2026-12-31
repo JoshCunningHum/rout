@@ -92,7 +92,9 @@ These work the same in every script, whatever the language behind it does:
 - `now()` is in milliseconds.
 - `weekday()` goes from 0 for Sunday to 6 for Saturday.
 - `random(min, max)` has decimals. `round(random(1, 6))` gives whole numbers, with 1 and 6 half as often as the others.
-- `slice(text, start, end)` counts from 0 and leaves out the character at `end`.
+- `slice(text, start, end)` counts from 0 and leaves out the character at `end`. Below 0 counts from the end.
+- `round(n)` rounds halves away from zero, so `-2.5` gives `-3`.
+- `==`, `contains` and `includes` ignore case. `replace`, `equals_exact` and patterns don't.
 
 Functions return a new value and never change a variable. Only Set Var does. To add to a list, set
 `$list` to `push($list, 5)`.

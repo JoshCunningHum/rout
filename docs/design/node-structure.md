@@ -281,6 +281,8 @@ trigger that starts a flow.
 | `0` | Don't wait: continue only if the input is already held down |
 | Above `0` | Wait up to that many ms |
 
+While a flow waits, the press goes to that flow and not to a trigger that starts one with the same input.
+
 ### Keyboard
 
 `keys` is one string in [Neovim's key notation](https://neovim.io/doc/user/intro.html#key-notation):
@@ -296,6 +298,8 @@ trigger that starts a flow.
 | `<F5>`, `<CR>`, `<Esc>`, `<Space>`, `<Up>` | Named keys |
 | `<lt>` | A literal `<` |
 
+A name that AHK doesn't have, such as `<Return>`, is reported as a problem.
+
 `gd` and `gr` are two triggers on the same canvas, each with its whole sequence:
 
 ```mermaid
@@ -305,7 +309,7 @@ flowchart LR
 ```
 
 An output can't connect to several nodes because AHK v2 has no parallel execution: a new thread pauses the
-current one. The compiler can still merge triggers that share a first key into one wait, using `InputHook`.
+current one. The translator can still merge triggers that share a first key into one wait, using `InputHook`.
 
 Sequences use AHK's default behavior, with no option to change it for now:
 
