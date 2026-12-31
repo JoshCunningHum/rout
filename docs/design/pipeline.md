@@ -1,0 +1,225 @@
+# Pipeline
+
+How a space becomes a script.
+
+```mermaid
+flowchart LR
+  graph1["Space graph"] --> analyzer["Analyzer"]
+  analyzer --> problems["Problems"]
+  analyzer --> program["Program"]
+  program --> translator["Translator"]
+  translator --> script["Script"]
+  script --> run["Run"]
+  script --> export["Export"]
+```
+
+| Part | Job | Knows the platform? |
+| --- | --- | --- |
+| Analyzer | Trims the graph, finds problems, produces an optimized program | no |
+| Translator | Turns the program into a script | yes |
+
+Both are plain TypeScript without Tauri or UI code, so they can be tested on any machine.
+[Running](./running.md) covers what happens to the script.
+
+## Analyzer
+
+The same analyzer runs in two places, so the editor and the export never disagree:
+
+- **Live**, shortly after each edit, to show problems on the canvas.
+- **Before every run or export**, to produce the program.
+
+It works in five steps:
+
+1. Start from every enabled trigger that [starts a flow](./node-structure.md#triggers), along with its guards.
+2. Follow edges, Go to targets and function calls. Stop at disabled nodes.
+3. Drop everything that wasn't reached, plus groups and comments.
+4. Flatten what's left: a Go to becomes a plain link, a Switch becomes an
+   [If](./conditions.md#converting-between-them), and function boxes become callable parts.
+5. [Optimize](#optimizing) the result. The live check skips this step.
+
+### What counts as reachable
+
+A node is reachable when a flow can get to it through edges, a Go to or a function call. So a chain with no wire into it is
+fine if a reachable Go to targets it. A Go to that isn't reachable itself doesn't count.
+
+Every output counts, including `failed` and `notFound`.
+
+An If or Switch with no input is reachable when it guards a trigger, directly or through others. Otherwise it gets the "not
+reachable" warning, like any other node.
+
+A Go to never changes how a flow starts. A trigger or guard with no incoming edge still starts its flow when a Go to
+targets it, and the flow that jumps there runs it as a mid-flow step.
+
+### Trimming
+
+```mermaid
+flowchart LR
+  subgraph before["Space"]
+    f5["Trigger: F5"] --> press["Click"]
+    press --> pause["Wait (disabled)"]
+    pause --> typing["Type"]
+    f6["Trigger: F6 (disabled)"] --> drag["Drag"]
+  end
+  subgraph after["Program"]
+    f5b["Trigger: F5"] --> pressb["Click"]
+  end
+  before ==> after
+```
+
+A node with several ways in stays as long as one of them still works.
+
+## Problems
+
+A problem has a `severity`, a `code`, a `message` and the `nodeId` it belongs to, so the editor can mark that node and
+list everything in one panel. **Errors** stop the space from running or being exported. **Warnings** don't.
+
+| Severity | Problem |
+| --- | --- |
+| Error | A required field is empty |
+| Error | A variable or Go to target was deleted |
+| Error | A condition group is empty, or an operator doesn't fit the value, such as `<` on text |
+| Error | A formula has a mistake: wrong type, unknown function, or not finished |
+| Error | A function calls itself, directly or through another function |
+| Error | The platform doesn't support this node |
+| Warning | Not reachable from any trigger |
+| Warning | Two triggers can [fire on the same input](#trigger-conflicts) |
+| Warning | One key sequence starts another, such as `g` and `gd`, and both can fire |
+| Warning | A branch can never match, because an earlier one always does |
+| Warning | A forever loop has no wait in it |
+| Warning | The node sends a blocked key |
+| Warning | A trigger waits `0` ms for a sequence, which can't be held down |
+| Warning | A key or button goes down and never comes up |
+| Warning | An image search covers a whole screen, which is slow |
+| Warning | An image was captured at another resolution |
+| Warning | `runCommand` contains a variable |
+| Warning | A script node can bypass blocked keys or the click region |
+
+Errors only count on nodes that end up in the program, so an unfinished flow with no trigger doesn't block the rest.
+
+Nodes cut off by a disabled node are dimmed instead of getting a warning, since turning that node off was a choice.
+
+### Trigger conflicts
+
+Two triggers with the same input only get a warning when both could really fire. rout compares all enabled spaces, not
+just the open one, and shows the warning on both triggers.
+
+| Two triggers with the same input | Warning |
+| --- | --- |
+| Limited to different programs | no |
+| On different outputs of the same If or Switch | no |
+| Mouse triggers whose ranges don't overlap | no |
+| Same program, different window titles | yes, since one title can match both |
+| One limited to an app, the other not | yes, they overlap in that app |
+| Conditions that depend on variables | yes, rout can't tell |
+
+Limits come from the space's `onlyIn` and from guards.
+
+## Optimizing
+
+Graphs are drawn to be readable, so they can repeat themselves. The optimizer removes the repetition without changing what
+the script does.
+
+| In the graph | In the program |
+| --- | --- |
+| Several triggers behind the same condition | One shared guard |
+| The space's `onlyIn` and a guard for the same app | Checked once |
+| Sequences with the same start, such as `gd` and `gr` | One wait for either key |
+| Functions and variables nothing uses | Left out |
+
+Ten Ifs for the same game therefore become a single `#HotIf` block in AHK. Every step keeps the `nodeId` of its node, so
+logs and highlighting still work.
+
+## Program
+
+What the analyzer hands to the translator:
+
+```mermaid
+classDiagram
+  direction LR
+  class Program {
+    variables
+  }
+  class Entry {
+    trigger
+    guard?
+    firstStep
+  }
+  class Step {
+    id
+    nodeId
+    action
+    next: per output
+  }
+  class ProgramFunction {
+    entryPoints
+    exitPoints
+  }
+  class Problem {
+    severity
+    code
+    message
+    nodeId
+  }
+  class Analysis
+  Analysis *-- "0..1" Program
+  Analysis *-- "*" Problem
+  Program *-- "1..*" Entry
+  Program *-- "*" Step
+  Program *-- "*" ProgramFunction
+  ProgramFunction *-- "*" Step
+```
+
+A program is only steps and links. Translators never see groups, switches or wires, so a new editor feature doesn't have
+to change every translator. Each step keeps the `nodeId` it came from, for logs and for highlighting the running node.
+
+There is no program when there are errors, or when nothing is reachable.
+
+## Translators
+
+One translator per automation tool, all behind the same interface:
+
+```mermaid
+classDiagram
+  class Translator {
+    <<interface>>
+    supports(kind)
+    translate(program, settings)
+  }
+  Translator <|.. AhkTranslator
+  Translator <|.. KarabinerTranslator
+```
+
+The platform picks the translator. `supports` tells the editor which nodes to offer, and the analyzer which ones to
+report.
+
+| | AHK v2 (Windows) | Karabiner (macOS, later) |
+| --- | --- | --- |
+| Output | An `.ahk` script | Rules in Karabiner's JSON config |
+| Triggers | Keys and mouse | Keys and mouse buttons |
+| Guards | [`#HotIf`](https://www.autohotkey.com/docs/v2/lib/_HotIf.htm) | App conditions only |
+| Actions | All | Key presses, and little else |
+| Detection | Pixels in AHK, images and text through [`routd`](./tools.md) | To verify |
+| Loops, variables | Yes | No |
+
+The Karabiner column is a first estimate to check that the design fits. Building it is out of scope for now.
+
+### AHK output
+
+Guards become `#HotIf` blocks around the hotkeys they cover:
+
+```txt
+#HotIf WinActive("ahk_exe game.exe")
+F5::StartFlow("farm")
+F6::StartFlow("heal")
+#HotIf
+```
+
+*Proposed.* Each step becomes a function that does its work and returns the next step, and a small loop keeps calling
+them until there is none. Loops and Go to then need no nesting, and a flow can be stopped between any two steps. A
+function call remembers where to continue once the function leaves through one of its output points.
+
+Image and text detection become calls to [`routd`](./tools.md), through one helper function at the top of the script.
+
+Before running, rout checks the script with AHK's
+[`/Validate`](https://www.autohotkey.com/docs/v2/Scripts.htm) switch, which loads it without running it. This catches
+mistakes in script nodes, which the analyzer can't read.

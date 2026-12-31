@@ -1,0 +1,97 @@
+/* The diagram frame (Viewer.vue) and its full-screen overlay, in the theme's own colours. */
+.diagram-frame {
+  position: relative;
+  overflow: hidden;
+  margin: 16px 0;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 12px;
+  background: var(--vp-c-bg-soft);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.diagram-frame.dragging {
+  cursor: grabbing;
+}
+.diagram-frame.fill {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border-radius: 14px;
+  background: var(--vp-c-bg);
+}
+.diagram-content {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.diagram-content svg {
+  display: block;
+}
+.diagram-tools {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 8px;
+  background: var(--vp-c-bg);
+  box-shadow: var(--vp-shadow-2);
+  cursor: default;
+}
+.diagram-tools button {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--vp-c-text-1);
+  font-size: 14px;
+  line-height: 28px;
+}
+.diagram-tools button:hover {
+  background: var(--vp-c-default-soft);
+  color: var(--vp-c-brand-1);
+}
+.diagram-zoom {
+  min-width: 44px;
+  color: var(--vp-c-text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.diagram-hint {
+  position: absolute;
+  bottom: 8px;
+  left: 12px;
+  color: var(--vp-c-text-3);
+  font-size: 12px;
+  pointer-events: none;
+}
+.diagram-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  padding: 24px;
+  background: color-mix(in srgb, var(--vp-c-bg) 70%, transparent);
+  backdrop-filter: blur(6px);
+}
+html.diagram-open {
+  overflow: hidden;
+}
+.diagram-loading {
+  margin: 16px 0;
+  padding: 24px;
+  border: 1px dashed var(--vp-c-divider);
+  border-radius: 12px;
+  color: var(--vp-c-text-3);
+  font-size: 14px;
+}
+.diagram-error {
+  color: var(--vp-c-danger-1);
+  white-space: pre-wrap;
+}

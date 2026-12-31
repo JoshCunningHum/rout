@@ -1,0 +1,123 @@
+# Values and formulas
+
+Any field that can change while a flow runs takes a formula: Set Var, Log, both sides of an If or Switch comparison, and
+most action parameters. A plain number or text is just the shortest formula.
+
+```txt
+500
+$laps + 1
+$value + ' is what is stored in value'
+$health < $threshold * 2
+get_x($enemy) + 10
+```
+
+Formulas look like JavaScript, with `$` in front of variables.
+
+## Data types
+
+| Type | Example | Notes |
+| --- | --- | --- |
+| `text` | `'gg wp'` | Single or double quotes |
+| `number` | `42`, `0.5` | |
+| `boolean` | `true` | Also the result of any condition |
+| `position` | `position(100, 200)` | Knows [what it's measured from](./windows-and-screens.md#positions) |
+| `region` | `region(0, 0, 400, 300)` | Left, top, right, bottom, measured like a position |
+| `color` | `#ff8800` | |
+| `list` | `[1, 2, 3]` | Can hold any type, including other lists |
+
+A variable has one type, chosen when it's created.
+
+As in AHK, variables live as long as the script. They keep their values from one flow to the next, and go back to their
+initial value when the script [restarts](./running.md#editing-a-live-space).
+
+## Operators
+
+| Operators | Work on |
+| --- | --- |
+| `+` | Two numbers, two positions, or joining when either side is text |
+| `-` | Two numbers or two positions |
+| `*` `/` `%` | Numbers. `*` and `/` also scale a position by a number |
+| `==` `!=` | Two values of the same type. Text ignores upper and lower case |
+| `<` `<=` `>` `>=` | Numbers |
+| `&&` `\|\|` `!` | Booleans |
+| `$list[0]` | One item of a list, counted from 0 |
+
+Joining turns the other side into text, whatever its type: `'At ' + $pos` gives `At (100, 200)`.
+
+That is the only automatic conversion, which is where rout differs from JavaScript. `'5' * 2` and `'5' == 5` are errors
+that suggest `to_number()`. Text read from the screen looks like a number easily, and a silent mix-up is hard to find.
+
+## Functions
+
+| Group | Functions |
+| --- | --- |
+| Number | `round(n)` `floor(n)` `ceil(n)` `abs(n)` `min(a, b)` `max(a, b)` `random(min, max)` |
+| Text | `length(text)` `upper(text)` `lower(text)` `trim(text)` `replace(text, find, with)` `slice(text, start, end)` |
+| Matching | `equals_exact(a, b)` `regex_test(text, pattern)` `regex_match(text, pattern, group)` |
+| Convert | `to_text(value)` `to_number(text, fallback)` |
+| Position | `position(x, y)` `get_x(pos)` `get_y(pos)` `distance(a, b)` |
+| Region | `region(left, top, right, bottom)` `center(region)` `width(region)` `height(region)` `random_point(region)` `contains_point(region, pos)` |
+| Color | `red(color)` `green(color)` `blue(color)` |
+| List | `length(list)` `push(list, item)` `set_at(list, index, item)` `remove_at(list, index)` `includes(list, item)` `join(list, separator)` `split(text, separator)` |
+| Live | `mouse_position()` `pixel_color(pos)` `key_down(key)` `active_window_title()` `active_window_exe()` `now()` `hour()` `minute()` `weekday()` |
+
+Functions return a new value and never change a variable. Only Set Var does. To add to a list, set
+`$list` to `push($list, 5)`.
+
+Some useful combinations:
+
+- **Save the cursor and come back:** set `$before` to `mouse_position()`, click somewhere, then move to `$before`.
+- **Repeat while a key is held:** loop while `key_down('<Space>')`.
+- **Read a number from the screen:** `to_number(regex_match($text, '\d+', 0), 0)`.
+
+## Writing a formula
+
+The field works like a code editor:
+
+- `$` lists the space's variables, and letters list the functions. Each suggestion shows its type.
+- Inside a function, a hint shows its parameters.
+- Mistakes are underlined while typing, with the reason.
+- Types that fit the field are listed first. A `wait` offers numbers before text.
+
+## How it's stored
+
+A formula is saved as a tree, not as the text you typed. `$health < $threshold * 2` becomes:
+
+```mermaid
+flowchart TD
+  less["operation: <"] --> health["variable: health"]
+  less --> times["operation: *"]
+  times --> threshold["variable: threshold"]
+  times --> two["literal: 2"]
+```
+
+| Value | Fields |
+| --- | --- |
+| `literal` | `type`, `value` |
+| `variable` | `variableId` |
+| `operation` | `operator`, `operands` |
+| `call` | `function`, `args` |
+| `condition` | A [condition](./conditions.md), giving true or false |
+
+- Variables are saved by id, so renaming one updates every formula that shows it.
+- Each [translator](./pipeline.md#translators) writes the tree in its own language, so nothing depends on AHK's syntax.
+- Text that isn't a valid formula yet is kept as a draft in the field, and the node counts as having an error.
+
+## When it runs
+
+- A formula is worked out each time its node runs, so `random()` and `mouse_position()` give a new result every time.
+- Type mistakes are found by the [analyzer](./pipeline.md#problems) while editing.
+- Some mistakes only show at run time, such as dividing by zero or an item that isn't in the list. The flow then ends and
+  the error is logged.
+
+## Is it Turing complete?
+
+Yes. If and Switch choose, Loop and Go to repeat, and Set Var remembers. Lists give a flow as much storage as it needs,
+so any calculation can be built from nodes.
+
+That also means rout can't always know whether a flow ever ends. The panic key stops one that doesn't.
+
+## Regular expressions
+
+Patterns use JavaScript's syntax. AHK's engine (PCRE) shares the common parts, such as `\d+`, `(a|b)` and `^start`. The
+analyzer reports a pattern the chosen platform can't run. AHK comes first, so gaps on other platforms are fine for now.

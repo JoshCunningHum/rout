@@ -1,0 +1,98 @@
+# Settings
+
+Settings apply to every space, though a space can [override](#per-space) two of them. Most come from [Macronaut](https://github.com/gtjevptje/Macronaut/blob/main/docs/manual/settings.md).
+Defaults marked * are Macronaut's; the others are proposed.
+
+| Group | Setting | Default |
+| --- | --- | --- |
+| General | Start with Windows | on |
+| Safety | Panic key | `<C-A-F12>` |
+| | Blocked keys | none |
+| | Stop on an unexpected window | off |
+| | Pause when the space's app isn't focused | off |
+| | Click region | off |
+| Mouse | Default motion | jump |
+| | Path rate | 500 Hz |
+| | Glide time | 300 ms |
+| Detection | Capture key | `<C-A-F11>` |
+| Typing | Typing speed | 10 characters per second * |
+| | Gap between keys | 50 ms * |
+| | Key hold time | 60 ms * |
+| Input | Input method | Standard |
+| Recording | Mouse paths | on |
+| | Key hold times | on |
+| | Delays between keys | on |
+| | Pauses between actions | on |
+| Triggers | Longest gap between keys in a sequence | 1000 ms |
+| Logs | Keep logs for | 14 days |
+| | Detailed logging | off |
+
+Changing a setting that affects scripts rebuilds and restarts the enabled spaces.
+
+## General
+
+**Start with Windows** starts [`routd`](./running.md#two-processes) when you sign in, so enabled spaces are live without
+opening the app.
+
+## Safety
+
+- **Panic key:** stops everything, and turns it back on when pressed again. See [Running](./running.md#panic-key).
+  Macronaut uses Esc, but rout's scripts are always live, so normal use of Esc would keep triggering it.
+- **Blocked keys:** keys that scripts never send, such as `<D-r>` or `<A-F4>`. Your own typing isn't affected. A step
+  that would send one is skipped and logged.
+- **Stop on an unexpected window:** a list of window titles, used as an allow list or a deny list. When a window breaks
+  the rule, running flows stop.
+- **Pause when the space's app isn't focused:** running flows wait between steps until one of the space's `onlyIn` windows is
+  active again. Spaces without `onlyIn` aren't affected. Without this setting, `onlyIn` only decides whether a trigger
+  fires, and a flow that has started keeps going.
+- **Click region:** clicks outside the chosen area are skipped and logged.
+
+::: warning
+Script nodes run your own code, which rout can't check. They can send blocked keys and click outside the region. The
+analyzer warns about them when either setting is on.
+:::
+
+## Mouse
+
+The default motion applies to nodes that don't choose their own. Macronaut glides by default, but jumping is faster, which
+matters more in real-time games.
+
+- **Path rate:** how many points per second a recorded path has, and how many steps a glide makes. See
+  [Path format](./actions.md#path-format).
+- **Glide time:** how long a glide takes, whatever the distance. At 500 Hz, 300 ms is 150 small steps.
+
+## Detection
+
+The capture key takes the [screenshot](./detection.md#setting-one-up) for the selected detection node. It does nothing
+when no such node is selected.
+
+## Recording
+
+What a [recording](./actions.md#recording) keeps. The popup shown before recording edits these same settings.
+
+## Input method
+
+How keys and clicks are sent. Some games ignore the standard way.
+
+| Method | For |
+| --- | --- |
+| Standard | Most apps |
+| Scan codes | Games that read raw input |
+| Driver (later) | Games that block simulated input. Needs a separate driver install |
+
+Many online games forbid automation, whichever method is used.
+
+## Triggers
+
+The longest gap between keys applies to sequences such as `gd`, like Neovim's `timeoutlen`. It is separate from a
+trigger's `waitTimeoutMS`, which is how long a flow waits for the whole trigger.
+
+## Per space
+
+Two safety settings often depend on the app being automated, so a space can replace them:
+
+- Stop on an unexpected window
+- Click region
+
+A space uses the setting from here until it sets its own, which can also be "off". Its choices are saved in the space's
+`overrides`.
