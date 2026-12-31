@@ -300,7 +300,8 @@ class RoutFlow {
     this.Check()
     corner := path.Corner(isFromCursor)
     RoutMotion.Place(path.At(0, corner)*)
-    if !this.MayPress() || !this.MayPress(RoutPosition([path.At(path.last, corner)*, "desktop"]*))
+    end := path.At(path.last, corner)
+    if !this.MayPress() || !this.MayPress(RoutPosition(end[1], end[2], "desktop"))
       return
     held := this.HoldAll(modifiers)
     RoutInput.Down(button)

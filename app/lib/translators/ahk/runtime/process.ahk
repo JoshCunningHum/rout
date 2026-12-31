@@ -74,7 +74,8 @@ class RoutProcess {
         else
           DllCall("TerminateProcess", "Ptr", handle, "UInt", 1)
       }
-      for other in [handles*, handle, job, reading]
+      handles.Push(handle, job, reading)
+      for other in handles
         if other
           DllCall("CloseHandle", "Ptr", other)
     }
