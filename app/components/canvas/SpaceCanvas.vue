@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { invoke, isTauri } from '@tauri-apps/api/core'
 import type { ContextMenuItem } from '@nuxt/ui'
 import {
   Background,
@@ -6,6 +7,8 @@ import {
   SelectionMode,
   VueFlow,
   setupVueFlow,
+  useNodesInitialized,
+  useVueFlowStore,
   type Connection as FlowConnection,
   type ConnectEndEvent,
   type ConnectionLineProps,
@@ -25,6 +28,10 @@ import { findSeam, nodeHeight, stackOf, type Box, type Seam } from '~/lib/editor
 import { fragmentFromText, fragmentToText, type Fragment } from '~/lib/editor/clipboard'
 import { startingTriggers } from '~/lib/editor/triggers'
 import { wirePath } from '~/lib/editor/wires'
+import { canConvert } from '~/lib/nodes/conditions'
+import { recordedNodes, type Recording } from '~/lib/recording/nodes'
+import type { ScreenArea } from '~/lib/recording/paths'
+import { isMoving, pathView, type PathView } from '~/lib/recording/view'
 import { definitionOf, nodeOutputs, nodeTitle } from '~/lib/nodes/registry'
 import { nodeProblems } from '~/lib/nodes/validation'
 import type { GraphEdge, NodeKind } from '~/types/space'
@@ -188,26 +195,92 @@ function addNode(kind: NodeKind, menu: NonNullable<typeof addMenu.value>, functi
   if (kind === 'comment' || kind === 'function') editingId.value = id
 }
 
-// Recording. Only the choices exist: capturing input needs `routd`.
+// Recording. The app listens (src-tauri/src/recording.rs), and what it heard becomes a stack.
 
 const toast = useToast()
 const recordOptions = useRecordOptions()
 const recordOpen = ref(false)
+// Where the menu was, for the new nodes.
+let recordAt: NonNullable<typeof addMenu.value> | null = null
+// Outlives this canvas, like the recording itself.
+const isRecording = useState('is-recording', () => false)
+let isGone = false
+onBeforeUnmount(() => isGone = true)
+onMounted(async () => {
+  if (isTauri()) isRecording.value = await invoke<boolean>('is_recording')
+})
+
+const stopRecording = async (discard: boolean) => {
+  await invoke('stop_recording', { discard })
+  // When the page that started it is gone, nothing else clears this.
+  isRecording.value = await invoke<boolean>('is_recording')
+}
+const appMenu = shallowRef<typeof addMenu.value>(null)
 
 function onRecord(how: 'now' | 'switch' | 'setup') {
+  recordAt = addMenu.value
   addMenu.value = null
-  if (how !== 'setup') recordOptions.value.switchFirst = how === 'switch'
-  // Switching needs to know which app, so the first time asks.
-  if (how === 'setup' || (how === 'switch' && !recordOptions.value.app.trim())) recordOpen.value = true
-  else startRecording()
+  if (how === 'now') recordOptions.value.switchFirst = false
+  if (how === 'setup') recordOpen.value = true
+  else if (how === 'switch') appMenu.value = recordAt
+  else void startRecording()
 }
 
-function startRecording() {
-  toast.add({
-    id: 'record',
-    title: 'Recording isn\'t built yet',
-    description: 'Your options are saved for when it is.'
-  })
+function recordIn(app: string) {
+  appMenu.value = null
+  Object.assign(recordOptions.value, { app, switchFirst: true })
+  void startRecording()
+}
+
+const shownPath = shallowRef<PathView | null>(null)
+
+async function showPath(id: string) {
+  const node = props.editor.nodes.get(id)
+  if (!isMoving(node)) return
+  let screens: ScreenArea[] = []
+  try {
+    if (isTauri()) screens = await invoke<ScreenArea[]>('screen_areas')
+  } catch (error) {
+    // Then it's shown without a screen around it.
+    console.error('The screens could not be read:', error)
+  }
+  const view = pathView(node, props.editor, screens)
+  if (typeof view === 'string') toast.add({ id: 'path', title: view })
+  else shownPath.value = view
+}
+
+async function startRecording() {
+  const menu = recordAt
+  if (!menu || isRecording.value) return
+  if (!isTauri()) {
+    toast.add({ id: 'record', title: 'Recording only works in the app' })
+    return
+  }
+  const { switchFirst, app, mouse, keyboard, ...keeps } = recordOptions.value
+  isRecording.value = true
+  try {
+    const recording = await invoke<Recording | null>('start_recording', { switchTo: switchFirst ? app : null, mouse, keyboard })
+    // Discarded.
+    if (!recording) return
+    if (isGone) {
+      toast.add({ id: 'record', title: 'The recording was lost', description: 'Its space was closed before it ended.', color: 'error', duration: 0 })
+      return
+    }
+    const { nodes, paths, skipped } = recordedNodes(recording, keeps)
+    const left = skipped ? `${skipped === 1 ? 'One key was' : `${skipped} keys were`} left out, because rout can't press them on their own yet.` : undefined
+    if (!nodes.length) {
+      toast.add({ id: 'record', title: 'Nothing was recorded', description: left })
+      return
+    }
+    const { at, from, replaces } = menu
+    const position = { x: Math.round(from?.type === 'target' ? at.x - 200 : from ? at.x : at.x - 20), y: Math.round(at.y - 20) }
+    select(props.editor.addRecording(nodes, paths, position, from, replaces, groupAtMenu(menu)))
+    if (left) toast.add({ id: 'record', title: 'Not everything was recorded', description: left })
+  } catch (error) {
+    toast.add({ id: 'record', title: 'Recording didn\'t work', description: String(error), color: 'error', duration: 0 })
+  } finally {
+    isRecording.value = false
+  }
 }
 
 function onDoubleClick(event: MouseEvent) {
@@ -656,6 +729,7 @@ function detachForm() {
 
 function edit(edit: DetailsEdit) {
   if (edit.type === 'pickTarget') pickTarget(edit.id)
+  else if (edit.type === 'showPath') void showPath(edit.id)
   else applyEdit(props.editor, edit)
 }
 
@@ -848,6 +922,24 @@ function fitAll() {
   void flow.fitView({ ...animated, ...FIT_ALL })
 }
 
+// A space opens with everything in view. Vue Flow's own `fit-view` does that once, but the canvas and the
+// nodes can get their final size after that. So it fits again on each change, until the user does something.
+const nodesReady = useNodesInitialized()
+const flowStore = useVueFlowStore()
+const stopFitting = watch(
+  [nodesReady, () => flowStore.dimensions, () => flow.getNodes.value.map(({ measured }) => `${measured?.width}x${measured?.height}`).join()],
+  () => {
+    if (nodesReady.value && flowStore.dimensions.width) void flow.fitView(FIT_ALL)
+  },
+  { flush: 'post' }
+)
+useEventListener(window, ['pointerdown', 'wheel', 'keydown', 'gesturestart'], () => stopFitting(), { capture: true, once: true, passive: true })
+
+// Also when the app's window changes size, once the canvas has followed.
+useEventListener(window, 'resize', useDebounceFn(() => {
+  if (flowStore.dimensions.width) void flow.fitView(FIT_ALL)
+}, 100))
+
 function fitSelected() {
   if (selectedNodes.value.length) {
     void flow.fitView({ ...animated, padding: 0.3, maxZoom: 1, nodes: selectedNodes.value.map(id => ({ id })) })
@@ -917,6 +1009,13 @@ function nodeActions(ids: string[]): NodeAction[][] {
             { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => openForm(single.id) },
             { label: 'Rename', icon: 'i-lucide-text-cursor-input', kbds: ['F2'], onSelect: renameSelected }
           ]
+        : []),
+      ...(single && canConvert(single)
+        ? [{
+            label: single.kind === 'if' ? 'Convert to Switch' : 'Convert to If',
+            icon: 'i-lucide-arrow-left-right',
+            onSelect: () => edit({ type: 'convert', id: single.id })
+          }]
         : []),
       ...(runnable.length
         ? [{
@@ -999,7 +1098,7 @@ useEventListener(window, 'keydown', () => {
   overlayOpen.value = !!document.querySelector('[role=dialog], [role=menu], [role=listbox]')
 }, { capture: true })
 
-const paused = computed(() => overlayOpen.value || focusInList.value || helpOpen.value || recordOpen.value || menuOpen.value || !!addMenu.value || !!functionMenu.value || triggerMenuOpen.value || settingsOpen.value)
+const paused = computed(() => overlayOpen.value || focusInList.value || helpOpen.value || recordOpen.value || menuOpen.value || !!addMenu.value || !!functionMenu.value || !!appMenu.value || !!shownPath.value || triggerMenuOpen.value || settingsOpen.value)
 
 function onEscape() {
   if (pickingFor.value) pickingFor.value = null
@@ -1167,6 +1266,28 @@ function minimapColor(node: { data: Record<string, unknown> }) {
         />
       </div>
 
+      <div
+        v-if="isRecording"
+        data-recording
+        class="absolute top-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-lg bg-elevated py-1 ps-3 pe-1 text-sm shadow-lg ring shadow-black/40 ring-default"
+      >
+        Recording
+        <UButton
+          label="Stop"
+          size="xs"
+          color="neutral"
+          variant="soft"
+          @click="stopRecording(false)"
+        />
+        <UButton
+          label="Discard"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          @click="stopRecording(true)"
+        />
+      </div>
+
       <CanvasToolbar
         class="absolute bottom-4 left-1/2 z-10 -translate-x-1/2"
         :can-undo="editor.canUndo"
@@ -1218,6 +1339,15 @@ function minimapColor(node: { data: Record<string, unknown> }) {
         @close="functionMenu = null"
       />
 
+      <CanvasAppMenu
+        v-if="appMenu"
+        :x="appMenu.x"
+        :y="appMenu.y"
+        :bounds="{ width, height }"
+        @pick="recordIn"
+        @close="appMenu = null"
+      />
+
       <CanvasTriggerMenu
         v-if="triggerMenuOpen"
         :x="width / 2 - 140"
@@ -1241,6 +1371,12 @@ function minimapColor(node: { data: Record<string, unknown> }) {
     @edit="edit"
     @detach="detachForm"
     @close="formId = null"
+  />
+
+  <CanvasPathOverlay
+    v-if="shownPath"
+    :view="shownPath"
+    @close="shownPath = null"
   />
 
   <SettingsSpace

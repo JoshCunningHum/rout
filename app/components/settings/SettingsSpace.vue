@@ -11,7 +11,7 @@ const props = defineProps<{ editor: SpaceEditor }>()
 const open = defineModel<boolean>('open', { required: true })
 
 const state = computed(() => detailsState(props.editor, null))
-provideDetails(() => state.value, edit => edit.type !== 'pickTarget' && applyEdit(props.editor, edit))
+provideDetails(() => state.value, edit => edit.type !== 'pickTarget' && edit.type !== 'showPath' && applyEdit(props.editor, edit))
 
 const sections = [
   { id: 'apps', label: 'Apps', icon: 'i-lucide-app-window', keywords: 'windows program triggers only work in' },

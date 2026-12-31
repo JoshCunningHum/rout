@@ -2,7 +2,7 @@
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import type { SpaceEditor } from '~/composables/use-space-editor'
-import { detailsState } from '~/lib/details'
+import { detailsState, isForCanvas } from '~/lib/details'
 import { countTriggers } from '~/lib/editor/triggers'
 
 // One space: its canvas. Nuxt makes a new page for each id.
@@ -18,7 +18,7 @@ const failure = ref<string | null>(null)
 
 async function load() {
   try {
-    const [graph, screenshots] = await Promise.all([store.loadGraph(id), store.loadScreenshots(id)])
+    const [graph, screenshots, paths] = await Promise.all([store.loadGraph(id), store.loadScreenshots(id), store.loadPaths(id)])
     editor.value = useSpaceEditor(graph, {
       async save(graph) {
         await store.saveGraph(id, graph)
@@ -26,7 +26,10 @@ async function load() {
       },
       screenshots,
       saveScreenshot: screenshot => store.saveScreenshot(id, screenshot),
-      deleteScreenshots: store.deleteScreenshots
+      deleteScreenshots: store.deleteScreenshots,
+      paths,
+      savePaths: paths => store.savePaths(id, paths),
+      deletePaths: store.deletePaths
     })
     lastSpace.value = id
   } catch (error) {
@@ -68,7 +71,7 @@ onBeforeUnmount(() => {
 onEdit(({ spaceId, edit }) => {
   if (spaceId !== id) return
   canvas.value?.edit(edit)
-  if (edit.type !== 'pickTarget') return
+  if (!isForCanvas(edit)) return
   // The canvas is in this window, and the button was in the other.
   if (isTauri()) void getCurrentWindow().setFocus()
   else window.focus()

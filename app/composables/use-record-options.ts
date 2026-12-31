@@ -1,4 +1,7 @@
 export interface RecordOptions {
+  // At least one of these two is on.
+  mouse: boolean
+  keyboard: boolean
   mousePaths: boolean
   keyHoldTimes: boolean
   keyDelays: boolean
@@ -12,6 +15,8 @@ export interface RecordOptions {
 // settings table once there is a settings page.
 export function useRecordOptions() {
   return useLocalStorage<RecordOptions>('rout:record-options', {
+    mouse: true,
+    keyboard: true,
     mousePaths: true,
     keyHoldTimes: true,
     keyDelays: true,
