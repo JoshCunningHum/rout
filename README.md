@@ -13,8 +13,8 @@ and finding images or text on the screen.
 | --- | --- |
 | Drawing spaces, recording the mouse and keyboard, testing image and text detection | Yes |
 | Exporting a space as a `.rout` file and importing it again | Yes |
-| Running spaces from rout, on Windows | For the most common nodes. AutoHotkey comes with rout |
-| Seeing and copying the AutoHotkey script of a space | The same nodes |
+| Running spaces from rout, on Windows | Yes. AutoHotkey comes with rout |
+| Seeing and copying the AutoHotkey script of a space | Yes |
 
 ## Installing on Windows
 

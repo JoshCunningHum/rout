@@ -152,9 +152,12 @@ Always set a `region` when possible. Searching a whole 4K screen for an image is
 - **`openUrl`** only opens `http://` and `https://`. Anything else could open a file or start a program. The editor checks a plain
   URL, and the script has to check what a formula gives.
 - **`args`** is a list, and each item is passed separately. An argument can't turn into a second command.
+- **`openProgram`** starts in the program's own folder unless `workingDir` says otherwise. A batch file can't get arguments with quotes, `%` or
+  line breaks, because `cmd` could run a part of them.
 - **`match`** compares the program's name, with `equals` or `contains`. `all` ends every match instead of only the first.
   An empty name would match everything, so it's a mistake.
-- **`runCommand`** runs a line in a shell. The analyzer warns when `command` contains a variable: text read from the
+- **`runCommand`** runs a line in a shell, and fails when that ends with another code than 0. With a `waitTimeoutMS` of `0` it isn't waited for.
+  When the time is up, the command and everything it started is ended. The analyzer warns when `command` contains a variable: text read from the
   screen or a file could then run as a command.
 
 ## Files
@@ -168,11 +171,12 @@ Always set a `region` when possible. Searching a whole 4K screen for an image is
 | `readFile` ✗ | `path`, `saveTo` | Later |
 | `writeFile` ✗ | `path`, `text`, `mode` | Later |
 
+- Paths have to be whole, such as `C:\Files\a.txt`, and `*` and `?` can't be in them. A file that goes to a folder keeps its name.
 - They work on files and folders. `overwrite` is off by default, so an existing file means `failed`.
-- `deletePath` moves to the Recycle Bin unless `permanent` is on. It takes one exact path, without wildcards, and never a
+- `deletePath` moves to the Recycle Bin unless `permanent` is on. It fails on a drive without one, such as a USB stick. It takes one exact path, without wildcards, and never a
   whole drive. The editor checks a plain path, and the script has to check what a formula gives.
 - `writeFile` replaces or appends, and creates the file if it's missing.
-- `readFile` puts the whole file into a text variable.
+- `readFile` puts the whole file into a text variable. It reads UTF-8 and UTF-16, and otherwise the code page of Windows. `writeFile` writes UTF-8.
 
 ## Script
 
@@ -180,7 +184,8 @@ Always set a `region` when possible. Searching a whole 4K screen for an image is
 | --- | --- | --- |
 | `script` | `backend`, `code` | First |
 
-Raw code for one [translator](./pipeline.md#translators), such as AHK v2, for anything the other nodes can't do.
+Raw code for one [translator](./pipeline.md#translators), such as AHK v2, for anything the other nodes can't do. It uses the
+space's variables as `vars.health`.
 
 ## Recording
 

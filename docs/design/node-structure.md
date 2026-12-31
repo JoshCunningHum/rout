@@ -453,8 +453,8 @@ These hold for every saved graph. The editor has to enforce them.
 
 ## Wires
 
-- A wire going forward is a curve. One going back to an earlier node has square turns and passes above, below or between
-  the nodes on its way. Only its level part avoids nodes.
+- A wire has square turns with round corners. It takes the shortest way that crosses no node, and passes above, below or between
+  the ones on its way. Only when there is no such way, as with nodes on top of each other, it goes over them.
 - The outputs `found` and `out` next to a `failed` are green, `notFound` and `failed` are red, and the rest is gray.
 
 ## Stacks

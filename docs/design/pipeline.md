@@ -298,8 +298,17 @@ class Space_b12564a1 {
 - **A mistake** while running ends the flow and shows a notification with the name of the step.
 - **Log** does nothing yet.
 
-Not translated yet: key sequences, time triggers, pixels, windows and screens, programs,
-commands, files, script nodes, the click region, and unexpected windows.
+- **Key sequences** use a hotkey for the first key and an [`InputHook`](https://www.autohotkey.com/docs/v2/lib/InputHook.htm) for the others.
+  With both `g` and `gd`, `g` runs once the longest gap is over. A key that doesn't belong to the sequence doesn't reach the app, but it can
+  start another trigger.
+- **Time triggers** look at the clock again at least every 30 seconds. A time that passed while the space was off, or more than a minute ago
+  because the computer slept, is skipped.
+- **Actions that can fail** throw a mistake. When something is connected to `failed`, the step catches it and goes on there.
+- **Script nodes** become the body of a function. `vars` checks the type of what a script sets. Hotkeys and lines such as `#Include` count
+  for a whole script, so they can't be in there.
+- **Click region:** a click or drag is skipped when it would start or end outside.
+- **Unexpected windows:** the title of the active window is checked before each step and each press of a button. A rule that is broken ends
+  the flow, whatever is connected to `failed`.
 
 Before running, rout checks the script with AHK's
 [`/Validate`](https://www.autohotkey.com/docs/v2/Scripts.htm) switch, which loads it without running it. This catches
