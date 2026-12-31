@@ -1,0 +1,1 @@
+ALTER TABLE `spaces` ADD `trigger_count` integer;

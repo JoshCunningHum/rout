@@ -8,6 +8,10 @@ export default defineNuxtPlugin(async () => {
   const ready = useState('db:ready', () => false)
   const error = useState<string | null>('db:error', () => null)
 
+  // The other windows (pages/details.vue and pages/pick.vue) save nothing themselves, so only the main
+  // one migrates.
+  if (['/details', '/pick'].includes(window.location.pathname)) return
+
   if (!isTauri()) {
     error.value = 'Not running inside Tauri (start the app with `just up`).'
     return

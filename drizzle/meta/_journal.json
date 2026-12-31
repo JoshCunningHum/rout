@@ -15,6 +15,27 @@
       "when": 1798665718968,
       "tag": "0001_add_spaces",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798704991646,
+      "tag": "0002_add_folders",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1798723351339,
+      "tag": "0003_add_screenshots",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798725068338,
+      "tag": "0004_add_trigger_count",
+      "breakpoints": true
     }
   ]
 }
