@@ -1,0 +1,11 @@
+[package]
+name = "detect"
+version = "0.1.0"
+license = "GPL-2.0-or-later"
+description = "Finds images and text on the screen for rout"
+edition = "2024"
+
+[dependencies]
+fancy-regex = "0.22"
+# Runs the text models. Its build downloads ONNX Runtime and checks it against a known hash.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-native"] }

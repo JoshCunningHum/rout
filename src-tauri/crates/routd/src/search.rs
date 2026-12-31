@@ -1,0 +1,430 @@
+//! Finding an image or text, once or until it's there.
+
+use crate::{
+    answer::Answer,
+    command::{Goal, Origin, Result, Search},
+};
+use detect::{
+    Area, Picture, image,
+    text::{self, Memory, Reader},
+};
+use screen::{Rect, Screen};
+use std::{
+    path::Path,
+    sync::Mutex,
+    thread::sleep,
+    time::{Duration, Instant},
+};
+use xcap::image::{ImageReader, RgbaImage};
+
+static FINDER: &[u8] = include_bytes!("../models/PP-OCRv6_det_tiny.onnx");
+static READER: &[u8] = include_bytes!("../models/en_PP-OCRv5_rec_mobile.onnx");
+
+/// The shortest time from one look to the next. A screen rarely changes more often.
+const PACE: Duration = Duration::from_millis(16);
+
+/// What searches share.
+#[derive(Default)]
+pub struct Tools {
+    /// Loaded when text is read for the first time.
+    reader: Mutex<Option<Reader>>,
+}
+
+/// Where the pictures come from.
+pub trait Eyes {
+    /// The picture of the search's region, and how far its corner is from the origin of that region.
+    fn look(&mut self) -> Result<(Picture, (i32, i32))>;
+}
+
+/// `is_gone` says whether nobody waits for the answer anymore.
+pub fn run(
+    search: &Search,
+    tools: &Tools,
+    eyes: &mut impl Eyes,
+    mut is_gone: impl FnMut() -> bool,
+) -> Result<Answer> {
+    let start = Instant::now();
+    let goal = Prepared::new(&search.goal)?;
+    let mut memory = Memory::default();
+    let mut last: Option<(Picture, (i32, i32))> = None;
+    let mut answer = Answer::found(false);
+    loop {
+        let round = Instant::now();
+        let look = eyes.look()?;
+        // The same picture gives the same answer.
+        if last.as_ref() != Some(&look) {
+            answer = goal
+                .search(&look.0, look.1, tools, &mut memory)?
+                .with("ms", round.elapsed().as_millis());
+            if answer.code == 0 {
+                return Ok(answer);
+            }
+            last = Some(look);
+        }
+        let is_over = search.wait.is_some_and(|wait| start.elapsed() >= wait);
+        if is_over || is_gone() {
+            return Ok(answer);
+        }
+        sleep(PACE.saturating_sub(round.elapsed()));
+    }
+}
+
+/// A goal with its file loaded and its pattern checked.
+enum Prepared {
+    Image {
+        target: Picture,
+        tolerance: f64,
+        closest: bool,
+    },
+    Text(Option<text::Pattern>),
+}
+
+impl Prepared {
+    fn new(goal: &Goal) -> Result<Self> {
+        Ok(match goal {
+            Goal::Image {
+                file,
+                tolerance,
+                closest,
+            } => Self::Image {
+                target: load(file)?,
+                tolerance: *tolerance,
+                closest: *closest,
+            },
+            Goal::Text {
+                pattern,
+                match_case,
+            } => Self::Text(
+                pattern
+                    .as_ref()
+                    .map(|pattern| text::pattern(pattern, *match_case))
+                    .transpose()?,
+            ),
+        })
+    }
+
+    fn search(
+        &self,
+        picture: &Picture,
+        corner: (i32, i32),
+        tools: &Tools,
+        memory: &mut Memory,
+    ) -> Result<Answer> {
+        match self {
+            Self::Image {
+                target,
+                tolerance,
+                closest,
+            } => {
+                if target.width() > picture.width() || target.height() > picture.height() {
+                    return Err("The image is larger than the region to look in".to_string());
+                }
+                let limit = if *closest { 100.0 } else { *tolerance };
+                let Some(best) = image::find(picture, target, limit) else {
+                    return Ok(Answer::found(false));
+                };
+                let area = Area {
+                    left: best.left,
+                    top: best.top,
+                    width: target.width(),
+                    height: target.height(),
+                };
+                let is_found = best.score >= 100.0 - tolerance;
+                // Rounded down, so that it never looks closer than it is.
+                Ok(with_place(Answer::found(is_found), area, corner).with(
+                    "score",
+                    format!("{:.1}", (best.score * 10.0).floor() / 10.0),
+                ))
+            }
+            Self::Text(pattern) => {
+                let mut reader = tools
+                    .reader
+                    .lock()
+                    .map_err(|_| "Reading text failed before")?;
+                let reader = match &mut *reader {
+                    Some(reader) => reader,
+                    empty => empty.insert(Reader::new(FINDER, READER)?),
+                };
+                let lines = reader.read_again(picture, memory)?;
+                let found = match pattern {
+                    Some(pattern) => text::find(&lines, pattern)?,
+                    None => text::all(&lines),
+                };
+                let answer = match found {
+                    Some(found) => with_place(Answer::found(true), found.area, corner)
+                        .with("match", found.text),
+                    None => Answer::found(false),
+                };
+                Ok(answer.with("text", text::join(&lines)))
+            }
+        }
+    }
+}
+
+/// The center, and the size around it.
+fn with_place(answer: Answer, area: Area, corner: (i32, i32)) -> Answer {
+    answer
+        .with("x", corner.0 + (area.left + area.width / 2) as i32)
+        .with("y", corner.1 + (area.top + area.height / 2) as i32)
+        .with("width", area.width)
+        .with("height", area.height)
+}
+
+fn load(file: &Path) -> Result<Picture> {
+    let wrong = |error: String| format!("{} can't be opened: {error}", file.display());
+    let picture = ImageReader::open(file)
+        .map_err(|error| wrong(error.to_string()))?
+        .with_guessed_format()
+        .map_err(|error| wrong(error.to_string()))?
+        .decode()
+        .map_err(|error| wrong(error.to_string()))?;
+    from_image(picture.into_rgba8())
+}
+
+fn from_image(image: RgbaImage) -> Result<Picture> {
+    let (width, height) = image.dimensions();
+    Picture::new(width as usize, height as usize, image.into_raw())
+        .ok_or_else(|| "There is nothing in the picture".to_string())
+}
+
+/// Looks in a file. It never changes, so there's no use in waiting.
+pub struct File(Picture, (i32, i32));
+
+impl File {
+    pub fn new(file: &Path, search: &Search) -> Result<Self> {
+        let picture = load(file)?;
+        let Some(region) = &search.region else {
+            return Ok(Self(picture, (0, 0)));
+        };
+        let whole = Rect {
+            left: 0,
+            top: 0,
+            right: picture.width() as i32,
+            bottom: picture.height() as i32,
+        };
+        let area = region
+            .area
+            .shared(&whole)
+            .ok_or("The region isn't in the picture")?;
+        let cut = picture.cut(Area {
+            left: area.left as usize,
+            top: area.top as usize,
+            width: area.width() as usize,
+            height: area.height() as usize,
+        });
+        Ok(Self(
+            cut.ok_or("The region isn't in the picture")?,
+            (area.left, area.top),
+        ))
+    }
+}
+
+impl Eyes for File {
+    fn look(&mut self) -> Result<(Picture, (i32, i32))> {
+        Ok((self.0.clone(), self.1))
+    }
+}
+
+/// Looks at the screens as they are now.
+pub struct Live<'a> {
+    pub screens: Vec<Screen>,
+    pub search: &'a Search,
+}
+
+impl Eyes for Live<'_> {
+    fn look(&mut self) -> Result<(Picture, (i32, i32))> {
+        let named = |name: &str| {
+            self.screens
+                .iter()
+                .find(|screen| screen.name == name)
+                .map(|screen| screen.area)
+                .ok_or(format!("There is no screen {name}"))
+        };
+        let (origin, area) = match &self.search.region {
+            None => {
+                let main = named("main")?;
+                (main, main)
+            }
+            Some(region) => {
+                let origin = match &region.from {
+                    // Each time again, since it can move.
+                    Origin::Window => screen::active_window(&self.screens)?,
+                    Origin::Screen(name) => named(name)?,
+                    Origin::Desktop | Origin::Picture => Rect {
+                        left: 0,
+                        top: 0,
+                        right: 0,
+                        bottom: 0,
+                    },
+                };
+                (origin, region.area.moved(origin.left, origin.top))
+            }
+        };
+        // Only what is on a screen, which also keeps a huge region from taking all memory.
+        let area = self
+            .screens
+            .iter()
+            .filter_map(|screen| screen.area.shared(&area))
+            .reduce(|a, b| Rect {
+                left: a.left.min(b.left),
+                top: a.top.min(b.top),
+                right: a.right.max(b.right),
+                bottom: a.bottom.max(b.bottom),
+            })
+            .ok_or("The region isn't on any screen")?;
+        let picture = from_image(screen::capture(&self.screens, area)?)?;
+        Ok((picture, (area.left - origin.left, area.top - origin.top)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::command::{Command, parse};
+
+    /// Shows pictures one after the other, and stays at the last.
+    struct Film {
+        pictures: Vec<Picture>,
+        looks: usize,
+    }
+
+    impl Eyes for Film {
+        fn look(&mut self) -> Result<(Picture, (i32, i32))> {
+            let picture = &self.pictures[self.looks.min(self.pictures.len() - 1)];
+            self.looks += 1;
+            Ok((picture.clone(), (100, -50)))
+        }
+    }
+
+    fn fixture(name: &str) -> String {
+        format!("{}/tests/{name}", env!("CARGO_MANIFEST_DIR"))
+    }
+
+    fn search(line: &str) -> Search {
+        let arguments: Vec<_> = line
+            .split(' ')
+            .map(|part| part.replace("FIXTURES/", &fixture("")))
+            .collect();
+        match parse(&arguments) {
+            Ok(Command::Search(search)) => search,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn plain() -> Picture {
+        Picture::new(400, 150, vec![40; 400 * 150 * 4]).unwrap()
+    }
+
+    fn game() -> Picture {
+        load(Path::new(&fixture("game.png"))).unwrap()
+    }
+
+    fn film(pictures: Vec<Picture>) -> Film {
+        Film { pictures, looks: 0 }
+    }
+
+    #[test]
+    fn keeps_looking_until_it_is_there() {
+        let search = search("find-image --image FIXTURES/button.png --wait 5000");
+        let mut film = film(vec![plain(), plain(), plain(), game()]);
+        let answer = run(&search, &Tools::default(), &mut film, || false).unwrap();
+        assert_eq!(answer.code, 0, "{}", answer.text());
+        assert_eq!(film.looks, 4);
+        // Measured from the origin of the region, not from the corner of the picture.
+        assert!(
+            answer.text().starts_with("found=1\nx=360\ny=60\n"),
+            "{}",
+            answer.text()
+        );
+        assert!(answer.text().contains("score=100.0\n"));
+    }
+
+    #[test]
+    fn stops_when_time_is_up_or_nobody_waits() {
+        let tools = Tools::default();
+        let short = search("find-image --image FIXTURES/button.png --wait 60");
+        let start = Instant::now();
+        let mut screen = film(vec![plain()]);
+        assert_eq!(run(&short, &tools, &mut screen, || false).unwrap().code, 1);
+        assert!(start.elapsed() >= Duration::from_millis(60));
+
+        let forever = search("find-image --image FIXTURES/button.png --wait -1");
+        let mut asked = 0;
+        let mut screen = film(vec![plain()]);
+        let answer = run(&forever, &tools, &mut screen, || {
+            asked += 1;
+            asked == 3
+        });
+        assert_eq!((answer.unwrap().code, screen.looks), (1, 3));
+    }
+
+    #[test]
+    fn says_what_is_closest() {
+        let search = search("find-image --image FIXTURES/button.png --closest");
+        let answer = run(&search, &Tools::default(), &mut film(vec![plain()]), || {
+            false
+        })
+        .unwrap();
+        assert_eq!(answer.code, 1);
+        assert!(answer.text().contains("score="), "{}", answer.text());
+    }
+
+    #[test]
+    fn reads_text_and_finds_a_part_of_it() {
+        let tools = Tools::default();
+        let read =
+            |line: &str| run(&search(line), &tools, &mut film(vec![game()]), || false).unwrap();
+        let answer = read("read-text --text gold:\\s*[\\d,]+");
+        assert_eq!(answer.code, 0, "{}", answer.text());
+        assert!(
+            answer.text().contains("match=Gold: 1,250\n"),
+            "{}",
+            answer.text()
+        );
+        assert!(
+            answer.text().contains("text=Gold: 1,250\\nHP 87/100"),
+            "{}",
+            answer.text()
+        );
+        assert_eq!(read("read-text --text gold --match-case").code, 1);
+        assert_eq!(read("read-text").code, 0);
+    }
+
+    #[test]
+    fn looks_only_in_the_region_of_a_file() {
+        let line = "read-text --in FIXTURES/game.png --region picture:0,55,220,110";
+        let search = search(line);
+        let mut file = File::new(search.picture.as_ref().unwrap(), &search).unwrap();
+        let answer = run(&search, &Tools::default(), &mut file, || false).unwrap();
+        assert!(
+            answer.text().contains("text=HP 87/100\n"),
+            "{}",
+            answer.text()
+        );
+    }
+
+    #[test]
+    fn explains_what_is_wrong() {
+        let tools = Tools::default();
+        let small = Picture::new(5, 5, vec![0; 100]).unwrap();
+        for (line, error) in [
+            (
+                "find-image --image nowhere.png",
+                "nowhere.png can't be opened",
+            ),
+            (
+                "find-image --image FIXTURES/button.png",
+                "larger than the region",
+            ),
+            ("read-text --text (", "pattern can't be used"),
+        ] {
+            let answer = run(
+                &search(line),
+                &tools,
+                &mut film(vec![small.clone()]),
+                || false,
+            );
+            assert!(answer.unwrap_err().contains(error), "{line}");
+        }
+    }
+}

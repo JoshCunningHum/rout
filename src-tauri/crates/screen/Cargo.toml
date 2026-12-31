@@ -1,0 +1,9 @@
+[package]
+name = "screen"
+version = "0.1.0"
+license = "GPL-2.0-or-later"
+description = "The screens, windows and what is on them, for rout"
+edition = "2024"
+
+[dependencies]
+xcap = "0.11.0"

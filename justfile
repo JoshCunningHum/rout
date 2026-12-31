@@ -18,8 +18,18 @@ install:
 
 # Start the app: Nuxt on :3000 and the Tauri window (also applies pending migrations)
 [group('dev')]
-up:
+up: routd
     bun tauri dev
+
+# Download the text models that are built into routd (skips the ones already there)
+[group('dev')]
+models:
+    bun scripts/fetch-models.ts
+
+# Build routd, the program that does the searching, next to the app
+[group('dev')]
+routd: models
+    bun scripts/build-routd.ts
 
 # Serve only the UI in a browser (no Tauri, so no database)
 [group('dev')]
@@ -112,17 +122,17 @@ test-watch *args:
 # Rust unit tests
 [group('check')]
 test-rust *args:
-    cargo test --manifest-path {{manifest}} {{args}}
+    cargo test --workspace --manifest-path {{manifest}} {{args}}
 
 # Clippy over the Rust code
 [group('check')]
 clippy:
-    cargo clippy --manifest-path {{manifest}}
+    cargo clippy --workspace --manifest-path {{manifest}}
 
 # Format the Rust code
 [group('check')]
 fmt:
-    cargo fmt --manifest-path {{manifest}}
+    cargo fmt --all --manifest-path {{manifest}}
 
 # Run every check: lint, typecheck, migrations, TS tests, Rust tests
 [group('check')]
@@ -130,8 +140,9 @@ check: lint typecheck db-check test test-rust
 
 # Build the release app and installers for this OS
 [group('build')]
-build:
-    bun tauri build
+build: models
+    bun scripts/build-routd.ts --release
+    bun tauri build --config src-tauri/tauri.bundle.conf.json
 
 # Remove build output (Nuxt and the Rust target folder)
 [group('build')]

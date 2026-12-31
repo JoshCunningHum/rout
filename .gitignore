@@ -32,3 +32,9 @@ target/
 # Docs site cache and build output
 docs/.vitepress/cache
 docs/.vitepress/dist
+
+# Text models, from `just models`
+src-tauri/crates/routd/models/*.onnx
+
+# routd for the installer, from scripts/build-routd.ts
+src-tauri/binaries/
