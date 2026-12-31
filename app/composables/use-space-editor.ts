@@ -1,5 +1,6 @@
 import { computed, shallowReactive } from 'vue'
 import { BREAK_GAP, FUNCTION_SIZE, GRAPH_VERSION, NODE_SIZE } from '~/constants/nodes'
+import { renameInFormulas } from '~/lib/analyzer/values'
 import { cloneFragment, pickFragment, type Fragment } from '~/lib/editor/clipboard'
 import { canBeFunction, canJoin, canWire, functionOf, newPoint, outerPorts, routeWires } from '~/lib/editor/functions'
 import { boundsOf, groupBoxes, groupsAround, inGroup, isBox, isWithin, moveOutside, nodeBox, outermost, sharedGroup, withContents } from '~/lib/editor/groups'
@@ -7,6 +8,7 @@ import { HISTORY_LIMIT, invert, mergeChanges, type Change, type HistoryEntry } f
 import { canDrop, drawnPositions, dropChanges, nodeHeight, stackLinks, stackOf, type Box, type Seam } from '~/lib/editor/stacks'
 import { withPlainCases } from '~/lib/nodes/conditions'
 import { createNode, nodeInputs, nodeOutputs, nodeTitle, type SummaryContext } from '~/lib/nodes/registry'
+import { variableProblems } from '~/lib/nodes/validation'
 import { isDetection, type Screenshot } from '~/lib/nodes/detection'
 import type { MousePath } from '~/lib/recording/paths'
 import { newVariable } from '~/lib/nodes/variables'
@@ -801,9 +803,26 @@ export function useSpaceEditor(graph: SpaceGraph, {
     return variable.id
   }
 
+  // A new name also changes every formula that uses the variable.
   function updateVariable(id: string, change: Partial<Omit<Variable, 'id'>>, options?: CommitOptions) {
     const before = state.variables.get(id)
-    if (before) commit('Edit variable', [{ target: 'variable', id, before, after: { ...before, ...change } }], options)
+    if (!before) return
+    const after = { ...before, ...change }
+    commit('Edit variable', [{ target: 'variable', id, before, after }, ...renamedFormulas(before, after)], options)
+  }
+
+  function renamedFormulas(before: Variable, after: Variable): Change[] {
+    const variables = [...state.variables.values()]
+    // With two of the same name, nobody knows which one a formula means.
+    const isShared = variables.some(other => other.id !== before.id && other.name === before.name)
+    if (before.name === after.name || isShared || variableProblems(after, variables).name) return []
+
+    const nodes = [...state.nodes.values()].flatMap((node): Change[] => {
+      const renamed = renameInFormulas(node, before.name, after.name)
+      return renamed === node ? [] : [{ target: 'node', id: node.id, before: node, after: renamed }]
+    })
+    const overrides = renameInFormulas(state.overrides, before.name, after.name)
+    return overrides === state.overrides ? nodes : [...nodes, { target: 'overrides', id: 'overrides', before: state.overrides, after: overrides }]
   }
 
   function removeVariable(id: string) {

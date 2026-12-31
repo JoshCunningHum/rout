@@ -7,7 +7,12 @@ const props = defineProps<{
   // Sends the text when done instead of on every letter.
   lazy?: boolean
 }>()
-const emit = defineEmits<{ edit: [text: string] }>()
+const emit = defineEmits<{
+  edit: [text: string]
+  // On every letter, also when lazy.
+  typing: [text: string]
+  blur: []
+}>()
 const details = useDetails()
 
 const { text, onInput, onFocus, onBlur } = useFieldText(() => props.value, text => emit('edit', text), () => props.lazy)
@@ -15,6 +20,12 @@ const { text, onInput, onFocus, onBlur } = useFieldText(() => props.value, text 
 function blur() {
   onBlur()
   details.edit({ type: 'seal' })
+  emit('blur')
+}
+
+function onType(next: unknown) {
+  onInput(next)
+  emit('typing', text.value)
 }
 
 const field = useTemplateRef<{ inputRef?: HTMLInputElement | null, textareaRef?: HTMLTextAreaElement | null }>('field')
@@ -34,7 +45,7 @@ useReleaseFocus(computed(() => field.value?.inputRef ?? field.value?.textareaRef
     :ui="{ base: code ? 'font-mono' : '' }"
     spellcheck="false"
     autocomplete="off"
-    @update:model-value="onInput"
+    @update:model-value="onType"
     @focus="onFocus"
     @blur="blur"
   />
@@ -47,7 +58,7 @@ useReleaseFocus(computed(() => field.value?.inputRef ?? field.value?.textareaRef
     :ui="{ base: code ? 'font-mono' : '' }"
     spellcheck="false"
     autocomplete="off"
-    @update:model-value="onInput"
+    @update:model-value="onType"
     @focus="onFocus"
     @blur="blur"
     @keydown.enter="($event.target as HTMLElement).blur()"

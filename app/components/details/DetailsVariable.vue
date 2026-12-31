@@ -9,7 +9,15 @@ import type { LiteralValue, PositionLiteral, RegionLiteral, ValueType, Variable 
 const props = defineProps<{ variable: Variable }>()
 const details = useDetails()
 
-const problems = computed(() => variableProblems(props.variable, details.state.variables))
+// The name while it's typed. It only changes afterwards, along with every formula that uses it, and a name
+// with a mistake in it goes back.
+const typedName = ref<string | null>(null)
+const problemsWith = (name: string) => variableProblems({ ...props.variable, name }, details.state.variables)
+const problems = computed(() => problemsWith(typedName.value ?? props.variable.name))
+
+function setName(name: string) {
+  if (!problemsWith(name).name) change({ name })
+}
 
 function change(change: Partial<Omit<Variable, 'id'>>, typing = false) {
   details.edit({ type: 'variable', id: props.variable.id, change, typing })
@@ -58,10 +66,13 @@ const lines = computed(() => Array.isArray(props.variable.initial) ? props.varia
       <DetailsText
         :value="variable.name"
         code
+        lazy
         variant="none"
         aria-label="Name"
         :aria-invalid="!!problems.name"
-        @edit="change({ name: $event }, true)"
+        @typing="typedName = $event"
+        @edit="setName"
+        @blur="typedName = null"
       />
       <USelect
         :model-value="variable.type"
