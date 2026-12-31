@@ -187,6 +187,7 @@ class SelfTest {
       SelfTest.Expect("Another title", RoutScreen.IsActive([{ title: ["equals", "rout", false] }]), false)
     }
     box.Destroy()
+    SelfTest.Attempt("Mouse", () => SelfTest.Mouse())
 
     Holds() {
       flow.KeysDown([["Shift"]])
@@ -194,6 +195,83 @@ class SelfTest {
       flow.KeysUp([["Shift"]])
       flow.Press([["c"]], 5, 5)
     }
+  }
+
+  ; In an empty window, which writes down what it gets.
+  static Mouse() {
+    box := Gui("+AlwaysOnTop -DPIScale", "rout self-test")
+    box.Show("w700 h400")
+    WinActivate box.Hwnd
+    if !WinWaitActive(box.Hwnd, , 3)
+      throw Error("The window of the self-test didn't get the focus, so the mouse wasn't used")
+    log := [], moves := 0, wheel := ""
+    handlers := Map(0x200, Moved, 0x201, Pressed, 0x202, Released, 0x20A, Turned, 0x20E, Turned)
+    for message, handler in handlers
+      OnMessage(message, handler)
+    flow := SelfTest.NewFlow()
+    client := Buffer(8, 0)
+    DllCall("ClientToScreen", "Ptr", box.Hwnd, "Ptr", client)
+    corner := RoutScreen.WindowCorner()
+    left := NumGet(client, 0, "Int") - corner[1], top := NumGet(client, 4, "Int") - corner[2]
+    At := (x, y) => RoutPosition(left + x, top + y)
+
+    flow.Scroll("down", 2.5, At(300, 200))
+    flow.Scroll("up", 1)
+    flow.Scroll("right", 2)
+    flow.Scroll("left", 1)
+    Sleep 200
+    SelfTest.Expect("The wheel, down, up, right and left", Trim(wheel), "-120 -120 -60 120 120 120 -120")
+
+    Check("A drag that jumps", () => flow.Drag("LButton", At(100, 100), At(400, 300)), "down 100 100, up 400 300", 0, 1000, 2)
+    Check("A drag that glides", () => flow.Drag("LButton", At(100, 100), At(400, 300), ["Shift"], 300, 500), "down 100 100, up 400 300", 300, 420, 30)
+    SelfTest.Expect("Nothing is held after dragging", RoutInput.held.Count, 0)
+
+    path := RoutPath("window", 500)
+    loop 150
+      path.Add((left + 100 + 2 * A_Index) "," (top + 50 + A_Index))
+    Check("A drag along a path", () => flow.DragAlong("LButton", path), "down 102 51, up 400 200", 298, 420, 30)
+    flow.MoveTo(At(200, 100))
+    Check("A path from the cursor", () => flow.DragAlong("LButton", path, true), "down 200 100, up 498 249", 298, 420, 30)
+    flow.MoveTo(At(10, 20))
+    Check("A glide", () => flow.GlideTo(At(333, 222), 200, 500), "", 200, 260, 20)
+    SelfTest.Expect("Where the glide ends", RoutValue.Text(RoutScreen.Mouse()), RoutValue.Text(RoutScreen.OnDesktop(At(333, 222))))
+
+    for message, handler in handlers
+      OnMessage(message, handler, 0)
+    box.Destroy()
+
+    Check(name, action, expected, atLeast, atMost, fewestMoves) {
+      if !WinActive(box.Hwnd)
+        throw Error("Another window got the focus")
+      Sleep 100
+      log := [], moves := 0
+      from := Rout.Ticks()
+      action()
+      took := Rout.Ticks() - from
+      Sleep 100
+      text := ""
+      for line in log
+        text .= (A_Index > 1 ? ", " : "") line
+      SelfTest.Say("Note    " name " took " Round(took) " ms, with " moves " moves")
+      SelfTest.Expect(name, text, expected)
+      SelfTest.Expect(name ": time", took >= atLeast && took <= atMost, true)
+      SelfTest.Expect(name ": moves", moves >= fewestMoves, true)
+    }
+    Moved(*) {
+      moves += 1
+    }
+    Pressed(wide, long, *) {
+      log.Push("down " Place(long))
+    }
+    Released(wide, long, *) {
+      log.Push("up " Place(long))
+    }
+    Turned(wide, *) {
+      amount := wide >> 16 & 0xFFFF
+      wheel .= (amount > 0x7FFF ? amount - 0x10000 : amount) " "
+      return 0
+    }
+    Place(long) => (long & 0xFFFF) " " (long >> 16 & 0xFFFF)
   }
 
   static Typed(box, edit, name, action, expected) {
@@ -242,6 +320,9 @@ class SelfTest {
     file := FileOpen(A_Temp "\rout-selftest.txt", "w", "UTF-8")
     file.Write(report)
     file.Close()
+    ; For a computer without anyone in front of it.
+    if A_Args.Length && A_Args[1] = "--quiet"
+      ExitApp SelfTest.failed || note != "" ? 1 : 0
     A_Clipboard := report
     MsgBox report "`nThis is on the clipboard now.", "rout self-test"
     ExitApp

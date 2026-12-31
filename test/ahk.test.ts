@@ -14,11 +14,14 @@ import { FLOW_CASES, log, programOf, rows, type Spec } from './flow-cases'
 import { CASE_VARIABLES, FORMULA_CASES, FORMULA_ERRORS } from './formula-cases'
 import { runEntry } from './run-program'
 
+const PATHS = new Map([['path', { id: 'path', origin: { kind: 'window' as const }, rate: 250, points: '1,2,-3,4' }]])
+const OPTIONS = { settings: SCRIPT_SETTINGS, titleOf: (id: string) => id, paths: PATHS }
+
 const write = createWriter(CASE_VARIABLES, new Map(CASE_VARIABLES.map(({ id, name }) => [id, `$${name}`])))
 const code = (formula: string) => write.value(toValue(formula, CASE_VARIABLES))
 
 function translated(specs: Spec[], wires: string[] = [], rest: Partial<SpaceGraph> = {}, space = { id: 'a-1', name: 'Test' }) {
-  return ahk.translate(programOf(specs, wires, rest), { space, settings: SCRIPT_SETTINGS, titleOf: id => id })
+  return ahk.translate(programOf(specs, wires, rest), { ...OPTIONS, space })
 }
 const key: Spec = ['k', 'triggerKey', { keys: '<F5>' }]
 // The lines of the only step after a trigger.
@@ -117,6 +120,15 @@ describe('steps', () => {
       ['flow.Click("RButton", 2, RoutPosition(1, 2), ["Ctrl", "Shift"], , 40)', 'return ""']],
     ['click', { mode: 'down' }, ['flow.ButtonDown("LButton")', 'return ""']],
     ['moveMouse', { to: draft('mouse_position()') }, ['flow.MoveTo(RoutScreen.Mouse())', 'return ""']],
+    ['moveMouse', { to: draft('[1, 2]'), motion: 'glide' }, ['flow.GlideTo(RoutPosition(1, 2), 300, 500)', 'return ""']],
+    ['moveMouse', { to: draft('[1, 2]'), motion: 'path', pathId: 'path' }, ['flow.MoveAlong(this.p1)', 'return ""']],
+    ['moveMouse', { to: draft('[1, 2]'), motion: 'path', pathId: 'path', pathFromCursor: true }, ['flow.MoveAlong(this.p1, true)', 'return ""']],
+    ['drag', { from: draft('[1, 2]'), to: draft('[3, 4]') }, ['flow.Drag("LButton", RoutPosition(1, 2), RoutPosition(3, 4))', 'return ""']],
+    ['drag', { button: 'right', to: draft('[3, 4]'), modifiers: ['shift'], motion: 'glide' },
+      ['flow.Drag("RButton", "", RoutPosition(3, 4), ["Shift"], 300, 500)', 'return ""']],
+    ['drag', { to: draft('[3, 4]'), modifiers: ['ctrl'], motion: 'path', pathId: 'path' }, ['flow.DragAlong("LButton", this.p1, , ["Ctrl"])', 'return ""']],
+    ['scroll', { direction: 'left', amount: draft('$n / 2') }, ['flow.Scroll("left", this.v_n / 2)', 'return ""']],
+    ['scroll', { amount: draft('3'), at: draft('[1, 2]'), modifiers: ['ctrl'] }, ['flow.Scroll("down", 3, RoutPosition(1, 2), ["Ctrl"])', 'return ""']],
     ['pressKeys', { keys: 'G<C-s>' }, ['flow.Press([["Shift", "g"], ["Ctrl", "s"]], 60, 50)', 'return ""']],
     ['pressKeys', { keys: 'ab', timings: [{ holdMs: 5 }, { gapMs: 0 }] }, ['flow.Press([["a"], ["b"]], 60, 50, [[5, 50], [60, 0]])', 'return ""']],
     ['pressKeys', { keys: 'w', mode: 'down' }, ['flow.KeysDown([["w"]])', 'return ""']],
@@ -137,6 +149,17 @@ describe('steps', () => {
     expect(step('setVariable', { variableId: 's', value: draft('[3, 4]') }, { variables: [spot] })[0]).toBe('this.v_spot := RoutValue.Settled(RoutPosition(3, 4))')
   })
 
+  it('has each recorded path once, on lines that AHK can read', () => {
+    const points = Array.from({ length: 20_000 }, (_, index) => index % 2 ? -index : index)
+    const along = { motion: 'path', pathId: 'long', to: draft('[1, 2]') }
+    const program = programOf([key, ['x', 'moveMouse', along], ['y', 'drag', along]], ['k > x', 'x > y'])
+    const paths = new Map([['long', { id: 'long', origin: { kind: 'screen' as const, screenId: 'main' }, rate: 500, points: points.join() }]])
+    const { code } = ahk.translate(program, { ...OPTIONS, space: { id: 'a', name: 'A' }, paths })
+    expect(code.match(/RoutPath\(.*/g)).toEqual(['RoutPath("main", 500)'])
+    expect(Math.max(...code.split('\n').map(line => line.length))).toBeLessThan(5000)
+    expect([...code.matchAll(/this\.p1\.Add\("(.*)"\)/g)].map(match => match[1]).join().split(',').map(Number)).toEqual(points)
+  })
+
   it('cuts out a picture once', () => {
     const find = { screenshotId: 'shot', target: { left: 0, top: 0, right: 5, bottom: 5 }, region: draft('[0, 0, 9, 9]') }
     const { pictures, needsRoutd } = translated([key, ['x', 'detectImage', find], ['y', 'detectImage', find]], ['k > x', 'x.found > y'])
@@ -149,7 +172,7 @@ describe('scripts', () => {
   it('checks a guard once for all of its triggers', () => {
     const other: Spec = ['m', 'triggerMouse', { button: '4', modifiers: ['alt'], where: 'inside', range: draft('[0, 0, 5, 5]') }]
     const program = optimize(programOf([['i', 'if', rows('$n > 1')], key, other, log('a'), ['s', 'setVariable', { variableId: 'n', value: draft('random(1, 2)') }]], ['i.r0 > k', 'i.r0 > m', 'k > a', 'm > a', 'a > s']))
-    const { code } = ahk.translate(program, { space: { id: 'a', name: 'A' }, settings: SCRIPT_SETTINGS, titleOf: id => id })
+    const { code } = ahk.translate(program, { ...OPTIONS, space: { id: 'a', name: 'A' } })
     expect(code).toContain('{ key: "F5", when: "g1", first: "s1" }')
     expect(code).toContain('{ key: "!XButton1", when: "g2", first: "s1" }')
     expect(code).toContain('static g1() => this.v_n > 1 ; i')
@@ -160,7 +183,7 @@ describe('scripts', () => {
     const nasty = 'x"\n} ; `"\nMsgBox "gotcha" ; */'
     const { code } = ahk.translate(
       programOf([key, log('a', '\'\' + $n')], ['k > a'], { variables: [{ id: 'n', name: 'n', type: 'text', initial: nasty }] }),
-      { space: { id: 'a', name: nasty }, settings: SCRIPT_SETTINGS, titleOf: () => nasty }
+      { ...OPTIONS, space: { id: 'a', name: nasty }, titleOf: () => nasty }
     )
     expect(isBalanced(code)).toBe(true)
     expect(code.split('\n').some(line => line.trim().startsWith('MsgBox'))).toBe(false)
@@ -174,21 +197,22 @@ describe('scripts', () => {
   })
 
   it.each([
-    [[key, ['x', 'drag', { to: draft('[1, 2]') }]], 'This can\'t be translated yet'],
-    [[key, ['x', 'moveMouse', { to: draft('[1, 2]'), motion: 'glide' }]], 'Only jumping can be translated yet'],
+    [[key, ['x', 'killProcess', { match: { compare: 'equals', text: 'game.exe' } }]], 'This can\'t be translated yet'],
+    [[key, ['x', 'moveMouse', { to: draft('[1, 2]'), motion: 'path', pathId: 'gone' }]], 'Its recorded path is gone, so pick another motion'],
+    [[key, ['x', 'drag', { to: draft('[1, 2]'), motion: 'path', pathId: 'gone' }]], 'Its recorded path is gone, so pick another motion'],
     [[key, ['x', 'triggerKey', { keys: 'gd' }]], 'Several keys in a row can\'t be translated yet']
   ] as [Spec[], string][])('says what it can\'t write yet', (specs, message) => {
-    expect(ahk.obstacles(programOf(specs, ['k > x']))).toEqual([{ nodeId: 'x', message }])
+    expect(ahk.obstacles(programOf(specs, ['k > x']), PATHS)).toEqual([{ nodeId: 'x', message }])
   })
 
   it('refuses to leave out a safety setting', () => {
-    expect(ahk.obstacles(programOf([key], [], { overrides: { clickRegion: draft('[0, 0, 5, 5]') } }))).toHaveLength(1)
+    expect(ahk.obstacles(programOf([key], [], { overrides: { clickRegion: draft('[0, 0, 5, 5]') } }), PATHS)).toHaveLength(1)
   })
 
   it.each(FLOW_CASES)('$name', ({ specs, wires, logs }) => {
     const program = programOf(specs, wires)
     for (const one of [program, optimize(program)]) {
-      expect(isBalanced(ahk.translate(one, { space: { id: 'a', name: 'A' }, settings: SCRIPT_SETTINGS, titleOf: id => id }).code)).toBe(true)
+      expect(isBalanced(ahk.translate(one, { ...OPTIONS, space: { id: 'a', name: 'A' } }).code)).toBe(true)
       expect(runEntry(one, 0, { randoms: [0], app: '' }).filter(line => line.startsWith('log ')).map(line => line.slice(4)).join(' ')).toBe(logs)
     }
   })

@@ -36,7 +36,7 @@ function traced(program: Program): Program {
 }
 
 const translated = (program: Program, id: string) =>
-  ahk.translate(traced(program), { space: { id, name: id }, settings: SCRIPT_SETTINGS, titleOf: id => id }).code
+  ahk.translate(traced(program), { space: { id, name: id }, settings: SCRIPT_SETTINGS, titleOf: id => id, paths: new Map() }).code
 
 // Formulas
 
