@@ -1,0 +1,1 @@
+ALTER TABLE `mouse_paths` ADD `place` text;

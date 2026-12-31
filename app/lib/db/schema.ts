@@ -1,7 +1,8 @@
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core'
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import type { Shot } from '~/lib/picker/geometry'
-import type { SpaceGraph } from '~/types/space'
+import type { MousePath } from '~/lib/recording/paths'
+import type { Origin, SpaceGraph } from '~/types/space'
 
 // Key/value app settings.
 export const settings = sqliteTable('settings', {
@@ -43,4 +44,16 @@ export const screenshots = sqliteTable('screenshots', {
   capturedAt: text('captured_at', { mode: 'json' }).$type<Shot>().notNull(),
   // The name of a screen, or the app of a window.
   source: text('source').notNull()
+})
+
+// How the mouse moved in recordings. Outside the graph, since one can have thousands of points.
+export const mousePaths = sqliteTable('mouse_paths', {
+  id: text('id').primaryKey(),
+  spaceId: text('space_id').notNull().references(() => spaces.id),
+  origin: text('origin', { mode: 'json' }).$type<Origin>().notNull(),
+  // Points per second.
+  rate: integer('rate').notNull(),
+  points: text('points').notNull(),
+  // Where it was recorded, to show it.
+  place: text('place', { mode: 'json' }).$type<NonNullable<MousePath['place']>>()
 })
