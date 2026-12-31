@@ -46,7 +46,12 @@ How the cursor gets to its target:
 | `path` | Replays a saved path |
 
 A path is replayed exactly as saved and never calculated from a curve, so recorded and drawn paths work the same way. It
-uses its own end point, so `to` isn't needed. A path is either fixed on the screen, or starts from wherever the cursor is.
+uses its own end point, so `to` isn't needed. A path is either fixed on the screen, or starts from wherever the cursor is
+(`pathFromCursor`). `pathId` says which one. It stays when another motion is chosen, so `path` can be chosen again, and the
+editor only offers `path` to nodes that have one.
+
+**Show** in the form draws where the mouse goes over the whole app: a red line, and a cross at each click. The screen it was
+recorded on is scaled to fit the app's window.
 
 #### Path format
 
@@ -144,8 +149,11 @@ Always set a `region` when possible. Searching a whole 4K screen for an image is
 | `killProcess` ✗ | `match`, `all` | Later |
 | `runCommand` ✗ | `shell`, `command`, `hidden`, `saveOutputTo?`, `waitTimeoutMS` | First |
 
+- **`openUrl`** only opens `http://` and `https://`. Anything else could open a file or start a program. The editor checks a plain
+  URL, and the script has to check what a formula gives.
 - **`args`** is a list, and each item is passed separately. An argument can't turn into a second command.
 - **`match`** compares the program's name, with `equals` or `contains`. `all` ends every match instead of only the first.
+  An empty name would match everything, so it's a mistake.
 - **`runCommand`** runs a line in a shell. The analyzer warns when `command` contains a variable: text read from the
   screen or a file could then run as a command.
 
@@ -161,7 +169,8 @@ Always set a `region` when possible. Searching a whole 4K screen for an image is
 | `writeFile` ✗ | `path`, `text`, `mode` | Later |
 
 - They work on files and folders. `overwrite` is off by default, so an existing file means `failed`.
-- `deletePath` moves to the Recycle Bin unless `permanent` is on. It takes one exact path, without wildcards.
+- `deletePath` moves to the Recycle Bin unless `permanent` is on. It takes one exact path, without wildcards, and never a
+  whole drive. The editor checks a plain path, and the script has to check what a formula gives.
 - `writeFile` replaces or appends, and creates the file if it's missing.
 - `readFile` puts the whole file into a text variable.
 
@@ -181,19 +190,60 @@ That is why keys have `timings` and the mouse has saved paths.
 The add menu starts one in three ways:
 
 - **Record** starts at once, with the last choices.
-- **Switch to and record** focuses an app first. It asks which one the first time.
+- **Switch to and record** focuses an app first. It lists the open apps each time.
 - **Record...** opens a popup with the choices below and the app to switch to.
 
 The choices are saved in [Settings](./settings.md) for all spaces:
 
 | Option | When off |
 | --- | --- |
+| Mouse | Clicks, movement and scrolling are left out |
+| Keyboard | Keys are left out |
 | Mouse paths | The cursor jumps |
 | Key hold times | The typing settings are used |
 | Delays between keys | The typing settings are used |
 | Pauses between actions | No `wait` nodes are added |
 
+Mouse or keyboard is always on. What is off is dropped as it comes in, not after the recording.
+
 What you type while recording is saved in the space as plain text, so the popup warns against typing passwords.
+
+### While recording
+
+rout hides its own windows and shows a small bar with the time. `F9` or **Stop** ends the recording, and the cross discards
+it. None of these are recorded, and neither is the way to the bar after the last action. rout's own window has the same two
+buttons while it records, in case the bar can't be reached.
+
+When switching to an app, rout's windows stay open behind it. It also works when the app's window is minimized or on another
+desktop. The system is asked to bring it to the front, and recording only starts once it has the focus and a window in view.
+Otherwise a message says so. That needs nothing from a window
+manager. macOS switches to the app, not to one of its windows.
+
+The app listens itself (`src-tauri/crates/recorder`), without `routd`. It never changes or blocks input, keeps the events in
+memory until the recording ends, and never logs them.
+
+| | |
+| --- | --- |
+| Windows | Input made by other programs is left out, so a running script isn't recorded. Programs that run as administrator can only be recorded when rout does too |
+| macOS | Needs the "Input Monitoring" permission. When rout is started from a terminal, the terminal needs it |
+
+### What becomes which node
+
+| What you did | Node |
+| --- | --- |
+| Click, double-click, long press | `click`, with `count` or `holdMs?` |
+| Press, move, let go | `drag` |
+| Move, until the mouse rests | `moveMouse` |
+| Turn the wheel one way | One `scroll` |
+| Press keys after each other | One `pressKeys`, with `timings` |
+| Hold a key or button while something else happens | One node with mode `down`, and one with `up` |
+| Nothing for a while | `wait` |
+
+- Keys that overlap by up to 150 ms, as in fast typing, count as after each other. More than 1 second between keys starts a new
+  node.
+- Positions are measured from the window that has the focus when the point is in it, and otherwise from the desktop.
+- The new stack is one undo step, and goes where the add menu was opened. From a wire, it's connected to it.
+- Modifiers are kept with the keys and clicks they are held for. On their own they're left out, and a message says so.
 
 ## To verify in AHK
 

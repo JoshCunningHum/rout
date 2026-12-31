@@ -7,8 +7,8 @@ The types are in `app/types/space.ts`, the shared constants in `app/constants/no
 `app/lib/db/schema.ts`.
 
 ::: warning Ahead of the code
-The code has the nodes marked **First** in [Actions](./actions.md), plus If, Switch, Loop, Go to, End, groups, functions,
-calls and comments. `triggerTime` is designed here but not in the code yet. [Formulas](./values.md) are saved as the text you typed. Conditions are
+The code has the nodes in [Actions](./actions.md), plus If, Switch, Loop, Go to, End, groups, functions,
+calls and comments. [Formulas](./values.md) are saved as the text you typed. Conditions are
 already checked for mistakes (`app/lib/formula/`), but nothing is saved as a tree yet.
 :::
 
@@ -207,7 +207,7 @@ Nodes stay small on the canvas, like a function call: enough to follow the flow,
 
 Everything else is edited in a form beside the node, opened with a double-click or the Edit button below it. The form can
 also open in its own window, which stays on that node, so several nodes can be edited at the same time.
-The more complex ones, such as If, Switch, detection and script nodes, get a dialog later. Neither is part of the graph.
+If, Switch, Loop, and image and text detection also have a dialog. Neither is part of the graph.
 
 ### Categories
 

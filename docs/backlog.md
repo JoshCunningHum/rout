@@ -5,7 +5,8 @@ Things we want but aren't designing or building for now.
 ## To do in the editor
 
 - [ ] **Pasting a detection node into another space** drops its screenshot. Copy the file instead
-- [ ] **Recording** actions. Needs `routd`
+- [ ] **Recording modifiers on their own**, such as holding Shift to run. `keys` can't write them yet, so they are left out
+- [ ] **Recording camera movement** in games that lock the cursor. It needs raw mouse input
 
 ## Triggers
 

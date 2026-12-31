@@ -19,7 +19,10 @@ Defaults marked * are Macronaut's; the others are proposed.
 | | Gap between keys | 50 ms * |
 | | Key hold time | 60 ms * |
 | Input | Input method | Standard |
-| Recording | Mouse paths | on |
+| Recording | Stop key | `<F9>` |
+| | Mouse | on |
+| | Keyboard | on |
+| | Mouse paths | on |
 | | Key hold times | on |
 | | Delays between keys | on |
 | | Pauses between actions | on |
@@ -69,6 +72,7 @@ when no such node is selected.
 ## Recording
 
 What a [recording](./actions.md#recording) keeps. The popup shown before recording edits these same settings.
+The stop key can't be changed yet.
 
 ## Input method
 

@@ -52,6 +52,7 @@ erDiagram
     json origin
     integer rate
     text points
+    json place
   }
   screens {
     text id PK
@@ -100,8 +101,10 @@ them. That keeps graphs small, along with saves and the [undo history](./undo-re
 ## Mouse paths
 
 `points` is one line of numbers, `x1,y1,x2,y2`, with `rate` points per second. [Path format](./actions.md#path-format)
-explains it. `origin` is what they are measured from, or the cursor's position at the start. Unused paths are cleaned up
-like screenshots.
+explains it. `origin` is what they are measured from: the window that had the focus when the path starts, or the desktop.
+`place` is where it was recorded, only to show it: the corner it's measured from and the screens. The first paths don't have
+it. A path that starts at the cursor only uses the differences between its points. Unused paths are cleaned up like screenshots,
+and pasting a node into another space leaves its path behind.
 
 ## Screens
 

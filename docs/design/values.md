@@ -1,7 +1,7 @@
 # Values and formulas
 
-Any field that can change while a flow runs takes a formula: Set Var, Log, both sides of an If or Switch comparison, and
-most action parameters. A plain number or text is just the shortest formula.
+Any field that can change while a flow runs takes a formula: Set Var, Log, both sides of a comparison, the value and cases
+of a Switch, and most action parameters. A plain number or text is just the shortest formula.
 
 ```txt
 500
@@ -109,7 +109,7 @@ the reason, and the node gets a red mark.
 
 - A formula has to give the type its field needs, so a text variable in a position field is an error.
 - A plain number has to be within the field's limits. What a formula gives is only known when it runs.
-- A case of a Switch has to fit its operator and the Switch's value.
+- A case of a Switch has to give the same type as the Switch's value.
 - "Save … to" needs a variable of the type that is saved.
 - A variable's name has letters, digits and `_`, doesn't start with a digit, and is used once.
 - Something empty isn't marked, so a new node doesn't start out with errors.

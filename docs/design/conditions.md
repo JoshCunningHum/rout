@@ -19,7 +19,6 @@ classDiagram
   class Case {
     id
     label?
-    operator
     comparand: Value
     matchCase
   }
@@ -69,8 +68,13 @@ Loops that run "while" something is true use the same conditions.
 
 ## Switch
 
-A Switch compares one `value` against a list of cases. Each case has an operator and a `comparand`, the value to compare
-with. The `else` output is shown as "Default".
+A Switch compares one `value` with a list of cases, and takes the first one that is equal. Each case is only a `comparand`: a
+[formula](./values.md) that gives the same type as `value`, such as `'scout'` or `$low + 5`. The `else` output is shown as
+"Default". Anything other than "equals" needs an If.
+
+## Comparing
+
+A `Compare` in an If has one of these operators:
 
 | Operators | Work on |
 | --- | --- |
@@ -78,26 +82,26 @@ with. The `else` output is shown as "Default".
 | `<`, `<=`, `>`, `>=` | Numbers |
 | `contains`, `notContains`, `startsWith`, `endsWith` | Text |
 
-If compares use the same operators.
-
 Text comparisons ignore upper and lower case, so `Start` equals `START`. Turning on `matchCase` for a comparison or a case
 makes it exact. It has no effect on other values.
 
 ## Converting between them
 
-A Switch is an If / else if chain written differently, so each can become the other without losing anything.
-
 | From | To | How |
 | --- | --- | --- |
-| Switch | If | Each case becomes a branch: `value`, `operator`, `comparand`, with the same `matchCase` |
-| If, where every branch compares the same value | Switch | That value becomes the switch value, and each branch a case |
-| Any other If | Switch | The switch value becomes `true`, and each case is `==` its branch's condition |
+| Switch | If | Each case becomes a branch: `value == comparand`, with the same `matchCase` |
+| If, where every branch checks if the same value equals something | Switch | That value becomes the switch value, and each branch a case |
+| Any other If | Switch | The switch value becomes `true`, and each case is a branch's condition as one line |
 
-- The last row needs a condition to be usable as a value, so `condition` is one of the [value kinds](./node-structure.md#values).
-  It also lets a variable store the result of a check.
-- Converting such a Switch back removes the `true ==` part, so the original conditions return.
+- Blocks become one line with `&&`, `||` and `!`, which can be split into blocks again after converting back.
+- An If that checks the active window can't be converted, since that can't be typed. Neither can one with an unfinished
+  condition inside a block.
+- Converting a Switch on `true` leaves out the `true ==` part, so the original conditions return.
 - Branches keep their `id` and `label`, and both nodes call their last output `else`, so the wires stay connected.
 - Converting is one step in the [undo history](./undo-redo.md).
+
+Cases used to have an operator or a whole condition. When a space with such a Switch opens, it becomes a Switch that does the
+same, or an If when that isn't possible.
 
 Before translating, the [analyzer](./pipeline.md#analyzer) turns every Switch into an If, so translators only handle one
 kind.
@@ -107,11 +111,12 @@ kind.
 On the canvas, both nodes [stay compact](./node-structure.md#what-a-node-shows): a title and one named output per branch.
 The conditions are edited in a dialog, which isn't a node.
 
-::: warning Ahead of the code
-There is no dialog yet. Branches are edited in the node's form, where a condition is typed as one
-[formula](./values.md), such as `$health < $low + 50 && !$paused`. Mistakes show under it, but it's saved either way. A loop's
-"while" works the same. Not there yet: groups as blocks, the active window, and converting between If and Switch.
-:::
+The node's form lists the branches too, and a condition of one line can be typed there. **Edit conditions** opens the dialog,
+which has room for blocks. For a Switch it's a list of values. A loop's "while" works the same.
+
+In the dialog, a comparison is one line, typed as a [formula](./values.md) such as `$health < $low + 50`, instead of the three
+fields in the drawing below. Mistakes show under it, but it's saved either way. A long line can be split into blocks at its
+`&&` and `||`.
 
 ```svg
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 410" role="img" aria-label="Compact If and Switch nodes on the canvas, and the separate dialog that edits the branches of one" font-family="system-ui, sans-serif" font-size="13" fill="currentColor">
@@ -174,7 +179,7 @@ There is no dialog yet. Branches are edited in the node's form, where a conditio
 ```
 
 - **On the canvas**, an output shows its branch's `label`. Without one, it shows a single comparison as it is
-  (`$health < 30`), or "Condition 2" for anything longer.
+  (`$health < 30`), or "Condition 2" for blocks.
 - **In the dialog**, branches are listed in the order they are checked, and can be dragged, added and removed.
 - **Groups** are indented blocks starting with All, Any or None, so there are no brackets to match.
 - Removing a branch also removes its wire. Undo brings both back.
