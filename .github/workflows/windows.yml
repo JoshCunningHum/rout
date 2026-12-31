@@ -52,6 +52,7 @@ jobs:
       - run: bun install --frozen-lockfile
       # Checks the hash of each file, also of a cached one.
       - run: bun scripts/fetch-models.ts
+      - run: bun scripts/fetch-ahk.ts
 
       - run: bun run lint
       - run: bun run typecheck
@@ -64,15 +65,11 @@ jobs:
         run: bunx vite-node --config vitest.config.ts scripts/build-selftest.ts
       - name: Run the self-test in AutoHotkey
         run: |
-          $zip = "$env:RUNNER_TEMP\ahk.zip"
-          Invoke-WebRequest 'https://github.com/AutoHotkey/AutoHotkey/releases/download/v2.0.36/AutoHotkey_2.0.36.zip' -OutFile $zip
-          if ((Get-FileHash $zip).Hash -ne '1ee596f7ea09bef288de4576148b870ffc4a87927450efb0756e253d73fb545f') { throw "The AutoHotkey download isn't the file that was expected" }
-          Expand-Archive $zip "$env:RUNNER_TEMP\ahk"
           $errors = "$env:RUNNER_TEMP\ahk-errors.txt"
           $test = '"src-tauri\target\selftest\rout-selftest.ahk"'
           # Loaded first, since an error could open a window, which nobody can close here.
           foreach ($options in @('/ErrorStdOut=UTF-8', '/Validate', $test), @('/ErrorStdOut=UTF-8', $test, '--quiet')) {
-            $ahk = Start-Process "$env:RUNNER_TEMP\ahk\AutoHotkey64.exe" $options -PassThru -NoNewWindow -RedirectStandardError $errors
+            $ahk = Start-Process "src-tauri\binaries\AutoHotkey64.exe" $options -PassThru -NoNewWindow -RedirectStandardError $errors
             $isDone = $ahk.WaitForExit(120000)
             Get-Content $errors
             if (-not $isDone) { $ahk.Kill(); throw 'AutoHotkey took too long' }
@@ -83,7 +80,7 @@ jobs:
 
       - run: bun scripts/licenses.ts
       - run: bun scripts/build-routd.ts --release
-      - run: bun tauri build --config src-tauri/tauri.bundle.conf.json --bundles nsis
+      - run: bun tauri build --config src-tauri/tauri.bundle.conf.json --config src-tauri/tauri.bundle.windows.conf.json --bundles nsis
 
       - name: Collect the files
         run: |
@@ -91,6 +88,7 @@ jobs:
           Copy-Item src-tauri\target\release\bundle\nsis\*-setup.exe release
           Copy-Item src-tauri\target\selftest\rout-selftest.ahk release
           Copy-Item LICENSE, licenses\*, src-tauri\target\licenses\THIRD-PARTY.txt licenses-all
+          Copy-Item src-tauri\binaries\AutoHotkey-license.txt licenses-all\AutoHotkey.txt
           Compress-Archive licenses-all\* release\licenses.zip
           Get-ChildItem release | Get-FileHash | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content "$env:RUNNER_TEMP\sums.txt"
           Move-Item "$env:RUNNER_TEMP\sums.txt" release\SHA256SUMS.txt
@@ -147,6 +145,7 @@ jobs:
           & "$folder\routd.exe" read-text --in "$tests\game.png"
           if ($LASTEXITCODE -ne 0) { throw "routd couldn't read text: $LASTEXITCODE" }
           & "$folder\routd.exe" quit
+          scripts\check-running.ps1 $folder
 
           $app = Start-Process "$folder\rout.exe" -PassThru
           Start-Sleep 20
@@ -171,6 +170,10 @@ jobs:
         with:
           name: rout-windows
           path: release
+      # The GPL asks for the source of AutoHotkey next to the program.
+      - run: |
+          curl -fsSL -o "release/AutoHotkey-2.0.36-source.tar.gz" https://github.com/AutoHotkey/AutoHotkey/archive/refs/tags/v2.0.36.tar.gz
+          (cd release && sha256sum "AutoHotkey-2.0.36-source.tar.gz" >> SHA256SUMS.txt)
       - run: gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag --title "rout ${GITHUB_REF_NAME#v}" --notes-file .github/release-notes.md
         env:
           GH_TOKEN: ${{ github.token }}
