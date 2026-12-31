@@ -8,77 +8,125 @@ export type FormulaType = ValueType | 'any'
 export interface FormulaFunction {
   params: { name: string, types: FormulaType[], optional?: boolean }[]
   result: FormulaType
+  // Shown in the suggestions and the list of functions.
+  description: string
+  example: string
 }
 
 // `text`, `text|list` for either, and a `?` at the end for one that can be left out.
-function define(params: Record<string, string>, result: FormulaType): FormulaFunction {
+function define(params: Record<string, string>, result: FormulaType, description: string, example: string): FormulaFunction {
   return {
     params: Object.entries(params).map(([name, type]) => ({
       name,
       types: type.replace('?', '').split('|') as FormulaType[],
       optional: type.endsWith('?')
     })),
-    result
+    result,
+    description,
+    example
   }
 }
 
 const number = { n: 'number' }
 const text = { text: 'text' }
+const region = { region: 'region' }
+const color = { color: 'color' }
 
-export const FUNCTIONS: Record<string, FormulaFunction> = {
-  round: define(number, 'number'),
-  floor: define(number, 'number'),
-  ceil: define(number, 'number'),
-  abs: define(number, 'number'),
-  min: define({ a: 'number', b: 'number' }, 'number'),
-  max: define({ a: 'number', b: 'number' }, 'number'),
-  random: define({ min: 'number', max: 'number' }, 'number'),
+// See lib/nodes/coordinates.ts.
+const FROM = '`from` is what it\'s measured from: a screen such as \'main\', or \'desktop\'. Without it, that\'s the focused window.'
 
-  length: define({ value: 'text|list' }, 'number'),
-  upper: define(text, 'text'),
-  lower: define(text, 'text'),
-  trim: define(text, 'text'),
-  replace: define({ text: 'text', find: 'text', with: 'text' }, 'text'),
-  slice: define({ text: 'text', start: 'number', end: 'number?' }, 'text'),
+export const FUNCTION_GROUPS: { title: string, functions: Record<string, FormulaFunction> }[] = [
+  {
+    title: 'Number',
+    functions: {
+      round: define(number, 'number', 'The nearest whole number.', 'round(2.7)'),
+      floor: define(number, 'number', 'Rounds down to a whole number.', 'floor(2.7)'),
+      ceil: define(number, 'number', 'Rounds up to a whole number.', 'ceil(2.1)'),
+      abs: define(number, 'number', 'The number without its minus sign.', 'abs(-5)'),
+      min: define({ a: 'number', b: 'number' }, 'number', 'The smaller of two numbers.', 'min(3, 8)'),
+      max: define({ a: 'number', b: 'number' }, 'number', 'The larger of two numbers.', 'max(3, 8)'),
+      random: define({ min: 'number', max: 'number' }, 'number', 'A random number between `min` and `max`, a new one each time.', 'random(100, 250)')
+    }
+  },
+  {
+    title: 'Text',
+    functions: {
+      length: define({ value: 'text|list' }, 'number', 'How many characters a text has, or how many items a list has.', 'length(\'hello\')'),
+      upper: define(text, 'text', 'The text in upper case.', 'upper(\'gg\')'),
+      lower: define(text, 'text', 'The text in lower case.', 'lower(\'GG\')'),
+      trim: define(text, 'text', 'The text without the spaces before and after it.', 'trim(\'  hi  \')'),
+      replace: define({ text: 'text', find: 'text', with: 'text' }, 'text', 'The text with `find` replaced by `with`.', 'replace(\'1,250\', \',\', \'\')'),
+      slice: define({ text: 'text', start: 'number', end: 'number?' }, 'text', 'A part of the text. Without `end`, it goes on to the end of the text.', 'slice(\'level 12\', 6)')
+    }
+  },
+  {
+    title: 'Matching',
+    functions: {
+      equals_exact: define({ a: 'text', b: 'text' }, 'boolean', 'Whether two texts are the same, including upper and lower case. `==` ignores those.', 'equals_exact(\'Start\', \'start\')'),
+      regex_test: define({ text: 'text', pattern: 'text' }, 'boolean', 'Whether a regular expression matches somewhere in the text.', 'regex_test(\'HP: 50\', \'\\d+\')'),
+      regex_match: define({ text: 'text', pattern: 'text', group: 'number?' }, 'text', 'The part of the text that a regular expression matches. Group 0 is all of it, and 1 is what the first `( )` in the pattern matches.', 'regex_match(\'HP: 50/100\', \'(\\d+)/\', 1)')
+    }
+  },
+  {
+    title: 'Convert',
+    functions: {
+      to_text: define({ value: 'any' }, 'text', 'Turns any value into text. Joining with `+` does this by itself.', 'to_text(42)'),
+      to_number: define({ text: 'text', fallback: 'number?' }, 'number', 'Turns text into a number. `fallback` is used when the text isn\'t one.', 'to_number(\'50\', 0)')
+    }
+  },
+  {
+    title: 'Position',
+    functions: {
+      position: define({ x: 'number', y: 'number', from: 'text?' }, 'position', `A place on the screen. ${FROM}`, 'position(40, 80, \'main\')'),
+      get_x: define({ pos: 'position' }, 'number', 'How far to the right a position is.', 'get_x(mouse_position())'),
+      get_y: define({ pos: 'position' }, 'number', 'How far down a position is.', 'get_y(mouse_position())'),
+      distance: define({ a: 'position', b: 'position' }, 'number', 'How far apart two positions are.', 'distance(mouse_position(), [400, 300])')
+    }
+  },
+  {
+    title: 'Region',
+    functions: {
+      region: define({ left: 'number', top: 'number', right: 'number', bottom: 'number', from: 'text?' }, 'region', `A rectangle on the screen, by its four sides. ${FROM}`, 'region(0, 0, 400, 300, \'main\')'),
+      center: define(region, 'position', 'The middle of a region.', 'center([0, 0, 400, 300])'),
+      width: define(region, 'number', 'How wide a region is.', 'width([0, 0, 400, 300])'),
+      height: define(region, 'number', 'How high a region is.', 'height([0, 0, 400, 300])'),
+      random_point: define(region, 'position', 'A random position inside a region, a new one each time.', 'random_point([0, 0, 400, 300])'),
+      contains_point: define({ region: 'region', pos: 'position' }, 'boolean', 'Whether a position is inside a region.', 'contains_point([0, 0, 400, 300], mouse_position())')
+    }
+  },
+  {
+    title: 'Color',
+    functions: {
+      red: define(color, 'number', 'How much red is in a color.', 'red(#ff8800)'),
+      green: define(color, 'number', 'How much green is in a color.', 'green(#ff8800)'),
+      blue: define(color, 'number', 'How much blue is in a color.', 'blue(#ff8800)')
+    }
+  },
+  {
+    title: 'List',
+    functions: {
+      push: define({ list: 'list', item: 'any' }, 'list', 'A new list with the item added at the end. The old one doesn\'t change, so save the result in a variable.', 'push([1, 2], 3)'),
+      set_at: define({ list: 'list', index: 'number', item: 'any' }, 'list', 'A new list with another item in one place, counted from 0.', 'set_at([1, 2], 0, 5)'),
+      remove_at: define({ list: 'list', index: 'number' }, 'list', 'A new list without the item in one place, counted from 0.', 'remove_at([1, 2], 0)'),
+      includes: define({ list: 'list', item: 'any' }, 'boolean', 'Whether an item is in the list.', 'includes([1, 2, 3], 2)'),
+      join: define({ list: 'list', separator: 'text' }, 'text', 'All items as one text, with the separator between them.', 'join([1, 2, 3], \', \')'),
+      split: define({ text: 'text', separator: 'text' }, 'list', 'Cuts a text into a list, at each separator.', 'split(\'a,b,c\', \',\')')
+    }
+  },
+  {
+    title: 'Live',
+    functions: {
+      mouse_position: define({}, 'position', 'Where the mouse is right now.', 'mouse_position()'),
+      pixel_color: define({ pos: 'position' }, 'color', 'The color on the screen at a position.', 'pixel_color(mouse_position())'),
+      key_down: define({ key: 'text' }, 'boolean', 'Whether a key is held down right now.', 'key_down(\'<Space>\')'),
+      active_window_title: define({}, 'text', 'The title of the active window.', 'active_window_title() contains \'Ranked\''),
+      active_window_exe: define({}, 'text', 'The file name of the program that the active window belongs to.', 'active_window_exe() == \'game.exe\''),
+      now: define({}, 'number', 'The current time as a number. Subtract an earlier one to see how much time went by.', 'now()'),
+      hour: define({}, 'number', 'The hour of the day right now.', 'hour() >= 18'),
+      minute: define({}, 'number', 'The minute of the hour right now.', 'minute() == 30'),
+      weekday: define({}, 'number', 'The day of the week right now, as a number.', 'weekday()')
+    }
+  }
+]
 
-  equals_exact: define({ a: 'text', b: 'text' }, 'boolean'),
-  regex_test: define({ text: 'text', pattern: 'text' }, 'boolean'),
-  regex_match: define({ text: 'text', pattern: 'text', group: 'number?' }, 'text'),
-
-  to_text: define({ value: 'any' }, 'text'),
-  to_number: define({ text: 'text', fallback: 'number?' }, 'number'),
-
-  // `from` is what they are measured from: a screen's name or `desktop`. See lib/nodes/coordinates.ts.
-  position: define({ x: 'number', y: 'number', from: 'text?' }, 'position'),
-  get_x: define({ pos: 'position' }, 'number'),
-  get_y: define({ pos: 'position' }, 'number'),
-  distance: define({ a: 'position', b: 'position' }, 'number'),
-
-  region: define({ left: 'number', top: 'number', right: 'number', bottom: 'number', from: 'text?' }, 'region'),
-  center: define({ region: 'region' }, 'position'),
-  width: define({ region: 'region' }, 'number'),
-  height: define({ region: 'region' }, 'number'),
-  random_point: define({ region: 'region' }, 'position'),
-  contains_point: define({ region: 'region', pos: 'position' }, 'boolean'),
-
-  red: define({ color: 'color' }, 'number'),
-  green: define({ color: 'color' }, 'number'),
-  blue: define({ color: 'color' }, 'number'),
-
-  push: define({ list: 'list', item: 'any' }, 'list'),
-  set_at: define({ list: 'list', index: 'number', item: 'any' }, 'list'),
-  remove_at: define({ list: 'list', index: 'number' }, 'list'),
-  includes: define({ list: 'list', item: 'any' }, 'boolean'),
-  join: define({ list: 'list', separator: 'text' }, 'text'),
-  split: define({ text: 'text', separator: 'text' }, 'list'),
-
-  mouse_position: define({}, 'position'),
-  pixel_color: define({ pos: 'position' }, 'color'),
-  key_down: define({ key: 'text' }, 'boolean'),
-  active_window_title: define({}, 'text'),
-  active_window_exe: define({}, 'text'),
-  now: define({}, 'number'),
-  hour: define({}, 'number'),
-  minute: define({}, 'number'),
-  weekday: define({}, 'number')
-}
+export const FUNCTIONS: Record<string, FormulaFunction> = Object.assign({}, ...FUNCTION_GROUPS.map(({ functions }) => functions))

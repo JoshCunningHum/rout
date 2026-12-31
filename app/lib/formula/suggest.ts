@@ -1,7 +1,15 @@
 import type { Variable } from '~/types/space'
-import { signature } from './check'
+import { signature, typedSignature } from './check'
 import { FUNCTIONS } from './functions'
 import { WORD_OPERATORS } from './parse'
+
+export interface FormulaHelp {
+  title: string
+  // What it gives.
+  type: string
+  description: string
+  example: string
+}
 
 export interface Suggestion {
   label: string
@@ -9,6 +17,8 @@ export interface Suggestion {
   insert: string
   cursor: number
   type: string
+  // What it does. Not for variables.
+  help?: FormulaHelp
 }
 
 export interface Suggestions {
@@ -20,10 +30,32 @@ export interface Suggestions {
 
 const LIMIT = 8
 
+const OPERATOR_HELP: Record<string, string> = {
+  contains: 'Whether the first text has the second one in it.',
+  startsWith: 'Whether the first text starts with the second one.',
+  endsWith: 'Whether the first text ends with the second one.'
+}
+
 const WORDS: Suggestion[] = [
-  ...WORD_OPERATORS.map(word => ({ label: word, insert: word, cursor: word.length, type: 'operator' })),
+  ...WORD_OPERATORS.map(word => ({
+    label: word,
+    insert: word,
+    cursor: word.length,
+    type: 'operator',
+    help: {
+      title: `text ${word} text`,
+      type: 'boolean',
+      description: `${OPERATOR_HELP[word]} It ignores upper and lower case.`,
+      example: `active_window_title() ${word} 'Ranked'`
+    }
+  })),
   ...['true', 'false'].map(word => ({ label: word, insert: word, cursor: word.length, type: 'boolean' }))
 ]
+
+export function functionHelp(name: string): FormulaHelp {
+  const { result, description, example } = FUNCTIONS[name]!
+  return { title: typedSignature(name), type: result, description, example }
+}
 
 // `$` lists the variables, letters the functions and words such as `contains`. Null inside
 // quotes, or when the word is finished.
@@ -39,7 +71,8 @@ export function suggest(text: string, caret: number, variables: Pick<Variable, '
         label: signature(name),
         insert: `${name}()`,
         cursor: name.length + (params.length ? 1 : 2),
-        type: result
+        type: result,
+        help: functionHelp(name)
       }))]
   // Enter should then finish the field, not turn `$low` into `$low_threshold`.
   if (items.some(({ insert }) => insert === word)) return null

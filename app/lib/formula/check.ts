@@ -37,9 +37,12 @@ const either = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).joi
 
 const fits = (type: FormulaType, wanted: FormulaType) => type === wanted || type === 'any' || wanted === 'any'
 
+// The lists that turn out to be a position or a region.
+type Vectors = Map<Expression, VectorType>
+
 // `wanted` only decides what numbers in [ ] are.
-function typeOf(expression: Expression, variables: Map<string, FormulaType>, wanted: FormulaType = 'any'): FormulaType {
-  const visit = (inner: Expression) => typeOf(inner, variables)
+function typeOf(expression: Expression, variables: Map<string, FormulaType>, vectors: Vectors, wanted: FormulaType = 'any'): FormulaType {
+  const visit = (inner: Expression) => typeOf(inner, variables, vectors)
 
   // Numbers in [ ], where one of these types is needed.
   function vector(list: Expression & { kind: 'list' }, wanted: VectorType[]): VectorType {
@@ -50,6 +53,7 @@ function typeOf(expression: Expression, variables: Map<string, FormulaType>, wan
       throw new FormulaError(`${forms[0]!.toUpperCase()}${forms.slice(1)}, not ${count} ${count === 1 ? 'value' : 'values'}`, list)
     }
     list.items.forEach(item => need(item, ['number'], VECTORS[type].text))
+    vectors.set(list, type)
     return type
   }
 
@@ -189,15 +193,29 @@ export function signature(name: string): string {
   return `${name}(${params.join(', ')})`
 }
 
-export function checkFormula(text: string, variables: Iterable<Pick<Variable, 'name' | 'type'>>, wanted: FormulaType = 'any'): FormulaCheck {
+// `slice(text: text, start: number, end?: number)`
+export function typedSignature(name: string): string {
+  const params = FUNCTIONS[name]!.params.map(({ name, types, optional }) => `${name}${optional ? '?' : ''}: ${types.join(' or ')}`)
+  return `${name}(${params.join(', ')})`
+}
+
+type NamedVariables = Iterable<Pick<Variable, 'name' | 'type'>>
+
+// Throws a FormulaError when there is a mistake.
+export function readFormula(text: string, variables: NamedVariables, wanted: FormulaType = 'any') {
+  const expression = parseFormula(text)
+  const vectors: Vectors = new Map()
+  const type = typeOf(expression, new Map([...variables].map(variable => [variable.name, variable.type])), vectors, wanted)
+  if (!fits(type, wanted)) {
+    const hint = wanted === 'boolean' ? '. Compare it with something, such as == 1' : ''
+    throw new FormulaError(`This gives ${TYPE_NAMES[type]}, not ${TYPE_NAMES[wanted]}${hint}`, expression)
+  }
+  return { expression, type, vectors }
+}
+
+export function checkFormula(text: string, variables: NamedVariables, wanted: FormulaType = 'any'): FormulaCheck {
   try {
-    const expression = parseFormula(text)
-    const type = typeOf(expression, new Map([...variables].map(variable => [variable.name, variable.type])), wanted)
-    if (!fits(type, wanted)) {
-      const hint = wanted === 'boolean' ? '. Compare it with something, such as == 1' : ''
-      throw new FormulaError(`This gives ${TYPE_NAMES[type]}, not ${TYPE_NAMES[wanted]}${hint}`, expression)
-    }
-    return { type }
+    return { type: readFormula(text, variables, wanted).type }
   } catch (error) {
     if (error instanceof FormulaError) return { error: { message: error.message, start: error.span.start, end: error.span.end } }
     throw error

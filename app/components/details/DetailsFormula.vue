@@ -27,6 +27,7 @@ useReleaseFocus(area)
 
 const suggestions = shallowRef<Suggestions | null>(null)
 const highlighted = ref(0)
+const help = computed(() => suggestions.value?.items[highlighted.value]?.help)
 
 function updateSuggestions() {
   highlighted.value = 0
@@ -162,27 +163,38 @@ const { id } = useFormField({})
         side: 'bottom',
         align: 'start',
         sideOffset: 4,
+        collisionPadding: 8,
         onOpenAutoFocus: (event: Event) => event.preventDefault(),
         onCloseAutoFocus: (event: Event) => event.preventDefault()
       }"
+      :ui="{ content: 'max-w-(--reka-popover-content-available-width) bg-transparent shadow-none ring-0' }"
     >
       <template #content>
-        <ul
-          class="max-w-80 min-w-56 overflow-hidden"
-          aria-label="Suggestions"
-        >
-          <li
-            v-for="(item, index) in suggestions?.items"
-            :key="item.label"
-            class="flex cursor-pointer items-center gap-4 px-3 py-1.5 font-mono text-sm"
-            :class="index === highlighted ? 'bg-elevated text-highlighted' : 'text-muted'"
-            @mousedown.prevent="accept(item)"
-            @mousemove="highlighted = index"
+        <!-- What the highlighted one does is next to the list, or below it when there is no room. -->
+        <div class="flex flex-wrap items-start gap-1">
+          <ul
+            class="max-w-80 min-w-56 overflow-hidden rounded-md bg-default shadow-lg ring ring-default"
+            aria-label="Suggestions"
           >
-            <span class="truncate">{{ item.label }}</span>
-            <span class="ms-auto text-dimmed">{{ item.type }}</span>
-          </li>
-        </ul>
+            <li
+              v-for="(item, index) in suggestions?.items"
+              :key="item.label"
+              class="flex cursor-pointer items-center gap-4 px-3 py-1.5 font-mono text-sm"
+              :class="index === highlighted ? 'bg-elevated text-highlighted' : 'text-muted'"
+              @mousedown.prevent="accept(item)"
+              @mousemove="highlighted = index"
+            >
+              <span class="truncate">{{ item.label }}</span>
+              <span class="ms-auto text-dimmed">{{ item.type }}</span>
+            </li>
+          </ul>
+          <DetailsFormulaHelp
+            v-if="help"
+            :help="help"
+            class="w-72 rounded-md bg-default p-3 shadow-lg ring ring-default"
+            @mousedown.prevent
+          />
+        </div>
       </template>
     </UPopover>
   </div>
