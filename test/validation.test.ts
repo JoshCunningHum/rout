@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { fieldProblem, nodeProblems, variableProblems } from '~/lib/nodes/validation'
+import { newSchedule, scheduleText } from '~/lib/nodes/schedule'
 import { createNode, definitionOf, NODE_KINDS } from '~/lib/nodes/registry'
 import { draft, emptyCondition } from '~/lib/nodes/values'
 import { emptyValue } from '~/lib/nodes/variables'
@@ -22,7 +23,12 @@ describe('fields', () => {
     expect(nodeProblems(make('detectImage', { screenshotId: 'a', target }), variables)).toEqual([])
   })
 
-  it.each(NODE_KINDS.filter(kind => kind !== 'detectImage'))('a new %s has no mistakes', (kind) => {
+  it('closing and deleting need to know what', () => {
+    expect(nodeProblems(make('killProcess', {}), variables)).toEqual(['Name: Type a name, such as game.exe'])
+    expect(nodeProblems(make('deletePath', {}), variables)).toEqual(['Path: Pick what to delete'])
+  })
+
+  it.each(NODE_KINDS.filter(kind => !['detectImage', 'killProcess', 'deletePath'].includes(kind)))('a new %s has no mistakes', (kind) => {
     expect(nodeProblems(createNode(kind, { x: 0, y: 0 }), variables)).toEqual([])
   })
 
@@ -55,6 +61,34 @@ describe('fields', () => {
     expect(problem('detectText', 'text', { kind: 'literal', type: 'text', value: 'HP: \\d+' })).toBeUndefined()
   })
 
+  it('only opens web pages', () => {
+    const url = (text: string) => problem('openUrl', 'url', draft(text))
+    expect(url('\'https://example.com/a?b=c\'')).toBeUndefined()
+    // Not known before it runs.
+    expect(url('$variable1')).toBeUndefined()
+    for (const text of ['\'example.com\'', '\'file:///C:/a.exe\'', '\'C:\\a.exe\'', '\'https://\'', '\' https://a.com\'']) {
+      expect(url(text), text).toBe('Start with http:// or https://')
+    }
+  })
+
+  it('only deletes one exact path', () => {
+    const path = (text: string) => problem('deletePath', 'path', draft(`'${text}'`))
+    for (const text of ['C:\\Games\\old', '\\\\server\\share\\old', 'old.txt']) expect(path(text), text).toBeUndefined()
+    for (const text of ['C:\\*', 'a?.txt']) expect(path(text), text).toBe('Use one exact path, without * or ?')
+    for (const text of ['C:', 'C:\\', 'd:/', '\\', '/', '\\\\server\\share', '\\\\server\\share\\']) expect(path(text), text).toBe('This is a whole drive')
+    expect(path(' ')).toBe('Pick what to delete')
+  })
+
+  it('checks schedules', () => {
+    const schedule = (change: object) => nodeProblems(make('triggerTime', { schedule: { ...newSchedule(), ...change } }), variables)
+    expect(schedule({ every: { amount: 0, unit: 'hours' } })).toEqual(['Every: Use 1 or more'])
+    expect(schedule({ kind: 'daily', daily: { time: '25:00', weekdays: [] } })).toEqual(['At: Use a time such as 18:00', 'On: Pick at least one day'])
+    expect(schedule({ kind: 'daily', daily: { time: '', weekdays: ['mon'] } })).toEqual(['At: Pick a time'])
+    expect(schedule({ kind: 'once', once: 'soon' })).toEqual(['On: This isn\'t a date and time'])
+    // Only the one that is on counts.
+    expect(schedule({ kind: 'once', once: '2027-01-31T18:00', daily: { time: '', weekdays: [] } })).toEqual([])
+  })
+
   it('checks every argument', () => {
     expect(problem('openProgram', 'args', [draft('\'--windowed\''), draft('$variable1')])).toBeUndefined()
     expect(problem('openProgram', 'args', [draft('\'--windowed\''), draft('5')])).toBe('This gives a number, not text')
@@ -84,12 +118,13 @@ describe('branches and cases', () => {
   })
 
   it('compares a case with the value of the Switch', () => {
-    const cases = (value: string, operator: string, comparand: string) =>
-      nodeProblems(make('switch', { value: draft(value), cases: [{ id: 'a', operator, comparand: draft(comparand), matchCase: false }] }), variables)
-    expect(cases('$health', '==', '5')).toEqual([])
-    expect(cases('$health', '==', '\'a\'')).toEqual(['Case 1: This gives text, not a number'])
-    expect(cases('$variable1', 'contains', '5')).toEqual(['Case 1: This gives a number, not text'])
-    expect(cases('$health', 'contains', '\'a\'')).toEqual(['Case 1: "contains" needs text, but the value of this Switch is a number'])
+    const cases = (value: string, comparand: string) =>
+      nodeProblems(make('switch', { value: draft(value), cases: [{ id: 'a', comparand: draft(comparand), matchCase: false }] }), variables)
+    expect(cases('$health', '5')).toEqual([])
+    expect(cases('$health', '\'a\'')).toEqual(['Case 1: This gives text, not a number'])
+    expect(cases('$health', '$health * 2 + 1')).toEqual([])
+    expect(cases('$variable1', '\'a\'')).toEqual([])
+    expect(cases('$variable1', '$variable1 == \'a\'')).toEqual(['Case 1: This gives true or false, not text'])
   })
 
   it('leaves out fields that don\'t show', () => {
@@ -115,6 +150,21 @@ describe('variables', () => {
     expect(variableProblems(variable('x', 'number', 'a'), []).initial).toBe('This needs a number')
     expect(variableProblems(variable('x', 'position', { left: 1 } as never), []).initial).toBe('This needs numbers')
   })
+})
+
+describe('what a schedule is called', () => {
+  const text = (change: object) => scheduleText({ ...newSchedule(), ...change })
+
+  it.each([
+    [{}, 'Every 30 seconds'],
+    [{ every: { amount: 1, unit: 'hours' } }, 'Every hour'],
+    [{ kind: 'daily' }, 'Every day at 18:00'],
+    [{ kind: 'daily', daily: { time: '07:30', weekdays: ['fri', 'mon', 'wed', 'tue', 'thu'] } }, 'Mon to Fri at 07:30'],
+    [{ kind: 'daily', daily: { time: '07:30', weekdays: ['sun', 'mon'] } }, 'Mon, Sun at 07:30'],
+    [{ kind: 'once' }, '']
+  ])('%o', (change, expected) => expect(text(change)).toBe(expected))
+
+  it('shows the date', () => expect(text({ kind: 'once', once: '2027-01-31T18:00' })).toMatch(/2027/))
 })
 
 describe('outputs', () => {

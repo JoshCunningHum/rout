@@ -5,7 +5,7 @@ import { emptyGraph } from '~/lib/spaces/store'
 import type { CanvasNode, GraphEdge, NodeKind } from '~/types/space'
 
 // `a > b` is a wire. The first letter says what a node is.
-const KINDS: Record<string, NodeKind> = { k: 'triggerKey', m: 'triggerMouse', i: 'if', s: 'switch', c: 'click', f: 'function', g: 'goTo' }
+const KINDS: Record<string, NodeKind> = { k: 'triggerKey', m: 'triggerMouse', t: 'triggerTime', i: 'if', s: 'switch', c: 'click', f: 'function', g: 'goTo' }
 
 function starting(names: string, wires: string[] = [], change: (nodes: Map<string, CanvasNode>) => void = () => {}) {
   const nodes = new Map(names.split(' ').map((id, index) =>
@@ -22,7 +22,7 @@ function starting(names: string, wires: string[] = [], change: (nodes: Map<strin
 
 describe('triggers that start a flow', () => {
   it('has nothing before them, or only guards', () => {
-    expect(starting('k1 m1 c1', ['k1 > c1'])).toBe('k1 m1')
+    expect(starting('k1 m1 t1 c1', ['k1 > c1'])).toBe('k1 m1 t1')
     expect(starting('i1 s1 k1', ['i1 > s1', 's1 > k1'])).toBe('k1')
     expect(starting('i1 i2 k1', ['i1 > k1', 'i2 > k1'])).toBe('k1')
   })
