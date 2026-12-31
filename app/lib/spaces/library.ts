@@ -94,6 +94,17 @@ export function libraryTree(library: Library, folderId: string | null = null): L
     .map(({ item }) => item)
 }
 
+// What has the text in its name, inside its folders. A folder that matches keeps everything in it.
+export function searchTree(items: LibraryItem[], text: string): LibraryItem[] {
+  const wanted = text.trim().toLowerCase()
+  if (!wanted) return items
+  return items.flatMap((item) => {
+    if (item.name.toLowerCase().includes(wanted)) return [item]
+    const children = searchTree(item.children ?? [], wanted)
+    return children.length ? [{ ...item, children }] : []
+  })
+}
+
 // A folder and the ones around it, outermost first.
 export function folderPath({ folders }: Library, id: string | null): Folder[] {
   const byId = new Map(folders.map(folder => [folder.id, folder]))

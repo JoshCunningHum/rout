@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { ContextMenuItem } from '@nuxt/ui'
-import { canMoveFolder, folderPath, type LibraryItem } from '~/lib/spaces/library'
+import { canMoveFolder, folderPath, searchTree, type LibraryItem } from '~/lib/spaces/library'
 
 // Folders and spaces. A space opens with a click, a folder opens in place.
 const { library, tree, change } = useLibrary()
+const search = defineModel<string>('search', { default: '' })
 const { isAvailable: hasFiles, exportSpace, importSpaces } = useSpaceFiles()
 const route = useRoute()
 
@@ -28,6 +29,38 @@ const items = computed(() => {
   return all
 })
 
+// Searching
+
+const isSearching = computed(() => !!search.value.trim())
+const found = computed(() => searchTree(tree.value, search.value))
+
+// Every folder is open in what was found. Which ones were open before comes back afterwards.
+const expandedInSearch = shallowRef<string[]>([])
+watch(search, () => {
+  expandedInSearch.value = library.value.folders.map(folder => folder.id)
+}, { immediate: true })
+
+const expandedNow = computed({
+  get: () => isSearching.value ? expandedInSearch.value : expanded.value,
+  set: (ids) => {
+    if (isSearching.value) expandedInSearch.value = ids
+    else expanded.value = ids
+  }
+})
+
+async function openFirst() {
+  const firstSpace = (list: LibraryItem[]): LibraryItem | undefined => {
+    for (const item of list) {
+      const space = item.type === 'space' ? item : firstSpace(item.children ?? [])
+      if (space) return space
+    }
+  }
+  const space = isSearching.value ? firstSpace(found.value) : undefined
+  if (!space) return false
+  await navigateTo(`/spaces/${space.id}`)
+  return true
+}
+
 function onSelect(event: Event, item: LibraryItem) {
   if (item.type === 'folder') event.preventDefault()
   else void navigateTo(`/spaces/${item.id}`)
@@ -42,6 +75,8 @@ async function create(type: 'folder' | 'space', parentId: string | null) {
     ? store.createFolder('New folder', parentId)
     : store.createSpace('New space', parentId))
   if (!created) return
+  // It's named in the tree, so it has to be in there.
+  search.value = ''
   reveal(parentId)
   if (type === 'space') await navigateTo(`/spaces/${created.id}`)
   renamingId.value = created.id
@@ -195,7 +230,7 @@ const menuItems = computed<ContextMenuItem[][]>(() => {
   ]
 })
 
-defineExpose({ create })
+defineExpose({ create, openFirst })
 </script>
 
 <template>
@@ -212,8 +247,8 @@ defineExpose({ create })
       @drop="onDrop"
     >
       <UTree
-        v-model:expanded="expanded"
-        :items="tree"
+        v-model:expanded="expandedNow"
+        :items="found"
         :model-value="items.get(openId)"
         :get-key="item => item.id"
         :nested="false"
@@ -258,6 +293,12 @@ defineExpose({ create })
           </div>
         </template>
       </UTree>
+      <p
+        v-if="isSearching && !found.length"
+        class="px-3 py-2 text-sm text-dimmed"
+      >
+        Nothing found
+      </p>
     </div>
   </UContextMenu>
 
