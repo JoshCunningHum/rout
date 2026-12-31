@@ -293,4 +293,5 @@ it('does the same as before', () => {
   }
   console.log(`compared ${count} flows, ${changed} programs got smaller`)
   expect(changed).toBeGreaterThan(100)
-})
+  // It takes over 5 seconds on GitHub's computers, which is the usual limit.
+}, 60_000)
