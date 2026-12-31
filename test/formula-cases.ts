@@ -59,7 +59,7 @@ export const FORMULA_CASES: [formula: string, gives: string][] = [
   ['\'abc\' contains \'\'', 'true'],
   ['\'abc\' startsWith \'AB\' && \'abc\' endsWith \'BC\'', 'true'],
   ['\'c\' endsWith \'abc\'', 'false'],
-  ['2 < 3 && !(1 >= 1)', 'true'],
+  ['2 < 3 && !(1 > 1)', 'true'],
   ['$on == false', 'false'],
   ['$on || 1 / 0 > 1', 'true'],
   ['regex_test(\'HP: 50\', \'\\d+\')', 'true'],

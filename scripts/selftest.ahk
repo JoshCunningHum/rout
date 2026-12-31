@@ -205,6 +205,8 @@ class SelfTest {
     if !WinWaitActive(box.Hwnd, , 3)
       throw Error("The window of the self-test didn't get the focus, so the mouse wasn't used")
     log := [], moves := 0, wheel := ""
+    ; Otherwise a press is missed when it comes right after a move.
+    Thread "Interrupt", 0
     handlers := Map(0x200, Moved, 0x201, Pressed, 0x202, Released, 0x20A, Turned, 0x20E, Turned)
     for message, handler in handlers
       OnMessage(message, handler)
@@ -215,11 +217,11 @@ class SelfTest {
     left := NumGet(client, 0, "Int") - corner[1], top := NumGet(client, 4, "Int") - corner[2]
     At := (x, y) => RoutPosition(left + x, top + y)
 
-    flow.Scroll("down", 2.5, At(300, 200))
-    flow.Scroll("up", 1)
-    flow.Scroll("right", 2)
-    flow.Scroll("left", 1)
-    Sleep 200
+    ; Windows adds turns together when they come faster than the window looks.
+    for scroll in [["down", 2.5, At(300, 200)], ["up", 1], ["right", 2], ["left", 1]] {
+      flow.Scroll(scroll*)
+      Sleep 50
+    }
     SelfTest.Expect("The wheel, down, up, right and left", Trim(wheel), "-120 -120 -60 120 120 120 -120")
 
     Check("A drag that jumps", () => flow.Drag("LButton", At(100, 100), At(400, 300)), "down 100 100, up 400 300", 0, 1000, 2)
@@ -238,6 +240,7 @@ class SelfTest {
 
     for message, handler in handlers
       OnMessage(message, handler, 0)
+    Thread "Interrupt", 17
     box.Destroy()
 
     Check(name, action, expected, atLeast, atMost, fewestMoves) {
