@@ -61,42 +61,46 @@ defineShortcuts({
     }"
   >
     <template #header>
-      <div
-        class="flex w-full items-center gap-0.5"
-        :class="{ 'flex-col': collapsed }"
-      >
-        <UTooltip
-          :text="collapsed ? 'Open the sidebar' : 'Close the sidebar'"
-          :kbds="['meta', 'B']"
+      <div class="flex w-full min-w-0 flex-col gap-0.5">
+        <div class="flex items-center gap-0.5">
+          <UTooltip
+            :text="collapsed ? 'Open the sidebar' : 'Close the sidebar'"
+            :kbds="['meta', 'B']"
+          >
+            <UButton
+              icon="i-lucide-panel-left"
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              :aria-label="collapsed ? 'Open the sidebar' : 'Close the sidebar'"
+              @click="collapsed = !collapsed"
+            />
+          </UTooltip>
+          <span
+            v-if="!collapsed"
+            class="flex-1 truncate px-1 text-sm font-medium text-highlighted"
+          >rout</span>
+        </div>
+        <div
+          class="flex items-center gap-0.5"
+          :class="{ 'flex-col': collapsed }"
         >
-          <UButton
-            icon="i-lucide-panel-left"
-            size="sm"
-            color="neutral"
-            variant="ghost"
-            :aria-label="collapsed ? 'Open the sidebar' : 'Close the sidebar'"
-            @click="collapsed = !collapsed"
-          />
-        </UTooltip>
-        <span
-          v-if="!collapsed"
-          class="flex-1 truncate px-1 text-sm font-medium text-highlighted"
-        >rout</span>
-        <UTooltip
-          v-for="{ label, icon, kbds, run } in actions"
-          :key="label"
-          :text="label"
-          :kbds="kbds"
-        >
-          <UButton
-            :icon="icon"
-            size="sm"
-            color="neutral"
-            variant="ghost"
-            :aria-label="label"
-            @click="run"
-          />
-        </UTooltip>
+          <UTooltip
+            v-for="{ label, icon, kbds, run } in actions"
+            :key="label"
+            :text="label"
+            :kbds="kbds"
+          >
+            <UButton
+              :icon="icon"
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              :aria-label="label"
+              @click="run"
+            />
+          </UTooltip>
+        </div>
       </div>
     </template>
 
