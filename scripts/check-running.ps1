@@ -30,10 +30,8 @@ function Invoke-Routd {
 }
 
 $code = Get-Content "$live\space.ahk" -Raw
+# Each one right before it runs, like the app does, since routd deletes the ones that don't run.
 Add-Version 1 $code
-Add-Version 2 "$code`n; Another version`n"
-Add-Version 3 "$code`nstatic oops {`n"
-
 Invoke-Routd run $space 1
 Wait-For 'The space runs' { (Get-Status).spaces[0].state -eq 'running' }
 $first = (Get-Ahk).Id
@@ -42,11 +40,14 @@ if (@($first).Count -ne 1) { throw "There are $(@($first).Count) AutoHotkey proc
 Wait-For 'A mistake is passed on' { (Get-Status).spaces[0].mistakes -eq 1 }
 Write-Host "    $((Get-Status).spaces[0].error)"
 
+Add-Version 3 "$code`nstatic oops {`n"
 $answer = & $routd run $space 3
 Write-Host "    $answer"
 if ($LASTEXITCODE -ne 2) { throw 'A script that doesn''t load was started' }
+if ("$answer" -notmatch '\(line \d+\)') { throw 'It doesn''t say where the mistake is' }
 if ((Get-Ahk).Id -ne $first) { throw 'The running script was stopped for one that doesn''t load' }
 
+Add-Version 2 "$code`n; Another version`n"
 $watch = [Diagnostics.Stopwatch]::StartNew()
 Invoke-Routd run $space 2
 if ($watch.ElapsedMilliseconds -gt 1400) { throw 'The old script had to be ended by force' }
