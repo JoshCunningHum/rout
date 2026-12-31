@@ -1,8 +1,21 @@
 <script setup lang="ts">
 import { useVueFlow } from '@xyflow/vue'
 
-defineProps<{ canUndo: boolean, canRedo: boolean }>()
-const emit = defineEmits<{ add: [], undo: [], redo: [], fit: [], triggers: [], settings: [], help: [] }>()
+const props = defineProps<{
+  canUndo: boolean
+  canRedo: boolean
+  // How many there are that matter.
+  errors: number
+  warnings: number
+}>()
+const emit = defineEmits<{ add: [], undo: [], redo: [], fit: [], triggers: [], problems: [], settings: [], help: [] }>()
+
+const variablesOpen = defineModel<boolean>('variablesOpen', { default: false })
+
+const problemsLabel = computed(() => {
+  const count = props.errors + props.warnings
+  return count ? `${count} ${count === 1 ? 'problem' : 'problems'}` : 'No problems'
+})
 
 const { viewport, zoomIn, zoomOut, zoomTo } = useVueFlow()
 const animated = { duration: 150 }
@@ -127,7 +140,25 @@ const animated = { duration: 150 }
         @click="emit('triggers')"
       />
     </UTooltip>
-    <UPopover :content="{ side: 'top', sideOffset: 12 }">
+    <UTooltip
+      :text="problemsLabel"
+      :kbds="['P']"
+    >
+      <UButton
+        :icon="errors ? 'i-lucide-circle-alert' : warnings ? 'i-lucide-triangle-alert' : 'i-lucide-circle-check'"
+        size="sm"
+        :color="errors ? 'error' : warnings ? 'warning' : 'neutral'"
+        variant="ghost"
+        class="tabular-nums"
+        :label="errors + warnings ? String(errors + warnings) : undefined"
+        :aria-label="problemsLabel"
+        @click="emit('problems')"
+      />
+    </UTooltip>
+    <UPopover
+      v-model:open="variablesOpen"
+      :content="{ side: 'top', sideOffset: 12 }"
+    >
       <UButton
         icon="i-lucide-variable"
         size="sm"
@@ -156,7 +187,7 @@ const animated = { duration: 150 }
       />
     </UTooltip>
     <UTooltip
-      text="Shortcuts"
+      text="Shortcuts and functions"
       :kbds="['?']"
     >
       <UButton
@@ -164,7 +195,7 @@ const animated = { duration: 150 }
         size="sm"
         color="neutral"
         variant="ghost"
-        aria-label="Shortcuts"
+        aria-label="Shortcuts and functions"
         @click="emit('help')"
       />
     </UTooltip>

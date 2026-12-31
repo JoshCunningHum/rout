@@ -37,13 +37,14 @@ export const CANVAS_SHORTCUTS: { title: string, items: { label: string, keys: st
       { label: 'Pan', keys: [['Space', 'Drag'], ['Scroll']] },
       { label: 'Zoom', keys: [['meta', 'Scroll'], ['Pinch']] },
       { label: 'Go to a trigger', keys: [['T']] },
+      { label: 'Problems', keys: [['P']] },
       { label: 'Fit everything', keys: [['shift', '1']] },
       { label: 'Fit the selection', keys: [['shift', '2']] },
       { label: 'Zoom to 100%', keys: [['meta', '0']] },
       { label: 'Sidebar', keys: [['meta', 'B']] },
       { label: 'Find a space', keys: [['meta', 'K']] },
       { label: 'Space settings', keys: [['meta', ',']] },
-      { label: 'This list', keys: [['?']] }
+      { label: 'Shortcuts and functions', keys: [['?']] }
     ]
   }
 ]

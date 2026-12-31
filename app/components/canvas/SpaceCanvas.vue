@@ -22,7 +22,7 @@ import type { Connection, SpaceEditor, WireEnd } from '~/composables/use-space-e
 import { applyEdit, detailsState, goToTargets, type DetailsEdit } from '~/lib/details'
 import { FORM_GAP, FORM_MARGIN, GRID, NODE_SIZE } from '~/constants/nodes'
 import { edgePointer } from '~/lib/editor/offscreen'
-import { callable, canBeFunction, canJoin, functionFor, linkProblems, scopeOf } from '~/lib/editor/functions'
+import { callable, canBeFunction, canJoin, functionFor, scopeOf } from '~/lib/editor/functions'
 import { groupAt, groupBoxes, groupsAround, isBox, isOn, isWithin, outermost, withContents } from '~/lib/editor/groups'
 import { findSeam, nodeHeight, stackOf, type Box, type Seam } from '~/lib/editor/stacks'
 import { fragmentFromText, fragmentToText, type Fragment } from '~/lib/editor/clipboard'
@@ -32,8 +32,8 @@ import { canConvert } from '~/lib/nodes/conditions'
 import { recordedNodes, type Recording } from '~/lib/recording/nodes'
 import type { ScreenArea } from '~/lib/recording/paths'
 import { isMoving, pathView, type PathView } from '~/lib/recording/view'
+import type { Problem } from '~/lib/analyzer/problems'
 import { definitionOf, nodeOutputs, nodeTitle } from '~/lib/nodes/registry'
-import { nodeProblems } from '~/lib/nodes/validation'
 import type { GraphEdge, NodeKind } from '~/types/space'
 import CanvasNode from './CanvasNode.vue'
 import CanvasWire from './CanvasWire.vue'
@@ -649,10 +649,32 @@ const triggers = computed(() => {
     .map(node => ({ node, on: isOn(node.id, nodes) }))
 })
 
-function goToTrigger(id: string) {
+function goToNode(id: string) {
   triggerMenuOpen.value = false
+  problemMenuOpen.value = false
   select([id])
   showNode(id)
+}
+
+// Problems
+
+const analysis = useAnalysis(props.editor)
+const problemMenuOpen = ref(false)
+const variablesOpen = ref(false)
+
+const problemCount = computed(() => {
+  const counted = analysis.value.problems.filter(({ counts }) => counts)
+  const errors = counted.filter(({ severity }) => severity === 'error').length
+  return { errors, warnings: counted.length - errors }
+})
+// A new node is still loose, so that only shows in the list.
+const problemsById = computed(() => Map.groupBy(analysis.value.problems.filter(({ code }) => code !== 'notReachable'), ({ nodeId }) => nodeId))
+
+function goToProblem({ nodeId, variableId }: Problem) {
+  problemMenuOpen.value = false
+  if (nodeId) return goToNode(nodeId)
+  if (variableId) variablesOpen.value = true
+  else settingsOpen.value = true
 }
 
 // The space's settings. The sidebar opens them too.
@@ -760,7 +782,6 @@ function linePath({ fromX, fromY, toX, toY, fromHandle }: ConnectionLineProps) {
   return wirePath(ends, () => nodeBoxes.value)
 }
 
-const variables = computed(() => [...props.editor.variables.values()])
 const hoveredId = shallowRef<string | null>(null)
 
 provide(CanvasKey, {
@@ -775,7 +796,7 @@ provide(CanvasKey, {
     props.editor.update(id, 'Edit comment', node => node.kind === 'comment' && node.text !== text ? { ...node, text } : node)
   },
   joiningId,
-  isOn: id => isOn(id, props.editor.nodes),
+  isOn: id => isOn(id, props.editor.nodes) && !analysis.value.cutOff.has(id),
   smallestGroup: id => props.editor.smallestGroup(id) ?? { width: 0, height: 0 },
   resizeGroup: (id, { x, y, width, height }) => {
     props.editor.resizeGroup(id, { x, y, width, height })
@@ -793,7 +814,7 @@ provide(CanvasKey, {
   },
   breakStack: id => props.editor.breakStack(id),
   nodeBoxes,
-  problemsOf: node => [...nodeProblems(node, variables.value), ...linkProblems(node, props.editor.nodes)],
+  problemsOf: id => problemsById.value.get(id) ?? [],
   editPoint: (id, pointId, change, dragging) =>
     props.editor.updatePoint(id, pointId, change, dragging ? { mergeKey: `move-point:${pointId}` } : undefined),
   seal: () => props.editor.seal(),
@@ -1098,7 +1119,7 @@ useEventListener(window, 'keydown', () => {
   overlayOpen.value = !!document.querySelector('[role=dialog], [role=menu], [role=listbox]')
 }, { capture: true })
 
-const paused = computed(() => overlayOpen.value || focusInList.value || helpOpen.value || recordOpen.value || menuOpen.value || !!addMenu.value || !!functionMenu.value || !!appMenu.value || !!shownPath.value || triggerMenuOpen.value || settingsOpen.value)
+const paused = computed(() => overlayOpen.value || focusInList.value || helpOpen.value || recordOpen.value || menuOpen.value || !!addMenu.value || !!functionMenu.value || !!appMenu.value || !!shownPath.value || triggerMenuOpen.value || problemMenuOpen.value || settingsOpen.value)
 
 function onEscape() {
   if (pickingFor.value) pickingFor.value = null
@@ -1126,6 +1147,7 @@ const shortcuts = {
   'f2': renameSelected,
   'e': () => props.editor.toggleEnabled(selectedNodes.value),
   't': () => triggerMenuOpen.value = true,
+  'p': () => problemMenuOpen.value = true,
   'meta_,': () => settingsOpen.value = true,
   'meta_0': () => void flow.zoomTo(1, animated),
   '?': () => helpOpen.value = true
@@ -1289,14 +1311,18 @@ function minimapColor(node: { data: Record<string, unknown> }) {
       </div>
 
       <CanvasToolbar
+        v-model:variables-open="variablesOpen"
         class="absolute bottom-4 left-1/2 z-10 -translate-x-1/2"
         :can-undo="editor.canUndo"
         :can-redo="editor.canRedo"
+        :errors="problemCount.errors"
+        :warnings="problemCount.warnings"
         @add="openAddMenuInMiddle"
         @undo="editor.undo()"
         @redo="editor.redo()"
         @fit="fitAll"
         @triggers="triggerMenuOpen = true"
+        @problems="problemMenuOpen = true"
         @settings="settingsOpen = true"
         @help="helpOpen = true"
       >
@@ -1355,8 +1381,21 @@ function minimapColor(node: { data: Record<string, unknown> }) {
         :bounds="{ width, height }"
         :triggers="triggers"
         :context="editor.summaryContext"
-        @pick="goToTrigger"
+        @pick="goToNode"
         @close="triggerMenuOpen = false"
+      />
+
+      <CanvasProblemMenu
+        v-if="problemMenuOpen"
+        :x="width / 2 - 140"
+        :y="height / 4"
+        :bounds="{ width, height }"
+        :problems="analysis.problems"
+        :nodes="editor.nodes"
+        :variables="editor.variables"
+        :context="editor.summaryContext"
+        @pick="goToProblem"
+        @close="problemMenuOpen = false"
       />
     </div>
   </UContextMenu>

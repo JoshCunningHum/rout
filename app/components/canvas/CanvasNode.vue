@@ -23,7 +23,10 @@ const color = computed(() => {
   if (node.value.kind !== 'functionCall') return `var(--node-${definition.value.category})`
   return `var(--group-${canvas.summaryContext.functionOf(node.value.functionId)?.color ?? 'gray'})`
 })
-const problems = computed(() => canvas.problemsOf(node.value))
+// What is still empty isn't marked while the node is selected, since it's probably about to be filled in.
+const problems = computed(() => canvas.problemsOf(node.value.id).filter(({ code }) => code !== 'empty' || !props.selected))
+const hasError = computed(() => problems.value.some(({ severity }) => severity === 'error'))
+const messages = computed(() => problems.value.map(({ message }) => message))
 const on = computed(() => canvas.isOn(node.value.id))
 const isTarget = computed(() => canvas.targetId.value === node.value.id)
 const edges = computed(() => canvas.stackEdges(node.value.id))
@@ -46,7 +49,7 @@ const breaks = computed(() => props.dragging
   <div
     class="relative w-50 rounded-lg ring transition-shadow"
     :class="[
-      problems.length ? 'bg-(--node-error-bg)' : 'bg-elevated',
+      hasError ? 'bg-(--node-error-bg)' : 'bg-elevated',
       selected ? 'ring-primary shadow-lg shadow-black/50' : 'ring-default hover:ring-accented',
       { 'rounded-t-none': edges.above, 'rounded-b-none': edges.below, 'rounded-br-none': side === 'right', 'rounded-bl-none': side === 'left' }
     ]"
@@ -80,12 +83,12 @@ const breaks = computed(() => props.dragging
         />
         <span
           v-if="problems.length"
-          class="grid size-4 shrink-0 place-items-center rounded-full bg-error text-inverted"
-          :class="{ 'ms-auto': node.enabled }"
-          :title="problems.join('\n')"
+          class="grid size-4 shrink-0 place-items-center rounded-full text-inverted"
+          :class="[hasError ? 'bg-error' : 'bg-warning', { 'ms-auto': node.enabled }]"
+          :title="messages.join('\n')"
           role="img"
-          :aria-label="problems.join('. ')"
-          data-problems
+          :aria-label="messages.join('. ')"
+          :data-problems="hasError ? 'error' : 'warning'"
         >
           <UIcon
             name="i-lucide-exclamation-mark"

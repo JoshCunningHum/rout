@@ -1,6 +1,7 @@
 import type { Node } from '@xyflow/vue'
 import type { InjectionKey, Ref } from 'vue'
 import type { Box } from '~/lib/editor/stacks'
+import type { Problem } from '~/lib/analyzer/problems'
 import type { SummaryContext } from '~/lib/nodes/registry'
 import type { CanvasNode, FunctionPoint, GraphEdge } from '~/types/space'
 
@@ -28,7 +29,7 @@ export interface CanvasContext {
   // The stacked edges of a node, when something is snapped to its top or bottom.
   stackEdges: (id: string) => { above?: GraphEdge, below?: GraphEdge }
   breakStack: (edgeId: string) => void
-  // Whether it and every group around it is on.
+  // Whether it and every group around it is on, and it isn't cut off by a node that is off.
   isOn: (id: string) => boolean
   // The group that gets the dragged nodes when they are dropped.
   joiningId: Readonly<Ref<string | null>>
@@ -41,8 +42,8 @@ export interface CanvasContext {
   resizeComment: (id: string, box: { x: number, y: number, width: number, height: number }) => void
   // Where the nodes are, for wires that go around them.
   nodeBoxes: Readonly<Ref<Box[]>>
-  // What is wrong in a node, one line each.
-  problemsOf: (node: CanvasNode) => string[]
+  // What is wrong in a node, errors first.
+  problemsOf: (id: string) => Problem[]
   summaryContext: SummaryContext
 }
 
