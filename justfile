@@ -146,6 +146,7 @@ check: lint typecheck db-check test test-rust
 # Build the release app and installers for this OS
 [group('build')]
 build: models
+    bun scripts/licenses.ts
     bun scripts/build-routd.ts --release
     bun tauri build --config src-tauri/tauri.bundle.conf.json
 
