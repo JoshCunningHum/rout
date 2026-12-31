@@ -42,7 +42,7 @@ import GroupNode from './GroupNode.vue'
 
 // The editor owns the graph: Vue Flow gets a copy of it in sync(), adds selection and dragging, and
 // reports back what the user did. Give it a `key` per space.
-const props = defineProps<{ editor: SpaceEditor, spaceId: string }>()
+const props = defineProps<{ editor: SpaceEditor, spaceId: string, spaceName: string }>()
 
 const MIN_ZOOM = 0.1
 const MAX_ZOOM = 2
@@ -1434,6 +1434,7 @@ function minimapColor(node: { data: Record<string, unknown> }) {
   />
   <CanvasProgram
     v-model:open="programOpen"
+    :space="{ id: spaceId, name: spaceName }"
     :analysis="analysis"
     :nodes="editor.nodes"
     :context="editor.summaryContext"

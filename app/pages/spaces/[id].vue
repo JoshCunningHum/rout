@@ -9,11 +9,12 @@ import { countTriggers } from '~/lib/editor/triggers'
 const id = String((useRoute().params as { id: string }).id)
 
 const store = useSpaceStore()
-const { setTriggerCount } = useLibrary()
+const { library, setTriggerCount } = useLibrary()
 const lastSpace = useLocalStorage('rout:last-space', '')
 const toast = useToast()
 
 const editor = shallowRef<SpaceEditor | null>(null)
+const name = computed(() => library.value.spaces.find(space => space.id === id)?.name ?? '')
 const failure = ref<string | null>(null)
 
 async function load() {
@@ -92,6 +93,7 @@ onEdit(({ spaceId, edit }) => {
       ref="canvas"
       :editor="editor"
       :space-id="id"
+      :space-name="name"
     />
   </div>
 </template>
