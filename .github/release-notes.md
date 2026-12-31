@@ -1,6 +1,6 @@
 The first version of rout, for Windows 10 and 11 (64-bit).
 
-**This is an early version.** The Windows app was built automatically and has seen little use.
+**This is an early version.** The Windows app was built and checked automatically, but nobody has tried the installer or the app on Windows yet.
 
 - Draw spaces, record the mouse and keyboard, and test image and text detection
 - Export spaces as `.rout` files and import them again

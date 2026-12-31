@@ -5,7 +5,7 @@ Draw automations as nodes, and get a script for [AutoHotkey v2](https://www.auto
 A **space** is one canvas. It starts with a trigger, such as a key, and goes on with clicks, keys, waits, conditions, loops,
 and finding images or text on the screen.
 
-> **This is an early version.** It hasn't been used much on Windows yet.
+> **This is an early version.** The app hasn't been tried on Windows yet.
 
 ## What works, and what doesn't yet
 
