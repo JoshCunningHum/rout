@@ -27,8 +27,6 @@ Defaults marked * are Macronaut's; the others are proposed.
 | | Delays between keys | on |
 | | Pauses between actions | on |
 | Triggers | Longest gap between keys in a sequence | 1000 ms |
-| Logs | Keep logs for | 14 days |
-| | Detailed logging | off |
 
 Changing a setting that affects scripts rebuilds them, and the canvas offers to [restart](./running.md#editing-a-live-space) the space.
 

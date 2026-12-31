@@ -296,7 +296,7 @@ class Space_b12564a1 {
 - **Dragging** with a jump moves a few pixels first. Many programs only see a drag then.
 - **The wheel** turns one notch at a time, 20 ms apart.
 - **A mistake** while running ends the flow and shows a notification with the name of the step.
-- **Log** does nothing yet.
+- **Log** only does something when rout runs the space. See [Logs](./running.md#logs).
 
 - **Key sequences** use a hotkey for the first key and an [`InputHook`](https://www.autohotkey.com/docs/v2/lib/InputHook.htm) for the others.
   With both `g` and `gd`, `g` runs once the longest gap is over. A key that doesn't belong to the sequence doesn't reach the app, but it can

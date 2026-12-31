@@ -1,13 +1,12 @@
 # Storage
 
 Everything is in one local SQLite database, except screenshots and finished scripts. The app owns the database;
-[`routd`](./running.md#two-processes) reads it and only writes logs and screens.
+[`routd`](./running.md#two-processes) reads it and only writes screens.
 
 ```mermaid
 erDiagram
   folders |o--o{ folders : contains
   folders |o--o{ spaces : contains
-  spaces ||--o{ space_logs : has
   spaces ||--o{ screenshots : uses
   spaces ||--o{ mouse_paths : uses
 
@@ -29,15 +28,6 @@ erDiagram
     integer changed
     integer created_at
     integer updated_at
-  }
-  space_logs {
-    integer id PK
-    text space_id FK
-    text run_id
-    text level
-    text node_id
-    text message
-    integer created_at
   }
   screenshots {
     text id PK
@@ -124,11 +114,7 @@ A number alone can't tell two files apart that were both made from version 3. Th
 
 ## Logs
 
-Each start of a script gets a `run_id`, which groups its lines. `level` is `info`, `warning` or `error`. A line with a
-`node_id` can jump to that node on the canvas. That node may have been deleted since, so it isn't a foreign key.
-
-Logs go away with their space, and after the number of days in [Settings](./settings.md).
-[Running](./running.md#logs) covers what gets logged.
+[Logs](./running.md#logs) aren't stored. `routd` only keeps them in memory.
 
 ## Screenshots
 
