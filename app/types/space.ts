@@ -85,10 +85,10 @@ export interface Branch {
   condition: Condition
 }
 
+// Taken when it equals the value of the Switch.
 export interface Case {
   id: string
   label?: string
-  operator: ConditionOperator
   comparand: Value
   matchCase: boolean
 }
@@ -111,8 +111,23 @@ interface NodeBase<Kind extends string> {
 export type KeyModifier = 'ctrl' | 'alt' | 'shift' | 'win'
 export type MouseButton = 'left' | 'right' | 'middle' | '4' | '5'
 export type PressMode = 'down' | 'up'
-// Replaying a saved path is a third motion, which needs recorded paths first.
-export type MouseMotion = 'jump' | 'glide'
+export type MouseMotion = 'jump' | 'glide' | 'path'
+
+// How the mouse gets there.
+interface Moving {
+  motion: MouseMotion
+  // A recorded path, which is kept while another motion is used. See lib/recording/paths.ts.
+  pathId?: string
+  // The path starts wherever the mouse is, instead of where it was recorded.
+  pathFromCursor?: boolean
+}
+
+// Of one key in a recording. What is missing uses the typing settings.
+export interface KeyTiming {
+  holdMs?: number
+  // Until the next key.
+  gapMs?: number
+}
 
 // Triggers
 
@@ -137,6 +152,23 @@ export interface TriggerMouseNode extends TriggerBase<'triggerMouse'> {
   range?: Value
 }
 
+export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'
+
+// Only the part named by `kind` counts. The others are kept, so switching back restores them. Times are
+// in the computer's own time zone.
+export interface Schedule {
+  kind: 'every' | 'daily' | 'once'
+  every: { amount: number, unit: 'seconds' | 'minutes' | 'hours' }
+  // `18:00`
+  daily: { time: string, weekdays: Weekday[] }
+  // `2027-01-31T18:00`, or empty until one is picked.
+  once: string
+}
+
+export interface TriggerTimeNode extends TriggerBase<'triggerTime'> {
+  schedule: Schedule
+}
+
 // Actions. See docs/design/actions.md.
 
 export interface ClickNode extends NodeBase<'click'> {
@@ -150,18 +182,16 @@ export interface ClickNode extends NodeBase<'click'> {
   gapMs?: Value
 }
 
-export interface DragNode extends NodeBase<'drag'> {
+export interface DragNode extends NodeBase<'drag'>, Moving {
   button: MouseButton
   // Starts at the cursor when missing.
   from?: Value
   to: Value
   modifiers: KeyModifier[]
-  motion: MouseMotion
 }
 
-export interface MoveMouseNode extends NodeBase<'moveMouse'> {
+export interface MoveMouseNode extends NodeBase<'moveMouse'>, Moving {
   to: Value
-  motion: MouseMotion
 }
 
 export interface ScrollNode extends NodeBase<'scroll'> {
@@ -177,6 +207,8 @@ export interface PressKeysNode extends NodeBase<'pressKeys'> {
   mode: 'press' | PressMode
   holdMs?: Value
   gapMs?: Value
+  // One for each key, in place of the two above. Changing the keys clears it.
+  timings?: KeyTiming[]
 }
 
 export interface TypeTextNode extends NodeBase<'typeText'> {
@@ -224,6 +256,52 @@ export interface RunCommandNode extends NodeBase<'runCommand'> {
   hidden: boolean
   saveOutputTo?: string
   waitTimeoutMS: number
+}
+
+export interface OpenUrlNode extends NodeBase<'openUrl'> {
+  url: Value
+}
+
+export interface KillProcessNode extends NodeBase<'killProcess'> {
+  // The program's file name.
+  match: { compare: 'equals' | 'contains', text: string }
+  // Every match instead of only the first.
+  all: boolean
+}
+
+// Files. They work on folders too.
+
+interface TransferNode<Kind extends string> extends NodeBase<Kind> {
+  from: Value
+  to: Value
+  // When off, something that is there already means `failed`.
+  overwrite: boolean
+}
+
+export type CopyPathNode = TransferNode<'copyPath'>
+export type MovePathNode = TransferNode<'movePath'>
+
+export interface DeletePathNode extends NodeBase<'deletePath'> {
+  // One exact path, without wildcards.
+  path: Value
+  // Otherwise it goes to the Recycle Bin.
+  permanent: boolean
+}
+
+export interface CreateFolderNode extends NodeBase<'createFolder'> {
+  path: Value
+}
+
+export interface ReadFileNode extends NodeBase<'readFile'> {
+  path: Value
+  // A text variable.
+  saveTo?: string
+}
+
+export interface WriteFileNode extends NodeBase<'writeFile'> {
+  path: Value
+  text: Value
+  mode: 'replace' | 'append'
 }
 
 // Code written for one backend; it can't run on the others.
@@ -353,6 +431,7 @@ export interface SpaceOverrides {
 export type CanvasNode
   = | TriggerKeyNode
     | TriggerMouseNode
+    | TriggerTimeNode
     | ClickNode
     | DragNode
     | MoveMouseNode
@@ -373,7 +452,15 @@ export type CanvasNode
     | FocusWindowNode
     | FocusScreenNode
     | OpenProgramNode
+    | OpenUrlNode
+    | KillProcessNode
     | RunCommandNode
+    | CopyPathNode
+    | MovePathNode
+    | DeletePathNode
+    | CreateFolderNode
+    | ReadFileNode
+    | WriteFileNode
     | ScriptNode
     | CommentNode
     | GroupNode

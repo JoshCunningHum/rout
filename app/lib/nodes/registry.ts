@@ -1,7 +1,8 @@
 import type { NodeCategory } from '~/constants/nodes'
 import type { FormulaType } from '~/lib/formula/functions'
-import type { CanvasNode, ConditionOperator, FunctionNode, FunctionPoint, KeyModifier, MouseButton, NodeKind, NodeOf, Value, ValueType } from '~/types/space'
-import { conditionText, draft, emptyCondition, operatorText, screenText, valueText, windowText } from './values'
+import type { CanvasNode, FunctionNode, FunctionPoint, KeyModifier, MouseButton, NodeKind, NodeOf, Value, ValueType } from '~/types/space'
+import { newSchedule, scheduleText, WEEKDAYS } from './schedule'
+import { conditionLabel, conditionSummary, draft, emptyCondition, screenText, valueText, windowText } from './values'
 
 // The single place that describes each kind of node. Adding a kind means adding its type to
 // types/space.ts and one entry here: the canvas, the add menu and the details panel read the rest.
@@ -31,6 +32,11 @@ export interface NodeField {
     | 'text' | 'number' | 'choice' | 'switch' | 'keys' | 'variable' | 'node' | 'branches'
     // Formulas. The ones after the first have help for one type of value.
     | 'formula' | 'numberFormula' | 'position' | 'region' | 'color' | 'program' | 'condition'
+    // The path of a file or folder, with a button for each way in `browse`.
+    | 'path'
+    // The file name of a program.
+    | 'programName'
+    | 'time' | 'dateTime'
     // Several formulas, each of the type in `wants`.
     | 'formulas'
     // Ways to find a window.
@@ -42,6 +48,8 @@ export interface NodeField {
     | 'swatch'
     // The points of a function, and which one a call uses.
     | 'points' | 'function'
+    // What a recording kept.
+    | 'mousePath' | 'timings'
     // Opens the dialog of a detection node.
     | 'detectionSetup'
   // For numbers.
@@ -61,6 +69,12 @@ export interface NodeField {
   multiline?: boolean
   // For `text`: shown in the code font.
   code?: boolean
+  // For `path`.
+  browse?: ('file' | 'folder' | 'newFile')[]
+  // What is wrong with leaving it empty. Without it, empty isn't a mistake.
+  required?: string
+  // For formulas: what else is wrong with plain text. What a formula gives isn't known yet.
+  literal?: (text: string) => string | undefined
   // A short note under the field.
   help?: string
   // The value can be left out.
@@ -118,19 +132,6 @@ const colorField: NodeField = { path: 'color', label: 'Color', input: 'swatch', 
 
 const BUTTONS: Record<MouseButton, string> = { left: 'Left', right: 'Right', middle: 'Middle', 4: 'Button 4', 5: 'Button 5' }
 const MODIFIERS: Record<KeyModifier, string> = { ctrl: 'Ctrl', alt: 'Alt', shift: 'Shift', win: 'Win' }
-export const OPERATORS: Record<ConditionOperator, string> = {
-  '==': '==',
-  '!=': '!=',
-  '<': '<',
-  '<=': '<=',
-  '>': '>',
-  '>=': '>=',
-  'contains': 'contains',
-  'notContains': 'doesn\'t contain',
-  'startsWith': 'starts with',
-  'endsWith': 'ends with'
-}
-
 const buttonField: NodeField = {
   path: 'button',
   label: 'Button',
@@ -146,9 +147,18 @@ const buttonField: NodeField = {
   ]
 }
 const modifiersField: NodeField = { path: 'modifiers', label: 'Held keys', input: 'choice', options: choices(MODIFIERS), multiple: true }
-const motionField: NodeField = { path: 'motion', label: 'Motion', input: 'choice', options: choices({ jump: 'Jump', glide: 'Glide' }) }
+const hasPath = (node: CanvasNode) => 'pathId' in node && !!node.pathId
+const followsPath = (node: CanvasNode) => hasPath(node) && 'motion' in node && node.motion === 'path'
+const MOTIONS = { jump: 'Jump', glide: 'Glide' }
+const motionFields: NodeField[] = [
+  { path: 'motion', label: 'Motion', input: 'choice', options: choices(MOTIONS), when: node => !hasPath(node) },
+  { path: 'motion', label: 'Motion', input: 'choice', options: choices({ ...MOTIONS, path: 'Recorded path' }), when: hasPath },
+  { path: 'pathId', label: 'Path', input: 'mousePath' },
+  { path: 'pathFromCursor', label: 'Start at the cursor', input: 'switch', help: 'When off, it starts where it was recorded', when: followsPath }
+]
 const holdField: NodeField = { path: 'holdMs', label: 'Hold (ms)', input: 'numberFormula', min: 0, step: 10, optional: true }
 const gapField: NodeField = { path: 'gapMs', label: 'Gap (ms)', input: 'numberFormula', min: 0, step: 10, optional: true }
+const hasNoTimings = (node: CanvasNode) => !('timings' in node && node.timings)
 const timeoutField: NodeField = { path: 'waitTimeoutMS', label: 'Wait up to (ms)', input: 'number', min: -1, help: '-1 waits forever, 0 doesn\'t wait' }
 const setupField: NodeField = { path: 'setup', label: 'Setup', input: 'detectionSetup' }
 const regionField: NodeField = { path: 'region', label: 'Where to look', input: 'region', optional: true }
@@ -164,6 +174,22 @@ function pressed(modifiers: KeyModifier[], button: MouseButton) {
 function prefixed(prefix: string, value: Value | undefined) {
   const text = valueText(value)
   return text && `${prefix} ${text}`
+}
+
+function transferText(from: Value, to: Value) {
+  return [valueText(from), valueText(to)].filter(Boolean).join(' to ')
+}
+
+const prefixedName = (prefix: string, name: string | undefined) => name ? `${prefix} $${name}` : ''
+
+// Anything else could open a file or start a program.
+const urlProblem = (url: string) => /^https?:\/\/[^\s/]/i.test(url) ? undefined : 'Start with http:// or https://'
+
+function deleteProblem(path: string) {
+  if (!path.trim()) return 'Pick what to delete'
+  if (/[*?]/.test(path)) return 'Use one exact path, without * or ?'
+  // `C:\`, `\`, or a whole share on the network.
+  if (/^([a-z]:)?[\\/\s]*$/i.test(path) || /^[\\/]{2}[^\\/]+[\\/]+[^\\/]*[\\/]*$/.test(path)) return 'This is a whole drive'
 }
 
 function joined(...parts: string[]) {
@@ -203,6 +229,26 @@ export const NODES: { [Kind in NodeKind]: NodeDefinition<NodeOf<Kind>> } = {
     ]
   },
 
+  triggerTime: {
+    label: 'Time trigger',
+    icon: 'i-lucide-alarm-clock',
+    category: 'trigger',
+    keywords: 'schedule clock every daily date timer start',
+    defaults: () => ({ schedule: newSchedule(), waitTimeoutMS: -1 }),
+    inputs: IN,
+    outputs: out,
+    summary: node => scheduleText(node.schedule),
+    fields: [
+      { path: 'schedule.kind', label: 'When', input: 'choice', options: choices({ every: 'Every', daily: 'Daily', once: 'Once' }) },
+      { path: 'schedule.every.amount', label: 'Every', input: 'number', min: 1, when: node => node.kind === 'triggerTime' && node.schedule.kind === 'every' },
+      { path: 'schedule.every.unit', label: 'Unit', input: 'choice', options: choices({ seconds: 'Seconds', minutes: 'Minutes', hours: 'Hours' }), when: node => node.kind === 'triggerTime' && node.schedule.kind === 'every' },
+      { path: 'schedule.daily.time', label: 'At', input: 'time', required: 'Pick a time', when: node => node.kind === 'triggerTime' && node.schedule.kind === 'daily' },
+      { path: 'schedule.daily.weekdays', label: 'On', input: 'choice', multiple: true, required: 'Pick at least one day', options: choices(WEEKDAYS), when: node => node.kind === 'triggerTime' && node.schedule.kind === 'daily' },
+      { path: 'schedule.once', label: 'On', input: 'dateTime', when: node => node.kind === 'triggerTime' && node.schedule.kind === 'once' },
+      timeoutField
+    ]
+  },
+
   click: {
     label: 'Click',
     icon: 'i-lucide-mouse-pointer-click',
@@ -238,13 +284,13 @@ export const NODES: { [Kind in NodeKind]: NodeDefinition<NodeOf<Kind>> } = {
     defaults: () => ({ button: 'left', to: draft(), modifiers: [], motion: 'jump' }),
     inputs: IN,
     outputs: out,
-    summary: node => joined(prefixed('from', node.from), prefixed('to', node.to)),
+    summary: node => followsPath(node) ? 'along a recorded path' : joined(prefixed('from', node.from), prefixed('to', node.to)),
     fields: [
       buttonField,
-      { path: 'from', label: 'From', input: 'position', optional: true },
-      { path: 'to', label: 'To', input: 'position' },
+      { path: 'from', label: 'From', input: 'position', optional: true, when: node => !followsPath(node) },
+      { path: 'to', label: 'To', input: 'position', when: node => !followsPath(node) },
       modifiersField,
-      motionField
+      ...motionFields
     ]
   },
   moveMouse: {
@@ -255,8 +301,8 @@ export const NODES: { [Kind in NodeKind]: NodeDefinition<NodeOf<Kind>> } = {
     defaults: () => ({ to: draft(), motion: 'jump' }),
     inputs: IN,
     outputs: out,
-    summary: node => prefixed('to', node.to),
-    fields: [{ path: 'to', label: 'To', input: 'position' }, motionField]
+    summary: node => followsPath(node) ? 'along a recorded path' : prefixed('to', node.to),
+    fields: [{ path: 'to', label: 'To', input: 'position', when: node => !followsPath(node) }, ...motionFields]
   },
   scroll: {
     label: 'Scroll',
@@ -287,8 +333,9 @@ export const NODES: { [Kind in NodeKind]: NodeDefinition<NodeOf<Kind>> } = {
     fields: [
       { path: 'keys', label: 'Keys', input: 'keys' },
       { path: 'mode', label: 'Mode', input: 'choice', options: choices({ press: 'Press', down: 'Hold down', up: 'Let go' }) },
-      holdField,
-      gapField
+      { ...holdField, when: hasNoTimings },
+      { ...gapField, when: hasNoTimings },
+      { path: 'timings', label: 'Recorded times', input: 'timings', when: node => !hasNoTimings(node) }
     ]
   },
   typeText: {
@@ -379,7 +426,7 @@ export const NODES: { [Kind in NodeKind]: NodeDefinition<NodeOf<Kind>> } = {
     outputs: node => [
       ...node.branches.map((branch, index) => ({
         id: branch.id,
-        label: branch.label || conditionText(branch.condition).trim() || `Condition ${index + 1}`
+        label: branch.label || conditionLabel(branch.condition) || `Condition ${index + 1}`
       })),
       { id: 'else', label: 'Else' }
     ],
@@ -393,17 +440,11 @@ export const NODES: { [Kind in NodeKind]: NodeDefinition<NodeOf<Kind>> } = {
     keywords: 'case branch condition',
     defaults: () => ({
       value: draft(),
-      cases: [{ id: crypto.randomUUID(), operator: '==', comparand: draft(), matchCase: false }]
+      cases: [{ id: crypto.randomUUID(), comparand: draft(), matchCase: false }]
     }),
     inputs: IN,
     outputs: node => [
-      ...node.cases.map((item, index) => {
-        const comparand = valueText(item.comparand)
-        return {
-          id: item.id,
-          label: item.label || (comparand && `${operatorText(item.operator)} ${comparand}`) || `Case ${index + 1}`
-        }
-      }),
+      ...node.cases.map((item, index) => ({ id: item.id, label: item.label || valueText(item.comparand) || `Case ${index + 1}` })),
       { id: 'else', label: 'Default' }
     ],
     summary: node => valueText(node.value),
@@ -422,7 +463,7 @@ export const NODES: { [Kind in NodeKind]: NodeDefinition<NodeOf<Kind>> } = {
     outputs: () => [{ id: 'body', label: 'Body' }, { id: 'done', label: 'Done' }],
     summary: ({ repeat }) => {
       if (repeat.kind === 'forever') return 'forever'
-      if (repeat.kind === 'while') return joined('while', conditionText(repeat.condition).trim())
+      if (repeat.kind === 'while') return joined('while', conditionSummary(repeat.condition).trim())
       const count = valueText(repeat.count)
       return count && `${count} times`
     },
@@ -529,6 +570,34 @@ export const NODES: { [Kind in NodeKind]: NodeDefinition<NodeOf<Kind>> } = {
       { path: 'waitForExit', label: 'Wait until it closes', input: 'switch' }
     ]
   },
+  openUrl: {
+    label: 'Open URL',
+    icon: 'i-lucide-globe',
+    category: 'system',
+    keywords: 'website link browser web',
+    defaults: () => ({ url: draft() }),
+    inputs: IN,
+    outputs: outOrFailed,
+    summary: node => valueText(node.url),
+    fields: [
+      { path: 'url', label: 'URL', input: 'formula', wants: 'text', literal: urlProblem }
+    ]
+  },
+  killProcess: {
+    label: 'Close program',
+    icon: 'i-lucide-circle-x',
+    category: 'system',
+    keywords: 'kill process end quit exit stop app',
+    defaults: () => ({ match: { compare: 'equals', text: '' }, all: false }),
+    inputs: IN,
+    outputs: outOrFailed,
+    summary: node => node.match.text,
+    fields: [
+      { path: 'match.compare', label: 'Program name', input: 'choice', options: choices({ equals: 'Equals', contains: 'Contains' }) },
+      { path: 'match.text', label: 'Name', input: 'programName', required: 'Type a name, such as game.exe' },
+      { path: 'all', label: 'Close every match', input: 'switch', help: 'When off, only the first one' }
+    ]
+  },
   runCommand: {
     label: 'Run command',
     icon: 'i-lucide-terminal',
@@ -544,6 +613,93 @@ export const NODES: { [Kind in NodeKind]: NodeDefinition<NodeOf<Kind>> } = {
       { path: 'hidden', label: 'Hide its window', input: 'switch' },
       { path: 'saveOutputTo', label: 'Save output to', input: 'variable', creates: 'text', optional: true },
       timeoutField
+    ]
+  },
+
+  copyPath: {
+    label: 'Copy file or folder',
+    icon: 'i-lucide-copy',
+    category: 'files',
+    keywords: 'duplicate path',
+    defaults: () => ({ from: draft(), to: draft(), overwrite: false }),
+    inputs: IN,
+    outputs: outOrFailed,
+    summary: node => transferText(node.from, node.to),
+    fields: [
+      { path: 'from', label: 'From', input: 'path', browse: ['file', 'folder'] },
+      { path: 'to', label: 'To', input: 'path', browse: ['newFile', 'folder'] },
+      { path: 'overwrite', label: 'Overwrite', input: 'switch', help: 'When off, it fails if there is something already' }
+    ]
+  },
+  movePath: {
+    label: 'Move file or folder',
+    icon: 'i-lucide-folder-input',
+    category: 'files',
+    keywords: 'rename path',
+    defaults: () => ({ from: draft(), to: draft(), overwrite: false }),
+    inputs: IN,
+    outputs: outOrFailed,
+    summary: node => transferText(node.from, node.to),
+    fields: [
+      { path: 'from', label: 'From', input: 'path', browse: ['file', 'folder'] },
+      { path: 'to', label: 'To', input: 'path', browse: ['newFile', 'folder'] },
+      { path: 'overwrite', label: 'Overwrite', input: 'switch', help: 'When off, it fails if there is something already' }
+    ]
+  },
+  deletePath: {
+    label: 'Delete file or folder',
+    icon: 'i-lucide-trash-2',
+    category: 'files',
+    keywords: 'remove path recycle bin',
+    defaults: () => ({ path: draft(), permanent: false }),
+    inputs: IN,
+    outputs: outOrFailed,
+    summary: node => valueText(node.path),
+    fields: [
+      { path: 'path', label: 'Path', input: 'path', browse: ['file', 'folder'], required: 'Pick what to delete', literal: deleteProblem },
+      { path: 'permanent', label: 'Delete permanently', input: 'switch', help: 'When off, it goes to the Recycle Bin' }
+    ]
+  },
+  createFolder: {
+    label: 'Create folder',
+    icon: 'i-lucide-folder-plus',
+    category: 'files',
+    keywords: 'new directory path',
+    defaults: () => ({ path: draft() }),
+    inputs: IN,
+    outputs: outOrFailed,
+    summary: node => valueText(node.path),
+    fields: [
+      { path: 'path', label: 'Path', input: 'path', browse: ['folder'] }
+    ]
+  },
+  readFile: {
+    label: 'Read file',
+    icon: 'i-lucide-file-text',
+    category: 'files',
+    keywords: 'load text open',
+    defaults: () => ({ path: draft() }),
+    inputs: IN,
+    outputs: outOrFailed,
+    summary: (node, { variableName }) => joined(valueText(node.path), prefixedName('to', node.saveTo && variableName(node.saveTo))),
+    fields: [
+      { path: 'path', label: 'Path', input: 'path', browse: ['file'] },
+      { path: 'saveTo', label: 'Save text to', input: 'variable', creates: 'text', optional: true }
+    ]
+  },
+  writeFile: {
+    label: 'Write file',
+    icon: 'i-lucide-file-pen',
+    category: 'files',
+    keywords: 'save text append',
+    defaults: () => ({ path: draft(), text: draft(), mode: 'replace' }),
+    inputs: IN,
+    outputs: outOrFailed,
+    summary: node => valueText(node.path),
+    fields: [
+      { path: 'path', label: 'Path', input: 'path', browse: ['file', 'newFile'] },
+      { path: 'text', label: 'Text', input: 'formula', wants: 'text' },
+      { path: 'mode', label: 'What is in it already', input: 'choice', options: choices({ replace: 'Replace', append: 'Add to the end' }) }
     ]
   },
 

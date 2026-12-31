@@ -34,6 +34,7 @@ export const NODE_CATEGORIES = [
   { id: 'data', label: 'Data' },
   { id: 'windows', label: 'Windows' },
   { id: 'system', label: 'System' },
+  { id: 'files', label: 'Files' },
   { id: 'groups', label: 'Groups' },
   { id: 'script', label: 'Script' },
   { id: 'notes', label: 'Notes' }

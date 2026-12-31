@@ -44,6 +44,26 @@ export function readRegion(text: string): { box: PickBox, from: string } | undef
   }
 }
 
+// The same for `position(40, 80)`, also as `[40, 80]`.
+export function readPosition(text: string): { x: number, y: number, from: string } | undefined {
+  try {
+    const expression = parseFormula(text)
+    const isList = expression.kind === 'list'
+    if (!isList && (expression.kind !== 'call' || expression.name !== 'position')) return
+    const parts = isList ? expression.items : expression.args
+    if (isList && parts.length !== 2) return
+    const [x, y] = parts.slice(0, 2).map(numberOf)
+    const origin = parts[2]
+    if (x === undefined || y === undefined) return
+    if (origin && (origin.kind !== 'literal' || origin.type !== 'text')) return
+    const from = origin ? String(origin.value) : ''
+    return { x, y, from: from === 'window' ? '' : from }
+  } catch (error) {
+    if (error instanceof FormulaError) return
+    throw error
+  }
+}
+
 // The same for a variable's initial value, which isn't a formula.
 
 export function toOrigin(from: string): Origin {

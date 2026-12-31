@@ -33,6 +33,7 @@
   --node-data: oklch(0.75 0.09 205);
   --node-windows: oklch(0.74 0.09 320);
   --node-system: oklch(0.72 0.1 20);
+  --node-files: oklch(0.76 0.09 350);
   --node-script: oklch(0.78 0.09 125);
   --node-notes: oklch(0.72 0 0);
   --node-groups: oklch(0.72 0 0);

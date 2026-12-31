@@ -98,6 +98,16 @@ const COMPARISONS = 2
 // Far more than anyone types, and it keeps a pasted `((((…` from overflowing the stack.
 const MAX_DEPTH = 200
 
+// Nothing when there is a mistake in it.
+export function tryParse(text: string): Expression | undefined {
+  try {
+    return parseFormula(text)
+  } catch (error) {
+    if (error instanceof FormulaError) return
+    throw error
+  }
+}
+
 export function parseFormula(text: string): Expression {
   const tokens = tokenize(text)
   let position = 0
