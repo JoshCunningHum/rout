@@ -255,9 +255,7 @@ The Karabiner column is a first estimate to check that the design fits. Building
 
 ### AHK output
 
-::: warning Not confirmed on Windows yet
-`just selftest` writes a script that checks all of this there. Until its report is back, this section is how it's meant to work.
-:::
+`just selftest` writes a script that checks all of this on Windows, and the Windows build runs it for every push.
 
 The translator is in `app/lib/translators/ahk`. A script is the shared library (`runtime/*.ahk`), one class for each space, and one
 line that starts them:
@@ -298,7 +296,7 @@ class Space_b12564a1 {
 - **Dragging** with a jump moves a few pixels first. Many programs only see a drag then.
 - **The wheel** turns one notch at a time, 20 ms apart.
 - **A mistake** while running ends the flow and shows a notification with the name of the step.
-- **Log** does nothing in an exported script.
+- **Log** does nothing yet.
 
 Not translated yet: key sequences, time triggers, pixels, windows and screens, programs,
 commands, files, script nodes, the click region, and unexpected windows.

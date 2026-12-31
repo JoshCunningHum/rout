@@ -1,6 +1,7 @@
 # Running
 
-An enabled space is live: its script runs and its triggers are active. There is no separate Start button.
+A space that is turned on is live: its script runs and its triggers are active. The play button in the canvas toolbar turns it on, and so does
+**Run** in its right-click menu in the sidebar. A dot in the sidebar shows what runs. Spaces only run on Windows.
 
 ## Two processes
 
@@ -20,89 +21,71 @@ flowchart LR
 | Built with | Tauri and Nuxt | A small Rust program with no window, only a tray icon |
 | Runs | While the window is open | From sign-in, or the first launch, until you quit |
 
-- **Signing in** to Windows starts `routd` and the enabled spaces, without the window. This can be turned off in
+- **Opening rout** starts the spaces that are on and don't run yet.
+- **Signing in** to Windows will start `routd` and the enabled spaces too, without the window. That comes with
   [Settings](./settings.md#general).
 - **Closing the window** ends the app and frees its memory. Enabled spaces keep running.
-- **Quitting rout**, from the app or the tray icon, stops every script, and then `routd`. Nothing is left behind.
+- **The tray icon** is there while there are spaces, and it's the only one: scripts have none. It opens rout, stops everything, and quits.
+  It also says when a space or a flow stopped by a mistake.
+- **Quitting** from the tray icon stops every script, and then `routd`. Nothing is left behind.
 
 ### Commands
 
-> For now only `serve`, `quit`, `find-image` and `read-text` exist. A command starts `routd serve` when it isn't running.
-
-`routd` is one program with two uses: `routd serve` is the daemon, and the other commands send it a request and exit.
+`routd` is one program with two uses: `routd serve` is the daemon, and the other commands send it a request and exit. A command starts
+`routd serve` when it isn't running.
 
 | Command | What it does |
 | --- | --- |
 | `routd serve` | Run the daemon. Does nothing if one is already running |
-| `routd sync` | Start, stop or restart scripts to match the enabled spaces |
-| `routd restart <space>` | Restart one space |
-| `routd panic` | Same as pressing the panic key |
-| `routd status` | List the spaces and their states |
-| `routd watch` | Keep printing state changes and log lines as JSON, for the app |
+| `routd run <space> <version>` | Start a space, or replace the script that runs. Answers once it runs, or with what is wrong |
+| `routd stop <space>` | Stop one space |
+| `routd panic`, `resume` | Same as pressing the panic key once, and again |
+| `routd status` | Every space with its state, version, last error and number of mistakes, as one line of JSON |
+| `routd watch` | The same again after every change, for the app |
 | `routd quit` | Stop every script, then the daemon |
 | `routd find-image`, `read-text` | Used by scripts and the editor. See [Tools](./tools.md#commands) |
 
 - Commands travel over a local pipe that only your user account can open, not a network port.
-- `routd` can't translate a graph. The app saves each finished script in the app data folder, and `routd` only runs
-  scripts from there. That is also how spaces can start without the app.
-- `routd` reads the enabled spaces and settings from the database, and writes only logs and known
-  screens. The app does everything else, including migrations.
-- After an update, the app restarts a `routd` whose version doesn't match its own.
+- `routd` can't translate a graph. The app writes each finished script to `scripts/<space>/<version>/` in the app data folder, together with its
+  cut-out pictures, and `routd` only runs scripts from there. It takes names and never a path.
+- The version is a hash of the script and its pictures. Each one has its own folder, since a running script still needs its pictures. The old
+  folders are deleted once the new script runs.
+- After 10 unused minutes `routd` stops, unless a space runs or the app is open.
+- The installer quits `routd` first, since Windows can't replace a program that is running.
 
 ## Space manager
 
 The space manager is the core of `routd` and the only thing that starts or stops scripts. It keeps one instance per space,
 so the same space can't run twice.
 
-```mermaid
-classDiagram
-  direction LR
-  class SpaceManager {
-    instances: by space id
-    sync()
-    panic()
-  }
-  class ScriptInstance {
-    <<interface>>
-    spaceId
-    runId
-    state
-    start(script)
-    stop()
-  }
-  SpaceManager o-- "*" ScriptInstance
-  ScriptInstance <|.. AhkInstance
-  ScriptInstance <|.. KarabinerInstance
-```
+- **One process for each space**, with the AutoHotkey that comes with rout. A Windows job object ends all of them when `routd` is gone, however that
+  happened. Programs that a script opened stay.
+- **Starting** checks the script with AHK's `/Validate` first. When it doesn't load, the old one keeps running.
+- **Karabiner** (later) isn't a process. It runs its rules itself, so a space would be a set of rules in its config.
 
-- **`AhkInstance`** is one process per space, using the AHK that comes with rout.
-- **`KarabinerInstance`** (later) isn't a process. Karabiner runs its rules itself, so an instance is the space's set of
-  rules in its config.
+A script says how it's doing in lines on its standard output:
 
-`sync()` compares the enabled spaces with the running instances, and starts, stops or restarts only what differs. It runs
-when `routd` starts, when a space is turned on or off, and after an edit or a settings change.
+| Line | When |
+| --- | --- |
+| `ready 3 123` | Its triggers are active. The numbers are the panic key |
+| `held 160,65` | What it holds down changed |
+| `error <text>` | A flow ended by a mistake |
+| `panic` | The panic key was pressed |
 
 ## Editing a live space
 
-```mermaid
-sequenceDiagram
-  participant E as Editor
-  participant A as Analyzer
-  participant M as routd
-  participant S as Script
-  E->>A: edited graph
-  A-->>E: problems
-  alt no errors
-    A->>M: new script, then sync
-    M->>S: stop
-    M->>S: start the new one
-  else errors
-    Note over M,S: the last working script keeps running
-  end
-```
+Changes don't run by themselves, since a restart ends running flows and puts variables back to their first value. While the canvas is different from what
+runs, a banner at the top of it says so:
 
-The restart waits until the edits pause for a moment, so it doesn't happen on every keystroke. A restart stops running
-flows and resets variables. Changes that don't affect the script, such as moving a node, don't restart it.
+| When | Banner | Button |
+| --- | --- | --- |
+| The script would be different | Your changes aren't running yet | **Restart** |
+| The same, but the space has errors | Fix the errors to run your changes | **Show** |
+| The space stopped by a mistake | The error | **Start again** |
+| A flow ended by a mistake | The error | **Dismiss** |
+| The panic key was pressed | Everything is stopped | **Resume** |
+
+The app compares the version of the script it would write now with the one that runs. Moving a node, or undoing a change, shows no banner.
 
 ## Triggers while a flow is running
 
@@ -135,41 +118,30 @@ A failed space shows its last error and isn't restarted automatically, so a brok
 
 ## Stopping cleanly
 
-1. Ask the script to exit. Its [exit handler](https://www.autohotkey.com/docs/v2/lib/OnExit.htm) releases any key or
+1. Ask the script to exit, by closing its hidden main window. Its [exit handler](https://www.autohotkey.com/docs/v2/lib/OnExit.htm) releases any key or
    button it holds down.
-2. If it's still running after a short timeout, end the process.
+2. If it's still running after 1.5 seconds, end the process.
 
 AHK doesn't run the exit handler when its process is killed. After a forced stop, `routd` has to release held keys itself,
 so scripts report which keys they are holding.
 
-If `routd` crashes, its scripts must not keep running without it. Any that do are stopped when it starts again, before new
-ones start.
+If `routd` crashes, Windows ends its scripts too.
 
 ## Panic key
 
 Press it once and everything stops: running flows end, held keys are released and all triggers turn off. Press it again
 and the triggers come back. Flows start fresh; nothing continues halfway.
 
-```mermaid
-sequenceDiagram
-  actor U as You
-  participant M as routd
-  participant S as Scripts
-  U->>M: panic key
-  M->>S: stop all
-  Note over M: every space is suspended
-  U->>M: panic key again
-  M->>S: start the enabled spaces
-```
-
-- The key is also built into every script, so it still works if `routd` hangs. The script reports the panic before it
-  exits, so `routd` suspends everything no matter which side saw the key first.
+- Every script listens for the first press. The first one that sees it reports it and exits, and `routd` stops all the others.
+- `routd` listens for the second press while everything is stopped, but only once the key was let go of. Then it starts everything again.
 - An exported script handles both presses on its own.
 - The app and the tray icon show clearly when rout is suspended. Turning a space on while suspended doesn't start it until the panic ends.
 - AHK's own [`Suspend`](https://www.autohotkey.com/docs/v2/lib/Suspend.htm) isn't enough: it turns off hotkeys but leaves
   running flows going.
 
 ## Logs
+
+> Not built yet. For now only the last error of a space is shown.
 
 Scripts [write to standard output](https://www.autohotkey.com/docs/v2/lib/FileAppend.htm) and `routd` saves the lines
 to `space_logs` in batches.
@@ -189,8 +161,4 @@ scripts don't log.
 ## To test on Windows
 
 - That the keys of a [sequence](./node-structure.md#keyboard) such as `gd` stay hidden from the active app by default.
-- Whether AHK releases held keys by itself on a normal exit.
-- Whether `routd` and a script can both listen for the panic key.
 - Which script gets a key when two spaces catch the same one.
-- Whether scripts always stop when `routd` crashes.
-- The best way to ask an AHK process to exit from outside.

@@ -158,7 +158,7 @@ it notices when a screen is plugged in. Removing one that a node still uses isn'
 
 ## Scripts
 
-Each enabled space has its finished script in the app data folder, for `routd` to run. It can always be rebuilt from the
+Each enabled space has its finished script in the app data folder, for [`routd`](./running.md#commands) to run. It can always be rebuilt from the
 graph, so it isn't in the database.
 
 ## Settings

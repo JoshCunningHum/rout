@@ -83,8 +83,8 @@ ms=3
 
 ## Keeping it fast
 
-- A command starts `routd serve` when it isn't running, and the models stay loaded after the first use. Until `routd` also
-  runs scripts, it stops by itself after 10 unused minutes.
+- A command starts `routd serve` when it isn't running, and the models stay loaded after the first use. Without a running
+  space or the app, it stops by itself after 10 unused minutes.
 - Only the region is captured, not the whole screen. Pictures are never written to disk or logged.
 - While waiting, a picture that is the same as the last one isn't searched again, and only the lines of text that changed
   are read again.

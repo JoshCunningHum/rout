@@ -13,8 +13,8 @@ and finding images or text on the screen.
 | --- | --- |
 | Drawing spaces, recording the mouse and keyboard, testing image and text detection | Yes |
 | Exporting a space as a `.rout` file and importing it again | Yes |
-| Seeing and copying the AutoHotkey script of a space | For the most common nodes. **Not confirmed on Windows yet** |
-| Running spaces from rout | No. Copy the script and run it with AutoHotkey v2 |
+| Running spaces from rout, on Windows | For the most common nodes. AutoHotkey comes with rout |
+| Seeing and copying the AutoHotkey script of a space | The same nodes |
 
 ## Installing on Windows
 
@@ -46,4 +46,5 @@ just up
 ## License
 
 GPL-2.0-or-later. The built app contains parts under the Apache License 2.0, so it's distributed under
-[version 3](./licenses/GPL-3.0.txt). `scripts/licenses.ts` collects the licenses of everything in it.
+[version 3](./licenses/GPL-3.0.txt). `scripts/licenses.ts` collects the licenses of everything in it. The Windows
+app comes with [AutoHotkey](https://github.com/AutoHotkey/AutoHotkey) under version 2 or later of the GPL.

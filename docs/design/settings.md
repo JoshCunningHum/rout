@@ -30,7 +30,7 @@ Defaults marked * are Macronaut's; the others are proposed.
 | Logs | Keep logs for | 14 days |
 | | Detailed logging | off |
 
-Changing a setting that affects scripts rebuilds and restarts the enabled spaces.
+Changing a setting that affects scripts rebuilds them, and the canvas offers to [restart](./running.md#editing-a-live-space) the space.
 
 ## General
 
