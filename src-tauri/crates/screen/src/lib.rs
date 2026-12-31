@@ -56,6 +56,13 @@ pub struct Screen {
     monitor: Monitor,
 }
 
+// SAFETY: On Windows, a monitor is only the system's number for a screen, which every thread can use. The system
+// checks it each time, so one that is gone gives an error. xcap marks its windows the same way.
+#[cfg(windows)]
+unsafe impl Send for Screen {}
+#[cfg(windows)]
+unsafe impl Sync for Screen {}
+
 /// Every screen. On macOS, names are only known on the main thread.
 pub fn screens() -> Result<Vec<Screen>> {
     let monitors = Monitor::all().map_err(text)?;

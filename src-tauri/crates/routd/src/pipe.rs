@@ -6,11 +6,13 @@ use serde::{Deserialize, Serialize};
 use std::{
     env,
     io::{BufRead, BufReader, ErrorKind, Read, Write},
-    path::PathBuf,
     process::{Command, Stdio},
     thread::sleep,
     time::{Duration, Instant},
 };
+
+#[cfg(unix)]
+use std::path::PathBuf;
 
 /// Far more than any request needs.
 const LONGEST_REQUEST: u64 = 1 << 20;

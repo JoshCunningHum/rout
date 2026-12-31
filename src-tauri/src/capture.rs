@@ -681,22 +681,35 @@ fn is_app_window(window: &Window) -> bool {
     window.title().is_ok_and(|title| !title.is_empty())
 }
 
-/// macOS only gives names on the main thread.
 fn screen_names(app: &AppHandle, monitors: &[Monitor]) -> Result<Vec<String>> {
+    Ok(unique_names(&system_names(app, monitors)?))
+}
+
+fn names_of(monitors: &[Monitor]) -> Vec<(bool, String)> {
+    monitors
+        .iter()
+        .map(|monitor| {
+            let is_main = monitor.is_primary().unwrap_or(false);
+            (is_main, monitor.friendly_name().unwrap_or_default())
+        })
+        .collect()
+}
+
+/// macOS only gives names on the main thread.
+#[cfg(target_os = "macos")]
+fn system_names(app: &AppHandle, monitors: &[Monitor]) -> Result<Vec<(bool, String)>> {
     let (sender, receiver) = channel();
     let monitors = monitors.to_vec();
     app.run_on_main_thread(move || {
-        let found = monitors
-            .iter()
-            .map(|monitor| {
-                let is_main = monitor.is_primary().unwrap_or(false);
-                (is_main, monitor.friendly_name().unwrap_or_default())
-            })
-            .collect::<Vec<_>>();
-        let _ = sender.send(found);
+        let _ = sender.send(names_of(&monitors));
     })
     .map_err(text)?;
-    Ok(unique_names(&receiver.recv().map_err(text)?))
+    receiver.recv().map_err(text)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn system_names(_: &AppHandle, monitors: &[Monitor]) -> Result<Vec<(bool, String)>> {
+    Ok(names_of(monitors))
 }
 
 #[cfg(test)]
