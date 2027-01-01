@@ -74,6 +74,7 @@ A script says how it's doing in lines on its standard output:
 | `ready 3 123` | Its triggers are active. The numbers are the panic key |
 | `held 160,65` | What it holds down changed |
 | `log step info 3 1 <node> 12 Found` | A line for the [log](#logs) |
+| `clear` | The last flow that was running ended, and the space [clears its log](#logs) then |
 | `error <text>` | A flow ended by a mistake |
 | `values {"<id>":5}` | `routd` asked for the values of the variables, with a window message. They aren't kept or logged |
 | `panic` | The panic key was pressed |
@@ -114,6 +115,16 @@ rout keeps AHK's defaults:
   runs its own, and then the first one continues.
 
 Spaces are separate processes, so their flows don't pause each other. In one script with several spaces, they do.
+
+## Overlay
+
+**Show when a flow is running** in the space's settings (`overrides.overlay`) puts a small note with the name of the space on the main screen, in a corner or in the
+middle of the top or bottom. Exported scripts have it too (`runtime/overlay.ahk`).
+
+- It's there from the first flow that starts until none is running anymore, also while one is paused or waits.
+- It never gets the focus, and clicks go through it.
+- Windows leaves it out of pictures of the screen, so searches see what is behind it. That needs Windows 10 version 2004 or later.
+- Two spaces with the same place draw over each other.
 
 ## States
 
@@ -178,13 +189,16 @@ one clears the search and goes to its place in the log, instead of to its node. 
 | Every step, with its result and how long it took | Info, or a warning when it failed or was skipped |
 | [Log](./actions.md#data) nodes | The one set in the node |
 
+**Clear the log after every flow** in the space's settings (`overrides.clearLog`) empties it when a flow ends, as soon as no other one of the space is running
+anymore. That includes the line of a mistake, but the banner of the canvas still says what it was.
+
 ### Hovering a line
 
 Hovering a line shows everything about it next to the log. The log holds still until the mouse leaves.
 
 | Line | What it shows |
 | --- | --- |
-| Find image, Find text | The picture of where it looked, with the match outlined. For an image that isn't found, the closest place and the tolerance that would find it |
+| Find image, Find text | The picture of where it looked, with the match outlined, and which one it was when there are several. When no image is found, the closest one and the tolerance that would find it |
 | Click, move, drag, scroll | The screen around the mouse right before it, with the place marked |
 | If, Switch, while | Each condition that was checked, what its values were, and whether it held |
 | Set variable | The value before and after |
@@ -219,3 +233,4 @@ of the same Windows user can ask for them. The only way onto the disk is [export
 
 - That the keys of a [sequence](./node-structure.md#keyboard) such as `gd` stay hidden from the active app by default.
 - Which script gets a key when two spaces catch the same one.
+- That the overlay isn't in searches, pictures and `detectPixel`, and doesn't take the focus from a full-screen game.

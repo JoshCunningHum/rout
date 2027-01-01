@@ -8,6 +8,7 @@ Defaults marked * are Macronaut's; the others are proposed.
 | General | Start with Windows | on |
 | Canvas | Snap to the grid | off |
 | | Line up with other nodes | off |
+| | Line up connected points | off |
 | Safety | Panic key | `<C-A-F12>` |
 | | Blocked keys | none |
 | | Stop on an unexpected window | off |
@@ -44,8 +45,10 @@ What happens to nodes while they are dragged (`app/lib/editor/snapping.ts`). A s
 - **Snap to the grid:** the top left corner lands on steps of 10 px.
 - **Line up with other nodes:** edges and centers snap to those of the nodes in view when they're within 6 px, with a thin line that shows
   what lines up. This comes before the grid.
+- **Line up connected points:** something that is dragged snaps up or down to where one of its wires is straight, also within 6 px. Only
+  wires to what isn't dragged count. Dragging a point of a function does the same, for the wires on both sides of it. This comes before the other two.
 
-Dropping on a stack comes before both. These two are saved on this computer and never in a space or its file, so they
+Dropping on a stack comes before all of them. These three are saved on this computer and never in a space or its file, so they
 don't change what someone else sees.
 
 ## Safety
@@ -109,8 +112,8 @@ Two safety settings often depend on the app being automated, so a space can repl
 - Stop on an unexpected window
 - Click region
 
-They are in the space's own settings, along with the apps it works in ([`onlyIn`](./node-structure.md#space)). The gear on
-the canvas opens them.
+They are in the space's own settings, along with the apps it works in ([`onlyIn`](./node-structure.md#space)), its [overlay](./running.md#overlay), and whether its
+[log](./running.md#logs) is cleared after every flow and [exported](./storage.md#space-files). The gear on the canvas opens them.
 
 ::: warning Ahead of the code
 The settings of every space, behind the gear in the sidebar, only have the ones for the canvas so far. Any other that a space

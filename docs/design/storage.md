@@ -69,6 +69,15 @@ its app is open, which it is when picked with **Pick an open app**. After that, 
 
 `versions` and `changed` are for [space files](#space-files).
 
+### Older graphs
+
+`version` in the graph goes up when nodes are saved in another form. `app/lib/spaces/upgrade.ts` turns older ones into the new form when a space is opened, a
+file is imported, or nodes are pasted. It only goes one way: an older rout can't use a graph of a newer one.
+
+| Version | What changed |
+| --- | --- |
+| 2 | Image and text nodes have a [list](./detection.md#several-at-once) of what to find. The first one has the id `found`, so the wires stay |
+
 ## Folders
 
 - Folders nest to any depth. An empty `parent_id` or `folder_id` means the top level.
@@ -87,7 +96,7 @@ The file is JSON (`app/lib/spaces/file-schema.ts`):
 | --- | --- |
 | `format`, `formatVersion` | `rout/space` and `1` |
 | `space` | `id`, `name`, `versions` and `graph` |
-| `pictures` | As base64 PNG: the part of a screenshot that each detection node uses, and the apps that positions were picked on |
+| `pictures` | As base64 PNG: the parts of screenshots that detection nodes use, and the apps that positions were picked on |
 | `paths` | The [mouse paths](#mouse-paths) that nodes use |
 | `log` | What the space did, for finding out what went wrong. Missing when that is nothing, or when it's turned off |
 
@@ -135,7 +144,7 @@ them. That keeps graphs small, along with saves and the [undo history](./undo-re
 - `captured_at` is where the screen and the windows on it were at the time. It tells where a `region` is on the
   screenshot, and can be used to warn when the size [no longer matches](./windows-and-screens.md#changing-resolution).
 - `source` is the screen or application it was taken from.
-- The part inside a node's `target` is cut out when the script is built, for `routd` to search with. Exports contain only those parts,
+- The part inside each `target` is cut out when the script is built, for `routd` to search with. Exports contain only those parts,
   since a whole screenshot can show private things.
 - A node has the ids of its positions' pictures in `pictures`, by field. They are only to look at, and exports have all of each.
 - Taking a screenshot again adds a new one, so undo can bring the old one back. Unused ones are deleted when the space

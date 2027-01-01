@@ -1,10 +1,13 @@
 # Detection
 
-Detection nodes look at the screen and leave through `found` or `notFound`.
+Detection nodes look at the screen and say whether something is there. A pixel leaves through `found` or `notFound`. An image or text node can look for
+[several things](#several-at-once), with an output for each and then `notFound`.
 
 | Field | Used by | Meaning |
 | --- | --- | --- |
-| `screenshotId` | image, text | The screenshot the boxes were drawn on. Optional for text |
+| `images` | image | What to find. Each has an `id`, `label?`, `screenshotId`, `target` and `tolerance` |
+| `texts` | text | What to find. Each has an `id`, `label?` and `text?` |
+| `screenshotId` | image, text | The screenshot the boxes were drawn on. Each image has its own, and a text node one, which is optional |
 | `region?` | image, text | Where to look. Without it, the whole screen |
 | `target` | image, text | What to find: a smaller box inside `region`, in pixels of the screenshot. Optional for text |
 | `text?` | text | The text to find, as a [regular expression](./values.md#regular-expressions). Without it, any text counts as found |
@@ -13,7 +16,19 @@ Detection nodes look at the screen and leave through `found` or `notFound`.
 | `matchCase` | text | Off by default |
 | `saveTextTo?` | text | A text variable that receives what was read |
 | `savePositionTo?` | all | A position variable that receives where the match was, so a later `click` can use it |
-| `waitTimeoutMS` | all | `-1` looks forever, `0` checks once, above `0` keeps checking for that many ms |
+| `waitTimeoutMS` | all | `-1` looks forever, `0` checks once, above `0` keeps checking for that many ms. A new image node starts with 100, so one picture that is still changing doesn't decide |
+
+## Several at once
+
+One node can tell states apart, such as a blue and a yellow button, and a panel that isn't open at all.
+
+- **Every look checks all of them on the same picture of the screen.** When none is there, it looks again until the wait is over.
+- **Images:** the first one in the list that matches continues, also when a later one matches better.
+- **Texts:** the highest one in the list that was read continues. One without a text stands for any text, so at the end it catches everything else.
+- **Shared:** where to look, the wait, and what is saved. Only images have a tolerance, each its own.
+- **Outputs** are named after the label. Without one, an image has its number, such as `Image 2`, and a text what it looks for. A single one is called `Found`.
+- **Add an image** copies the tolerance of the last one and starts on its screenshot, with nothing drawn yet. Taking a screenshot again only changes that image.
+- The output has the `id` of its image or text, so its wire stays when the order changes. Removing one removes its wires.
 
 ## Setting one up
 
@@ -62,7 +77,8 @@ flowchart LR
 4. **Draw where to look**, which becomes `region`.
 5. **Draw what to find** inside it, which becomes `target`. Zoom in with the buttons or Ctrl and the mouse wheel, and drag with
    Space held down to move around.
-6. **Take it again** as often as needed. This keeps `target` when the new screenshot has the same size.
+6. **Choose another one** in the list at the top to draw that, when there are several.
+7. **Take it again** as often as needed. This keeps `target` when the new screenshot has the same size.
 
 The form of an image node shows what it looks for. Clicking that opens the dialog too.
 
@@ -79,7 +95,7 @@ reads the live screen inside `region`.
 
 - `region` is measured from what was captured: that screen, or the active window for an application. One that was already
   measured from something else keeps that. See [Positions](./windows-and-screens.md#positions).
-- For `detectText`, the text inside `target` is read and filled in as `text`, to correct if needed. Moving the box
+- For `detectText`, the text inside `target` is read and filled in as the text that is chosen in the dialog, to correct if needed. Moving the box
   afterwards keeps a corrected text, and drawing a new one replaces it.
 
 ## Testing
@@ -89,7 +105,7 @@ reads the live screen inside `region`.
 closely, and how long it took. A close miss therefore shows which tolerance would have worked. Changing the tolerance or
 a box and testing again takes a moment, with no need to start the flow.
 
-It looks once, while rout's windows are hidden.
+It looks once, while rout's windows are hidden. With several images or texts, it says which one was found, or which image came closest.
 
 Where to look and the tolerance can be any formula. The app works it out first (`app/lib/formula/evaluate.ts`), with:
 

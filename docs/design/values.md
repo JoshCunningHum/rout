@@ -131,7 +131,7 @@ One key and value per line, as in `{ }`. These are formulas too. The script gets
 | Matching | `equals_exact(a, b)` `regex_test(text, pattern)` `regex_match(text, pattern, group)` |
 | Convert | `to_text(value)` `to_number(text, fallback)` |
 | Position | `position(x, y, from)` `get_x(pos)` `get_y(pos)` `distance(a, b)` |
-| Region | `region(left, top, right, bottom, from)` `center(region)` `width(region)` `height(region)` `area_around_point(pos, radius, radius_y)` `set_sides(region, index, value, ...)` `random_point(region)` `contains_point(region, pos)` |
+| Region | `region(left, top, right, bottom, from)` `center(region)` `width(region)` `height(region)` `area_around_point(pos, radius, radius_y)` `set_sides(region, index, value, ...)` `set_from(place, from)` `random_point(region)` `contains_point(region, pos)` |
 | Color | `red(color)` `green(color)` `blue(color)` |
 | List | `length(list)` `push(list, item)` `set_at(list, index, item)` `remove_at(list, index)` `includes(list, item)` `join(list, separator)` `split(text, separator)` |
 | Dictionary | `length(dictionary)` `set_key(dictionary, key, value, ...)` `remove_key(dictionary, key)` `has_key(dictionary, key)` `get_key(dictionary, key, fallback)` `keys(dictionary)` `values(dictionary)` |
@@ -147,6 +147,8 @@ These work the same in every script, whatever the language behind it does:
 - `now()` is in milliseconds.
 - `set_sides($region, 1, 50, 3, 250)` gives a new region with the top at 50 and the bottom at 250. `$region` itself doesn't change. What the region is measured from stays the same, which
   `[$region[0], 50, $region[2], 250]` loses: that is measured from the focused window.
+- `set_from($region, 'main')` gives the same numbers, measured from the main screen. It works for a position too. It only says what the numbers
+  mean, so it isn't the same spot anymore when the two start in different places.
 - `area_around_point(pos, 200, 50)` goes 200 to the left and right, and 50 up and down. Without the last one, it's the same on every side.
 - `weekday()` goes from 0 for Sunday to 6 for Saturday.
 - `random(min, max)` has decimals. `round(random(1, 6))` gives whole numbers, with 1 and 6 half as often as the others.

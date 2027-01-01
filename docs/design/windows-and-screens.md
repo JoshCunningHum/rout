@@ -68,7 +68,7 @@ A position is `x`, `y` and an `origin`, the place it's measured from:
 
 | Origin | In a formula | Good for |
 | --- | --- | --- |
-| The window that is focused when the script runs | `position(40, 80)` | Apps and games in a window that can move. The default |
+| The window that is focused when the script runs | `position(40, 80)` | Apps and games in a window that can move. The one without a third value |
 | A screen | `position(1200, 640, 'main')`, or its name, such as `'DELL U2720Q'` | Full-screen games |
 | The whole desktop | `position(-500, 200, 'desktop')` | Points that don't belong to either |
 
@@ -81,12 +81,19 @@ The buttons at a coordinate field hide rout, freeze every screen as a picture, a
 it. The picture can also be taken with the [capture key](./settings.md#detection), or of a single window. Pictures only stay
 in memory while picking, since a screen can show private things.
 
-The one exception is a position that is measured from a window, for a node that [shows it as an icon](./node-structure.md#what-a-node-shows).
+The one exception is a position for a node that [shows it as an icon](./node-structure.md#what-a-node-shows), when it was picked on a window.
 Only that window is cut out of the screen, with anything that was in front of it. That picture is saved as a [screenshot](./storage.md#screenshots), and hovering the icon shows the point on it. Picking again replaces it.
-Scripts never have it, but exported files do.
+For a position on the screen, it also has where the corner of the window was. Scripts never have it, but exported files do.
 
-The window under the point is what it's measured from, unless the bar at the bottom says Screen or Desktop. An area belongs
-to the window under its center.
+The screen is what it's measured from, unless the bar at the bottom says Window or Desktop. rout remembers the last choice. For Window, that is
+the one under the point, and an area belongs to the window under its center. On a picture of a single window, it's always measured from that
+window, since the screen isn't known there.
+
+### The focused window
+
+A search in `routd` and the script itself both ask Windows which window has the focus, and where its visible frame is
+(`src-tauri/crates/screen/src/windows.rs`, `RoutScreen.Focused`). While the focus moves, there can be none for a moment, so they ask again for
+up to 200 ms. After that, the error says whether no window had the focus, or which program didn't say where its window is.
 
 `main` is always the main screen. Other screens go by their own name, and a second one with the same name gets ` 2`. Names you
 can change come with the [`screens`](./storage.md#screens) table.

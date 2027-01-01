@@ -181,8 +181,8 @@ classDiagram
 | `triggerMouse` | `in` (optional) | `out` | first | `button`, `modifiers`, `where`, `range?`, `waitTimeoutMS` |
 | `triggerTime` | `in` (optional) | `out` | first | `schedule`, `waitTimeoutMS` |
 | [Actions](./actions.md) | `in` | `out`, and `failed` if they can fail | without `failed` | [listed here](./actions.md) |
-| `detectImage` | `in` | `found`, `notFound` | yes | `screenshotId`, `target`, `region?`, `tolerance` |
-| `detectText` | `in` | `found`, `notFound` | yes | `screenshotId?`, `target?`, `text?`, `region?`, `matchCase`, `saveTextTo?` |
+| `detectImage` | `in` | one for each image, `notFound` | yes | `images`, `region?` |
+| `detectText` | `in` | one for each text, `notFound` | yes | `texts`, `screenshotId?`, `target?`, `region?`, `matchCase`, `saveTextTo?` |
 | `detectPixel` | `in` | `found`, `notFound` | yes | `at`, `color`, `tolerance` |
 | `if` | `in` | one per branch, `else` | yes | `branches` |
 | `switch` | `in` | one per case, `else` | yes | `value`, `cases` |
@@ -444,7 +444,7 @@ A **comment** is a note on the canvas. It has no handles and never reaches the s
 
 ## Detection
 
-Detection nodes look at the screen and leave through `found` or `notFound`. [Detection](./detection.md) covers their
+Detection nodes look at the screen and leave through the output of what they found, or `notFound`. [Detection](./detection.md) covers their
 fields, setting them up from a screenshot, testing them, and text recognition.
 
 ## Values
@@ -472,7 +472,7 @@ These hold for every saved graph. The editor has to enforce them.
 
 - A wire has square turns with round corners. It takes the shortest way that crosses no node, and passes above, below or between
   the ones on its way. Only when there is no such way, as with nodes on top of each other, it goes over them.
-- The outputs `found` and `out` next to a `failed` are green, `notFound` and `failed` are red, and the rest is gray.
+- The outputs of what was found, and `out` next to a `failed` are green, `notFound` and `failed` are red, and the rest is gray.
 
 ## Stacks
 
@@ -511,8 +511,8 @@ A Go to or End at the bottom has no output to take over, so the target's output 
 ## Storage
 
 The graph is one JSON value, typed `SpaceGraph`, in the space's row. [Storage](./storage.md) covers the tables. Saving is
-a single write, which avoids the SQL plugin's lack of transactions across calls. `graph.version` lets
-us migrate old graphs. The shape maps directly onto Vue Flow: `kind` becomes `type`, `parentId` stays
+a single write, which avoids the SQL plugin's lack of transactions across calls. `graph.version` is for
+[older graphs](./storage.md#older-graphs). The shape maps directly onto Vue Flow: `kind` becomes `type`, `parentId` stays
 out of it, since positions are on the canvas and not inside the [group](#groups-and-comments).
 
 ## Known limits

@@ -131,11 +131,11 @@ Use `pressKeys` for hotkeys and game keys, and `typeText` for writing.
 
 | Kind | Parameters | Priority |
 | --- | --- | --- |
-| `detectImage` | `screenshotId`, `target`, `region?`, `tolerance`, `waitTimeoutMS`, `savePositionTo?` | First |
+| `detectImage` | `images`, `region?`, `waitTimeoutMS`, `savePositionTo?` | First |
 | `detectPixel` | `at`, `color`, `tolerance`, `waitTimeoutMS`, `savePositionTo?` | First |
-| `detectText` | `screenshotId?`, `target?`, `text?`, `region?`, `matchCase`, `saveTextTo?`, `waitTimeoutMS`, `savePositionTo?` | First |
+| `detectText` | `texts`, `screenshotId?`, `target?`, `region?`, `matchCase`, `saveTextTo?`, `waitTimeoutMS`, `savePositionTo?` | First |
 
-Their outputs are `found` and `notFound`. [Detection](./detection.md) has the details. `detectText`
+Their outputs are `found` and `notFound`, or one for each image or text and `notFound`. [Detection](./detection.md) has the details. `detectText`
 needs a [text recognition engine](./detection.md#text-recognition).
 
 Always set a `region` when possible. Searching a whole 4K screen for an image is slow.

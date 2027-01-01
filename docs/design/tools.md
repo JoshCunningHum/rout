@@ -40,10 +40,10 @@ routd find-image --image base.png --region screen:main,330,130,630,340 --toleran
 
 | Option | For | Meaning |
 | --- | --- | --- |
-| `--image` | image | The picture to find |
-| `--tolerance` | image | 0 to 100, and 10 when missing |
-| `--closest` | image | Also say where the closest one is when it isn't found. A bit slower |
-| `--text` | text | A [regular expression](./values.md#regular-expressions). Any text when missing |
+| `--image` | image | The picture to find. Several times for [several](./detection.md#several-at-once) |
+| `--tolerance` | image | 0 to 100, and 10 when missing. With several images, one for each in the same order, or none |
+| `--closest` | image | Also say where the closest one is, of all images, when it isn't found. A bit slower |
+| `--text` | text | A [regular expression](./values.md#regular-expressions). Any text when missing or empty. Several times for several |
 | `--match-case` | text | Uppercase and lowercase are different |
 | `--region` | both | `window:`, `desktop:` or `screen:NAME:`, then left, top, right and bottom. The main screen when missing |
 | `--wait` | both | In ms. `-1` is forever, and `0` when missing looks once |
@@ -59,6 +59,7 @@ The answer is plain text, one `name=value` per line. AHK v2 has no JSON reader b
 
 ```txt
 found=1
+which=0
 x=485
 y=240
 width=90
@@ -69,17 +70,18 @@ ms=3
 
 | Exit code | Meaning | In the flow |
 | --- | --- | --- |
-| `0` | Found | `found` |
+| `0` | Found | The output of `which` |
 | `1` | Not found in time | `notFound` |
 | `2` | Something went wrong. `error=` says what | The flow ends and the error is logged |
 
 - `x` and `y` are the center of the match, measured from the same [origin](./windows-and-screens.md#positions) as the
   region.
-- `score` is how close the match is, from 0 to 100. A match counts when it's at least 100 minus the `tolerance`.
+- `which` is the number of the image or text that was found, counted from 0 in the order of the options. With `--closest`, it's the closest image.
+- `score` is how close the match is, from 0 to 100. A match counts when it's at least 100 minus its `tolerance`.
 - `read-text` adds `text=` with everything it read, and `match=` with the part that matched. `x` and `y` are the center of
   that part. Line breaks are written as `\n`, and a backslash as `\\`.
 - `ms` is how long the last look took.
-- An image that is larger than the region is an error.
+- An image that is larger than the region is an error, which says which one.
 - New names can be added later. Existing ones never change their meaning, so older scripts and exports keep working.
 
 ## Keeping it fast
