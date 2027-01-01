@@ -149,15 +149,26 @@ describe('what can be stacked', () => {
     expect(wires()).toEqual(['t=x', 'x=y', 'y=g'])
   })
 
-  it.each<NodeKind>(['if', 'loop', 'detectImage', 'openProgram', 'comment'])('never stacks %s', (kind) => {
+  it('never stacks a comment', () => {
     const { add, drop, wires } = setup()
     add('x')
-    add('n', kind)
+    add('n', 'comment')
     drop('n', { upper: 'x' })
-    drop('n', { lower: 'x' })
-    drop('x', { upper: 'n' })
     drop('x', { lower: 'n' })
     expect(wires()).toEqual([])
+  })
+
+  it('only has a Loop first, since its body comes back to its input', () => {
+    const { add, drop, wires } = setup()
+    add('xy')
+    add('n', 'loop')
+    drop('n', { upper: 'x' })
+    drop('x', { lower: 'n' })
+    drop('y', { upper: 'x' })
+    drop('n', { upper: 'x', lower: 'y' })
+    expect(wires()).toEqual(['x=y'])
+    drop('n', { lower: 'x' })
+    expect(wires()).toEqual(['n=x', 'x=y'])
   })
 
   it('never drops a stack on itself', () => {
@@ -175,6 +186,90 @@ describe('what can be stacked', () => {
     drop('y', { upper: 'x' })
     wire('a>y', 'x>a')
     expect(wires()).toEqual(['x=y'])
+  })
+})
+
+describe('several points on one side', () => {
+  const FOUND = { found: 'f', notFound: 'n' } as Record<string, string>
+  function image() {
+    const all = setup()
+    all.add('abxy')
+    all.add('i', 'detectImage')
+    const points = () => [...all.editor.edges.values()].map(({ source, sourceHandle, target, stacked }) =>
+      `${nameOf(source)}${FOUND[sourceHandle] ? `.${FOUND[sourceHandle]}` : ''}${stacked ? '=' : '>'}${nameOf(target)}`).sort()
+    const nameOf = (id: string) => Object.keys(all.ids).find(name => all.ids[name] === id)!
+    const wireOut = (output: string, to: string) => all.editor.connect({ source: all.ids.i!, sourceHandle: output, target: all.ids[to]!, targetHandle: 'in' })
+    const move = (from: string, sourceHandle: string, target: string) =>
+      all.editor.connect({ source: all.ids[from]!, sourceHandle, target: all.ids[target]!, targetHandle: 'in' }, [...all.editor.edges.values()].find(edge => edge.stacked)!.id)
+    return { ...all, points, wireOut, move }
+  }
+
+  it('joins at the first output, and leaves the wires of the others', () => {
+    const { drop, points, wireOut } = image()
+    wireOut('found', 'a')
+    wireOut('notFound', 'b')
+    drop('x', { upper: 'i' })
+    expect(points()).toEqual(['i.f=x', 'i.n>b', 'x>a'])
+  })
+
+  it('takes over the first output only at the bottom of a stack', () => {
+    const { drop, points, wireOut, wire } = image()
+    wireOut('notFound', 'b')
+    wire('x>a')
+    drop('i', { upper: 'x' })
+    expect(points()).toEqual(['i.f>a', 'i.n>b', 'x=i'])
+  })
+
+  it('changes places with the wire on the other output, in one step', () => {
+    const { drop, points, wireOut, move, editor, stack } = image()
+    wireOut('notFound', 'b')
+    drop('x', { upper: 'i' })
+    move('i', 'notFound', 'x')
+    expect(points()).toEqual(['i.f>b', 'i.n=x'])
+    expect(stack('i')).toBe('ix')
+    editor.undo()
+    expect(points()).toEqual(['i.f=x', 'i.n>b'])
+  })
+
+  it('keeps the chosen output when something is dropped in between', () => {
+    const { drop, points, move } = image()
+    drop('x', { upper: 'i' })
+    move('i', 'notFound', 'x')
+    drop('y', { upper: 'i', lower: 'x' })
+    expect(points()).toEqual(['i.n=y', 'y=x'])
+  })
+
+  it('splits the stack when the line goes to another node', () => {
+    const { drop, points, move, at } = image()
+    drop('x', { upper: 'i' })
+    const place = at('x')
+    move('a', 'out', 'x')
+    expect(points()).toEqual(['a>x'])
+    expect(at('x')).toEqual(place)
+  })
+
+  it('still takes wires on the other outputs, and never on a hidden input', () => {
+    const { drop, points, wireOut, wire, ids } = image()
+    drop('i', { upper: 'a' })
+    drop('x', { upper: 'i' })
+    wireOut('notFound', 'b')
+    wire('y>i', 'y>x')
+    expect(points()).toEqual(['a=i', 'i.f=x', 'i.n>b'])
+    expect(ids.i).toBeDefined()
+  })
+
+  it('splits when its branch is deleted, and both parts stay in place', () => {
+    const { add, editor, ids, drop, stack, at } = setup()
+    add('x')
+    add('i', 'if')
+    editor.update(ids.i!, 'Edit', node => node.kind === 'if' ? { ...node, branches: [{ ...node.branches[0]!, id: 'one' }, { ...node.branches[0]!, id: 'two' }] } : node)
+    drop('x', { upper: 'i' })
+    const place = at('x')
+    editor.update(ids.i!, 'Edit', node => node.kind === 'if' ? { ...node, branches: node.branches.slice(1) } : node)
+    expect(stack('i')).toBe('i')
+    expect(at('x')).toEqual(place)
+    editor.undo()
+    expect(stack('i')).toBe('ix')
   })
 })
 

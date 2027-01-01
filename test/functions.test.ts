@@ -363,22 +363,27 @@ describe('calls in a stack', () => {
     expect(editor.positions.get(last)!.x).toBe(editor.positions.get(d)!.x)
   })
 
-  it('does not work with other points, or for the function itself', () => {
+  it('does not work for the function itself', () => {
     expect(editor.canStackAt(box, { upper: d })).toBe(false)
-    editor.addPoint(box, 'out')
-    expect(editor.canStackAt(called, { upper: d })).toBe(false)
-    expect(editor.canStackAt(d, { upper: called })).toBe(false)
   })
 
-  it.each(['in', 'out'] as const)('splits when the function gets another %s, and keeps the wires and places', (direction) => {
+  it('works with several points, and uses the first ones', () => {
+    editor.addPoint(box, 'in')
+    editor.addPoint(box, 'out')
+    once(() => drop(d, called))
+    const last = node(3000)
+    once(() => drop(called, last))
+    const first = (direction: string) => fn(box).points.filter(point => point.direction === direction).sort((a, b) => a.offset - b.offset)[0]!.id
+    expect([...editor.edges.values()].filter(edge => edge.stacked).map(({ sourceHandle, targetHandle }) => [sourceHandle, targetHandle]))
+      .toEqual([['out', first('in')], [first('out'), 'in']])
+  })
+
+  it.each(['in', 'out'] as const)('stays when the function gets another %s', (direction) => {
     const last = node(3000)
     drop(d, called)
     drop(called, last)
-    const [wired, places] = [editor.edges.size, [d, called, last].map(id => editor.positions.get(id))]
     once(() => editor.addPoint(box, direction))
-    expect(stacked()).toBe(0)
-    expect(editor.edges.size).toBe(wired)
-    expect([d, called, last].map(id => editor.positions.get(id))).toEqual(places)
+    expect(stacked()).toBe(2)
   })
 
   it('splits when a point goes, and when it calls another function', () => {
@@ -386,12 +391,13 @@ describe('calls in a stack', () => {
     drop(d, called)
     drop(called, last)
     once(() => editor.removePoint(box, fn(box).points.find(({ direction }) => direction === 'out')!.id))
-    expect(stacked()).toBe(0)
+    expect(stacked()).toBe(1)
     editor.undo()
     expect(stacked()).toBe(2)
 
     const other = editor.add('function', { x: 5000, y: 0 })
+    // That one has a point with the same name as the input, and nothing like the output.
     once(() => editor.setFunction(called, other))
-    expect(stacked()).toBe(0)
+    expect(stacked()).toBe(1)
   })
 })
