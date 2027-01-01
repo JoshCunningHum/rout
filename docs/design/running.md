@@ -43,6 +43,7 @@ flowchart LR
 | `routd status` | Every space with its state, version, last error and number of mistakes, as one line of JSON |
 | `routd watch` | The same again after every change, for the app |
 | `routd log <space>` | Its [log](#logs), and then each new line |
+| `routd dump <space>` | All of it at once with the details and pictures, as one line of JSON, for [exporting](./storage.md#space-files) |
 | `routd clear <space>` | Empties that |
 | `routd values <space>` | What the variables of a running space have, as JSON. For [testing](./detection.md#testing) a node |
 | `routd quit` | Stop every script, then the daemon |
@@ -194,8 +195,8 @@ All steps also have the program and title of the active window.
 
 **This can contain passwords.** A line itself never has what a flow types, the text it reads from the screen, or the value
 of a text variable, except for a Log node that you point at one. An error can have the path of a file or the title of a
-window in it. The details have all of it, and so do the pictures. They are only in the memory of `routd`, never on disk, and any program
-of the same Windows user can ask for them. Clearing the log or closing `routd` forgets them.
+window in it. The details have all of it, and so do the pictures. They are only in the memory of `routd`, and any program
+of the same Windows user can ask for them. The only way onto the disk is [exporting](./storage.md#space-files) the space, unless its settings leave the log out. Clearing the log or closing `routd` forgets them.
 
 ### How it works
 

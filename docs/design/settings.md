@@ -119,3 +119,5 @@ doesn't set is off.
 
 A space uses the setting from here until it sets its own, which can also be "off". Its choices are saved in the space's
 `overrides`.
+
+**Include the log**, in the space's own settings too, is about its [exported files](./storage.md#space-files). It's on by default.
