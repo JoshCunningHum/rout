@@ -411,8 +411,7 @@ is edited in the form of the function like a variable.
 - A call has a field for each one. Left empty, the starting value is used. When a call switches to another function, values stay for
   parameters with the same name.
 - Formulas directly in the function read them as `$name`. A function that is called from there doesn't see them.
-- **Set variable** can change them, until this run of the function ends. The next call starts with its own values again. The other nodes that save something,
-  such as "Save position to", only take variables.
+- Nodes directly in the function can set them or save to them, until this run of the function ends. The next call starts with its own values again.
 - Every call has its own values, so two flows in the same function never get in each other's way.
 - A flow that starts at a trigger inside of the function has the starting values.
 - A number next to the name of the box says how many there are, and hovering it lists them. They are also listed above the form of every node in

@@ -109,6 +109,9 @@ with its name and its own color, and only to look at. They show what the running
 second, so they can only be ticked while the space runs. One that is measured from the focused window is drawn from the
 window that had the focus on the screenshot.
 
+Inside of a function, its parameters are in the list too. They only have another value while the function runs, so they are
+drawn at their starting value.
+
 ## Finding an image
 
 The image has to be on the screen at the same size as on the screenshot. That makes a search possible that is exact and still
