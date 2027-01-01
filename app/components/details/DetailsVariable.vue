@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { setPath } from '~/lib/editor/paths'
 import { fromOrigin, toOrigin } from '~/lib/nodes/coordinates'
+import { itemsText, readItems } from '~/lib/nodes/list-items'
 import { emptyValue, VALUE_TYPES } from '~/lib/nodes/variables'
 import { variableProblems } from '~/lib/nodes/validation'
 import type { Picked } from '~/lib/picker/messages'
@@ -56,8 +57,16 @@ function setPicked(picked: Picked) {
   change({ initial: picked.kind === 'region' ? { ...picked.box, origin } : { x: picked.x, y: picked.y, origin } })
 }
 
-// One item per line, as text.
-const lines = computed(() => Array.isArray(props.variable.initial) ? props.variable.initial.join('\n') : '')
+// The lines of a list with a mistake in them stay in the field, and the list keeps what it had.
+const wrongLines = ref<{ text: string, problem: string } | null>(null)
+const lines = computed(() => wrongLines.value?.text ?? (Array.isArray(props.variable.initial) ? itemsText(props.variable.initial) : ''))
+watch(() => props.variable.initial, () => wrongLines.value = null)
+
+function setLines(text: string) {
+  const read = readItems(text)
+  wrongLines.value = 'problem' in read ? { text, problem: read.problem } : null
+  if ('items' in read) change({ initial: read.items }, true)
+}
 </script>
 
 <template>
@@ -165,16 +174,18 @@ const lines = computed(() => Array.isArray(props.variable.initial) ? props.varia
       v-else-if="variable.type === 'list'"
       :value="lines"
       multiline
-      placeholder="One item per line"
+      code
+      :placeholder="`One item per line:\ntrue\n5\n'text'`"
       aria-label="Starts as"
-      @edit="change({ initial: $event ? $event.split('\n') : [] }, true)"
+      :aria-invalid="!!wrongLines"
+      @edit="setLines"
     />
     <p
-      v-if="problems.initial"
+      v-if="wrongLines?.problem ?? problems.initial"
       class="px-2.5 text-[13px]/4.5 text-error"
       role="status"
     >
-      {{ problems.initial }}
+      {{ wrongLines?.problem ?? problems.initial }}
     </p>
   </div>
 </template>
