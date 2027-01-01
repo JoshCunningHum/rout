@@ -187,6 +187,19 @@ Always set a `region` when possible. Searching a whole 4K screen for an image is
 Raw code for one [translator](./pipeline.md#translators), such as AHK v2, for anything the other nodes can't do. It uses the
 space's variables as `vars.health`.
 
+A dictionary never changes, since two variables can have the same one. So a script sets the whole variable:
+
+```autohotkey
+hp := vars.stats["hp"]
+for key, value in vars.stats
+  total += value
+vars.stats := vars.stats.With("hp", 50).Without("mp")
+vars.stats := Map("hp", 50)
+```
+
+`Has(key)`, `Get(key, fallback)` and `Count` work as on a `Map`. AHK's `true` is the number 1, so `RoutValue.Truth(true)` is for a value that is
+true or false.
+
 ## Recording
 
 **First.** Recording creates a [stack](./node-structure.md#stacks) of the normal actions above, so everything stays editable.

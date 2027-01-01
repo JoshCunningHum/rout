@@ -24,8 +24,9 @@ Formulas look like JavaScript, with `$` in front of variables.
 | `region` | `[0, 0, 400, 300]`, `region(0, 0, 400, 300)` | Left, top, right, bottom, measured like a position |
 | `color` | `#ff8800` | |
 | `list` | `{1, 'two', true}` | Can hold any type, including other lists |
+| `dictionary` | `{'hp': 50, 1: 'sword'}` | [Keys with values](#dictionaries) |
 
-A variable has one type, chosen when it's created.
+A variable has one type, chosen when it's created. A dictionary also says [which types its values can have](#what-the-values-can-be).
 
 As in AHK, variables live as long as the script. They keep their values from one flow to the next, and go back to their
 initial value when the script [restarts](./running.md#editing-a-live-space).
@@ -41,6 +42,7 @@ initial value when the script [restarts](./running.md#editing-a-live-space).
 | `contains` `startsWith` `endsWith` | Text, such as `$title contains 'Ranked'` |
 | `<` `<=` `>` `>=` | Numbers |
 | `&&` `\|\|` `!` | Booleans |
+| `$stats['hp']` `$stats.hp` | The value of a key in a dictionary |
 | `$list[0]` | One item of a list, counted from 0. Also one number of a position (x, y) or region (left, top, right, bottom) |
 
 Joining turns the other side into text, whatever its type: `'At ' + $pos` gives `At (100, 200)`.
@@ -85,6 +87,41 @@ $area + [-5, -5, 5, 5]
 - A list can't be used like this for a position or region, since it isn't known how long it is.
 - It only works directly in `[ ]` and `{ }`, and not for what goes into a function.
 
+## Dictionaries
+
+`{ }` with a key before each value is a dictionary. Both can be any formula:
+
+```txt
+{'hp': 50, 'slot-' + $n: 'sword', $name: 2, 0: {1, 2}}
+$stats.hp
+$stats['slot-1']
+$stats[$key]
+```
+
+- **Keys** are text or numbers, and never turned into each other: `1` and `'1'` are two keys. So are `'HP'` and `'hp'`, unlike with `==`.
+- **A dot** works for a key that looks like a name. Others need `[ ]`.
+- **Reading a key that isn't there ends the flow.** `has_key($stats, 'hp')` asks first, and `get_key($stats, 'hp', 0)` has a fallback.
+- **To change a key,** set `$stats` to `set_key($stats, 'hp', 50)`, which adds it when it isn't there. `remove_key($stats, 'hp')` takes one out.
+- **Keys stay in the order they were added,** also in `keys()` and `values()`. The order doesn't matter for `==`.
+- **The last one wins** when a key is there twice, so `{...$stats, 'hp': 50}` changes one and keeps the others.
+- `{0: 'a', 1: 'b'}` isn't a list, even though `[0]` gives the same for both.
+- `{}` is a dictionary where one is needed, and a list anywhere else. `{...$value}` is what `$value` is.
+
+### What the values can be
+
+A variable can say which types its values have, such as `Dictionary<number, text>`. Without any, they can be anything.
+
+- With one type, `$stats.hp` has that type while editing. With several, something is only a mistake when none of them fits, and the script finds out the rest.
+- A value of another type is a mistake in Set variable, and ends the flow when it only shows while it runs.
+
+### What it starts with
+
+One key and value per line, as in `{ }`. These are formulas too. The script gets what they give, so they are worked out once:
+
+- Another variable has what it starts with, and never what a flow sets later. A parameter can also use the other parameters of its function.
+- What only a running flow knows, such as `mouse_position()`, `now()` and `random()`, is a mistake. So are variables that need each other, and the same key twice.
+- Renaming a variable changes it in these lines too.
+
 ## Functions
 
 | Group | Functions |
@@ -97,6 +134,7 @@ $area + [-5, -5, 5, 5]
 | Region | `region(left, top, right, bottom, from)` `center(region)` `width(region)` `height(region)` `area_around_point(pos, radius, radius_y)` `set_sides(region, index, value, ...)` `random_point(region)` `contains_point(region, pos)` |
 | Color | `red(color)` `green(color)` `blue(color)` |
 | List | `length(list)` `push(list, item)` `set_at(list, index, item)` `remove_at(list, index)` `includes(list, item)` `join(list, separator)` `split(text, separator)` |
+| Dictionary | `length(dictionary)` `set_key(dictionary, key, value, ...)` `remove_key(dictionary, key)` `has_key(dictionary, key)` `get_key(dictionary, key, fallback)` `keys(dictionary)` `values(dictionary)` |
 | Live | `mouse_position()` `pixel_color(pos)` `key_down(key)` `active_window_title()` `active_window_exe()` `now()` `hour()` `minute()` `weekday()` |
 
 `from` can be left out. See [Positions](./windows-and-screens.md#positions).
@@ -129,6 +167,7 @@ Some useful combinations:
 
 The field works like a code editor:
 
+- `$stats.` lists the keys that `$stats` starts with. A flow can add others.
 - `$` lists the space's variables and the [parameters](./node-structure.md#functions) of the function it's in, and letters list the functions. Each suggestion shows its type, and a box
   next to the list says what the highlighted function does.
 - Inside a function, a hint shows its parameters.
@@ -172,6 +211,8 @@ flowchart TD
 - Renaming a variable changes `$old` to `$new` in every formula of the space, in the same undo step. That happens when you
   leave the name field, and not with a name that is taken or can't be used. `'$old'` in quotes stays.
 - In the tree, variables have their id instead of their name.
+- What a dictionary starts with is kept as its lines, and the program has the values they give.
+- `{'hp': 50}` is a call to `dictionary`, with a call to `pair` for each key. `$stats.hp` is the same as `$stats['hp']`.
 - `[40, 80]` is a call to `position`, and `{40, 80}` one to `list`. `...$pos` in it is a call to `spread`.
 - Each [translator](./pipeline.md#translators) writes the tree in its own language, so nothing depends on AHK's syntax.
 - Text that isn't a valid formula yet is saved too, and the node counts as having an error.
