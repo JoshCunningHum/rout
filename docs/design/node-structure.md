@@ -214,6 +214,25 @@ Everything else is edited in a form beside the node, opened with a double-click 
 also open in its own window, which stays on that node, so several nodes can be edited at the same time.
 If, Switch, Loop, and image and text detection also have a dialog. Neither is part of the graph.
 
+### Finding a node
+
+**Ctrl+F** opens a search at the mouse (`lib/editor/search.ts`), also while typing in a form. It looks at titles, kinds of nodes, the line of
+summary, the names of points, comments, and the values in the forms. Variables are found by name. Names of fields aren't searched.
+
+- Every word has to be somewhere in the same node, so `click confirm` finds a Click called "Confirm". A word that is nowhere in the space is
+  taken for a typo, and finds what looks like it.
+- The list has one row for each node, the best match first, and shows six at a time.
+- Everything that matches glows on the canvas, with the letters marked. What is off the screen has an arrow at the edge.
+- Picking a row goes to the node and keeps the search open. A click outside or Esc closes it. Panning and zooming don't.
+
+The same glow and arrows show what belongs to the selected node:
+
+| Selected | Glows |
+| --- | --- |
+| A Go to | Its target |
+| A function call | The box of its function |
+| A function, or a node in it other than those two | Every call of the function |
+
 ### Categories
 
 The UI groups nodes by category. Categories live in `app/constants/nodes.ts` and aren't saved with the graph, so
