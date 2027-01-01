@@ -54,6 +54,11 @@ fn answers_through_the_pipe() {
         (code, answer.as_str()),
         (Some(2), "error=There is no command dance\n")
     );
+    // Not as an answer, since it can be large.
+    assert_eq!(
+        routd.run("dump space"),
+        (Some(0), "{\"lines\":[],\"pictures\":{}}\n".to_string())
+    );
     // A second one leaves it to the first.
     assert_eq!(routd.run("serve").0, Some(0));
 

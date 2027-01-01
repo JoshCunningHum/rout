@@ -72,6 +72,18 @@ describe('writing a file', () => {
   })
 })
 
+describe('the log', () => {
+  it('is left out when importing', async () => {
+    const file = await fileOf()
+    expect(again({ ...file, log: { lines: [{ number: 1 }], pictures: {} } })).toEqual(again(file))
+  })
+
+  it('stays turned off in the file', async () => {
+    const file = await fileOf({ graph: graphOf([], { overrides: { leaveOutLog: true } }) })
+    expect(again(file).space.graph.overrides).toEqual({ leaveOutLog: true })
+  })
+})
+
 describe('pictures of positions', () => {
   const at = draft('[1, 2]')
   const whole = { left: 0, top: 0, right: 800, bottom: 600 }
