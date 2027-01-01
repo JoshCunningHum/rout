@@ -44,6 +44,7 @@ flowchart LR
 | `routd watch` | The same again after every change, for the app |
 | `routd log <space>` | Its [log](#logs), and then each new line |
 | `routd clear <space>` | Empties that |
+| `routd values <space>` | What the variables of a running space have, as JSON. For [testing](./detection.md#testing) a node |
 | `routd quit` | Stop every script, then the daemon |
 | `routd find-image`, `read-text` | Used by scripts and the editor. See [Tools](./tools.md#commands) |
 
@@ -73,6 +74,7 @@ A script says how it's doing in lines on its standard output:
 | `held 160,65` | What it holds down changed |
 | `log step info 3 1 <node> 12 Found` | A line for the [log](#logs) |
 | `error <text>` | A flow ended by a mistake |
+| `values {"<id>":5}` | `routd` asked for the values of the variables, with a window message. They aren't kept or logged |
 | `panic` | The panic key was pressed |
 
 ## Editing a live space
@@ -157,6 +159,9 @@ and the triggers come back. Flows start fresh; nothing continues halfway.
 
 A sidebar at the right of the canvas shows what a space does. The newest line is at the bottom, and it stays there unless
 you scroll up. Clicking a line goes to its node. Its width can be dragged at the left edge.
+
+Each line starts with the time and how long it took, such as ` 12ms`, `1.50s` or `12.3m`. For a function call, that is
+everything inside of it so far.
 
 What ran inside of a function call is indented, with a line down from the call. The arrow on a call hides it, and the button at
 the top does that for all calls. A closed call has the color of the worst thing inside, and the line with the error that ended a

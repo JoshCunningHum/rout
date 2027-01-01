@@ -60,8 +60,11 @@ flowchart LR
 3. **Take a screenshot.** For a screen, rout's own windows hide first. It can also wait for the
    [capture key](./settings.md#detection), to capture a certain moment while the game is in front.
 4. **Draw where to look**, which becomes `region`.
-5. **Draw what to find** inside it, which becomes `target`. Zoom in with the buttons or Ctrl and the mouse wheel.
+5. **Draw what to find** inside it, which becomes `target`. Zoom in with the buttons or Ctrl and the mouse wheel, and drag with
+   Space held down to move around.
 6. **Take it again** as often as needed. This keeps `target` when the new screenshot has the same size.
+
+The form of an image node shows what it looks for. Clicking that opens the dialog too.
 
 A node that is copied to another space loses its screenshot and `target` there, since the screenshot belongs to the first
 space.
@@ -86,8 +89,18 @@ reads the live screen inside `region`.
 closely, and how long it took. A close miss therefore shows which tolerance would have worked. Changing the tolerance or
 a box and testing again takes a moment, with no need to start the flow.
 
-It looks once, while rout's windows are hidden. A region or tolerance that is calculated while the script runs can't be
-tested.
+It looks once, while rout's windows are hidden.
+
+Where to look and the tolerance can be any formula. The app works it out first (`app/lib/formula/evaluate.ts`), with:
+
+- **the values that the variables have now**, while the space runs. `routd values` asks the script for them, and flows go on.
+- **the starting values** otherwise, and for a variable that the running script doesn't have yet.
+
+The result says which values were used and where it looked. That region is also drawn on the screenshot, but what to find can be drawn
+outside of it, since it can be somewhere else later.
+
+It can't be tested when the result isn't usable: an empty region, another type, a mistake such as dividing by zero, or something that only
+a running flow knows, such as `mouse_position()`.
 
 ## Finding an image
 
