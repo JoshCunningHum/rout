@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { createNode } from '~/lib/nodes/registry'
 import { draft } from '~/lib/nodes/values'
-import { addBatch, describe as describeLine, resultOf, type LogLine } from '~/lib/run-log'
+import { addBatch, describe as describeLine, resultOf, visibleRows, type LogLine } from '~/lib/run-log'
 import { emptyGraph } from '~/lib/spaces/store'
 import { liveScript, scriptOf, standaloneScript } from '~/lib/translators/space-script'
 import type { CanvasNode, NodeKind, Variable } from '~/types/space'
 
 const line = (number: number, change: Partial<LogLine> = {}): LogLine =>
-  ({ number, at: 0, kind: 'step', level: 'info', flow: 1, node: 'n', ms: 0, text: 'Found', ...change })
+  ({ number, at: 0, kind: 'step', level: 'info', flow: 1, depth: 0, node: 'n', ms: 0, text: 'Found', ...change })
 const numbers = (lines: LogLine[]) => lines.map(({ number }) => number)
 
 describe('the list', () => {
@@ -24,6 +24,46 @@ describe('the list', () => {
     expect(resultOf(line(1, { kind: 'end' }))).toBe('The flow ended')
     expect(resultOf(line(1, { kind: 'end', level: 'error', text: 'Oh no' }))).toBe('Oh no')
     expect(describeLine(line(1, { level: 'warning', flow: 7, ms: 1500 }), 'Look')).toMatch(/^\d\d:00:00\.000 {2}#7 {2}WARNING {2}Look {2}Found {2}\(1\.5 s\)$/)
+  })
+})
+
+describe('calls of functions', () => {
+  const call = (number: number, depth = 0, change: Partial<LogLine> = {}) => line(number, { kind: 'call', depth, ...change })
+  const shown = (lines: LogLine[], ...closed: number[]) => visibleRows(lines, number => closed.includes(number))
+  const numbersOf = (lines: LogLine[], ...closed: number[]) => shown(lines, ...closed).map(row => row.line.number)
+  // 1 calls 2, 3 calls 4 and 5 is back in it.
+  const nested = [call(1), line(2, { depth: 1 }), call(3, 1), line(4, { depth: 2 }), line(5, { depth: 1 }), line(6)]
+
+  it('hides what is inside of a closed one', () => {
+    expect(numbersOf(nested)).toEqual([1, 2, 3, 4, 5, 6])
+    expect(numbersOf(nested, 3)).toEqual([1, 2, 3, 5, 6])
+    expect(numbersOf(nested, 1)).toEqual([1, 6])
+    expect(numbersOf(nested, 1, 3)).toEqual([1, 6])
+  })
+
+  it('only has an arrow when something is inside', () => {
+    expect(shown([...nested, call(7), line(8)], 3).map(({ isOpen }) => isOpen)).toEqual([true, undefined, false, undefined, undefined, undefined, undefined])
+  })
+
+  it('keeps the lines of another flow out of it', () => {
+    const mixed = [call(1), line(2, { depth: 1 }), line(3, { flow: 2, kind: 'start' }), call(4, 0, { flow: 2 }), line(5, { flow: 2, depth: 1 }), line(6, { depth: 1 }), line(7)]
+    expect(numbersOf(mixed, 1)).toEqual([1, 3, 4, 5, 7])
+    expect(numbersOf(mixed, 4)).toEqual([1, 2, 3, 4, 6, 7])
+  })
+
+  it('shows the worst of what it hides, and always how the flow ended', () => {
+    const warned = [call(1), line(2, { depth: 1, level: 'warning' }), line(3, { depth: 1 })]
+    expect(shown(warned, 1)).toMatchObject([{ inside: 'warning' }])
+    const failed = [call(1), call(2, 1), line(3, { kind: 'end', level: 'error' })]
+    expect(shown(failed, 1)).toMatchObject([{ inside: 'error' }, { line: { number: 3 } }])
+  })
+
+  it('can start in the middle, once old lines are gone', () => {
+    expect(numbersOf([line(8, { depth: 2 }), call(9, 1), line(10, { depth: 2 }), line(11, { depth: 1 })], 9)).toEqual([8, 9, 11])
+  })
+
+  it('indents what is copied', () => {
+    expect(describeLine(line(1, { depth: 2 }), 'Look', true)).toMatch(/#1 {6}Look {2}Found$/)
   })
 })
 
