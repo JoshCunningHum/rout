@@ -4,7 +4,7 @@ import type { LiteralValue } from '~/types/space'
 import { toOrigin } from './coordinates'
 import { literalText } from './variables'
 
-// What a list starts with, one item per line, each written as in a formula: `true`, `5`, `'text'` or `[1, 2]`.
+// What a list starts with, one item per line, each written as in a formula: `true`, `5`, `'text'` or `{1, 2}`.
 
 export const itemsText = (items: LiteralValue[]) => items.map(item => literalText(item)).join('\n')
 
@@ -37,7 +37,7 @@ export function readItems(text: string): { items: LiteralValue[] } | { problem: 
     // Most likely a text.
     if (/^[\p{L}_][\p{L}\p{N}_\s]*$/u.test(written) && !/^(true|false)$/.test(written)) return wrong(`Put text in quotes, as '${written}'`)
     try {
-      if (!isPlain(parseFormula(written))) return wrong('Only plain values, such as true, 5, \'text\' or [1, 2]')
+      if (!isPlain(parseFormula(written))) return wrong('Only plain values, such as true, 5, \'text\' or {1, 2}')
       items.push(toLiteral(evaluate(written, [])))
     } catch (error) {
       if (error instanceof FormulaError || error instanceof EvaluateError) return wrong(error.message)

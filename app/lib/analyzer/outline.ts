@@ -74,8 +74,9 @@ export function writtenValue(value: Value, nameOf: NameOf, shared: readonly Shar
       case 'call': {
         const args = inner.args.map(arg => write(arg)).join(', ')
         if (isSpread(inner)) return `...${args}`
-        const isList = inner.args.some(isSpread) || inner.function === 'list' || (inner.function === 'position' && inner.args.length === 2) || (inner.function === 'region' && inner.args.length === 4)
-        return isList ? `[${args}]` : `${inner.function}(${args})`
+        if (inner.function === 'list') return `{${args}}`
+        const isNumbers = inner.args.some(isSpread) || (inner.function === 'position' && inner.args.length === 2) || (inner.function === 'region' && inner.args.length === 4)
+        return isNumbers ? `[${args}]` : `${inner.function}(${args})`
       }
       case 'operation': {
         const { operator, operands: [left, right] } = inner

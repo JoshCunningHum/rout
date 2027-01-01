@@ -106,11 +106,11 @@ export const FUNCTION_GROUPS: { title: string, functions: Record<string, Formula
   {
     title: 'List',
     functions: {
-      push: define({ list: 'list', item: 'any' }, 'list', 'A new list with the item added at the end. The old one doesn\'t change, so save the result in a variable.', 'push([1, 2], 3)'),
-      set_at: define({ list: 'list', index: 'number', item: 'any' }, 'list', 'A new list with another item in one place, counted from 0.', 'set_at([1, 2], 0, 5)'),
-      remove_at: define({ list: 'list', index: 'number' }, 'list', 'A new list without the item in one place, counted from 0.', 'remove_at([1, 2], 0)'),
-      includes: define({ list: 'list', item: 'any' }, 'boolean', 'Whether an item is in the list.', 'includes([1, 2, 3], 2)'),
-      join: define({ list: 'list', separator: 'text' }, 'text', 'All items as one text, with the separator between them.', 'join([1, 2, 3], \', \')'),
+      push: define({ list: 'list', item: 'any' }, 'list', 'A new list with the item added at the end. The old one doesn\'t change, so save the result in a variable.', 'push({1, 2}, 3)'),
+      set_at: define({ list: 'list', index: 'number', item: 'any' }, 'list', 'A new list with another item in one place, counted from 0.', 'set_at({1, 2}, 0, 5)'),
+      remove_at: define({ list: 'list', index: 'number' }, 'list', 'A new list without the item in one place, counted from 0.', 'remove_at({1, 2}, 0)'),
+      includes: define({ list: 'list', item: 'any' }, 'boolean', 'Whether an item is in the list.', 'includes({1, 2, 3}, 2)'),
+      join: define({ list: 'list', separator: 'text' }, 'text', 'All items as one text, with the separator between them.', 'join({1, 2, 3}, \', \')'),
       split: define({ text: 'text', separator: 'text' }, 'list', 'Cuts a text into a list, at each separator.', 'split(\'a,b,c\', \',\')')
     }
   },

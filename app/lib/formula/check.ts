@@ -1,6 +1,6 @@
 import type { Variable } from '~/types/space'
 import { FUNCTIONS, type FormulaType } from './functions'
-import { FormulaError, parseFormula, type Expression, type Span } from './parse'
+import { FormulaError, isNumbers, parseFormula, type Expression, type Span } from './parse'
 
 // Finds mistakes before the flow runs. rout never converts types by itself, except when `+` joins text.
 // See docs/design/values.md, Operators.
@@ -23,7 +23,7 @@ export const TYPE_NAMES: Record<FormulaType, string> = {
 }
 
 // Positions and regions can be written as their numbers in [ ], and calculated with. The same text is a
-// list where nothing asks for a position or region.
+// list where nothing asks for a position or region, and { } is a list everywhere.
 type VectorType = 'position' | 'region'
 const VECTORS: Record<VectorType, { size: number, text: string }> = {
   position: { size: 2, text: '[x, y]' },
@@ -66,13 +66,13 @@ function typeOf(expression: Expression, variables: Map<string, FormulaType>, vec
   }
 
   // One side of a calculation.
-  const operand = (inner: Expression, operator: string) => inner.kind === 'list'
+  const operand = (inner: Expression, operator: string) => isNumbers(inner)
     ? vector(inner, VECTOR_TYPES)
     : need(inner, ['number', ...VECTOR_TYPES], operator)
 
   function need(inner: Expression, wanted: FormulaType[], what: string): FormulaType {
     const vectors = wanted.filter(isVector)
-    if (inner.kind === 'list' && vectors.length && !wanted.includes('list') && !wanted.includes('any')) return vector(inner, vectors)
+    if (isNumbers(inner) && vectors.length && !wanted.includes('list') && !wanted.includes('any')) return vector(inner, vectors)
     const type = visit(inner)
     if (!wanted.some(one => fits(type, one))) {
       const hint = type === 'text' && wanted.includes('number') ? '. Use to_number()' : ''
@@ -86,7 +86,7 @@ function typeOf(expression: Expression, variables: Map<string, FormulaType>, vec
       return expression.type
 
     case 'list':
-      if (isVector(wanted)) return vector(expression, [wanted])
+      if (isVector(wanted) && isNumbers(expression)) return vector(expression, [wanted])
       for (const item of expression.items) {
         if (item.kind === 'spread') need(item.value, ['list', ...VECTOR_TYPES], '...')
         else visit(item)
@@ -145,8 +145,8 @@ function typeOf(expression: Expression, variables: Map<string, FormulaType>, vec
         case '==':
         case '!=': {
           let [a, b] = [visit(left), visit(right)]
-          if (isVector(a) && right.kind === 'list') b = vector(right, [a])
-          if (isVector(b) && left.kind === 'list') a = vector(left, [b])
+          if (isVector(a) && isNumbers(right)) b = vector(right, [a])
+          if (isVector(b) && isNumbers(left)) a = vector(left, [b])
           if (!fits(a, b)) {
             const hint = [a, b].includes('text') && [a, b].includes('number') ? '. Use to_number()' : ''
             throw new FormulaError(`${operator} can't compare ${TYPE_NAMES[a]} with ${TYPE_NAMES[b]}${hint}`, expression)

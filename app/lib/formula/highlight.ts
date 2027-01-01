@@ -42,7 +42,7 @@ function wordColor(word: string, after: string): FormulaColor {
   return /^\s*\(/.test(after) ? 'function' : 'plain'
 }
 
-const symbolColor = (symbol: string): FormulaColor => /[()[\],]/.test(symbol) ? 'plain' : 'operator'
+const symbolColor = (symbol: string): FormulaColor => /[()[\]{},]/.test(symbol) ? 'plain' : 'operator'
 
 // Splits the pieces further, so that something can start or end at each of these places.
 export function cutAt(pieces: FormulaPiece[], places: number[]): FormulaPiece[] {

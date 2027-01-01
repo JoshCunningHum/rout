@@ -30,7 +30,7 @@ export function emptyValue(type: ValueType): LiteralValue {
 
 // As it would be typed in a formula.
 export function literalText(value: LiteralValue, type?: string): string {
-  if (Array.isArray(value)) return `[${value.map(item => literalText(item)).join(', ')}]`
+  if (Array.isArray(value)) return `{${value.map(item => literalText(item)).join(', ')}}`
   if (typeof value === 'object') {
     const from = fromOrigin(value.origin)
     return 'x' in value ? positionText(value.x, value.y, from) : regionText(value, from)

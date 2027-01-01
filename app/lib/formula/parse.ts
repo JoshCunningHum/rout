@@ -7,7 +7,8 @@ export interface Span {
 
 export type Expression = Span & (
   | { kind: 'literal', type: 'text' | 'number' | 'boolean' | 'color', value: string | number | boolean }
-  | { kind: 'list', items: Expression[] }
+  // `{1, 2}` is always a list. `[1, 2]` is a position or region where one is needed, and a list elsewhere.
+  | { kind: 'list', items: Expression[], inBraces: boolean }
   // `...value`, only directly in a list.
   | { kind: 'spread', value: Expression }
   | { kind: 'variable', name: string }
@@ -16,6 +17,9 @@ export type Expression = Span & (
   | { kind: 'binary', operator: string, left: Expression, right: Expression }
   | { kind: 'index', list: Expression, index: Expression }
 )
+
+// What can be a position or region.
+export const isNumbers = (expression: Expression): expression is Expression & { kind: 'list' } => expression.kind === 'list' && !expression.inBraces
 
 export class FormulaError extends Error {
   constructor(message: string, readonly span: Span) {
@@ -37,7 +41,7 @@ const TOKENS: [TokenKind, RegExp][] = [
   ['color', /#[\da-f]{6}\b/iy],
   ['variable', /\$[a-z_]\w*/iy],
   ['word', /[a-z_]\w*/iy],
-  ['symbol', /\.\.\.|&&|\|\||==|!=|<=|>=|[-+*/%<>!()[\],]/y]
+  ['symbol', /\.\.\.|&&|\|\||==|!=|<=|>=|[-+*/%<>!()[\]{},]/y]
 ]
 
 // What people type out of habit, and what it should be.
@@ -206,13 +210,14 @@ export function parseFormula(text: string): Expression {
           const { end } = expect(')', 'A ) is missing')
           return { ...inner, start, end }
         }
-        if (token.text === '[') {
-          const { items, end } = listUntil(']', item)
-          return { kind: 'list', items, start, end }
+        if (token.text === '[' || token.text === '{') {
+          const inBraces = token.text === '{'
+          const { items, end } = listUntil(inBraces ? '}' : ']', item)
+          return { kind: 'list', items, inBraces, start, end }
         }
     }
     position--
-    if (token.text === '...') throw new FormulaError('... only works in [ ], such as [...$pos, 100, 50]', token)
+    if (token.text === '...') throw new FormulaError('... only works in [ ] and { }, such as [...$pos, 100, 50]', token)
     throw new FormulaError(token.kind === 'end' ? 'Something is missing at the end' : `Something is missing before ${token.text}`, token)
   }
 

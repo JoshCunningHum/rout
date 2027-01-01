@@ -360,7 +360,7 @@ function setTarget(id: unknown) {
       v-else-if="field.input === 'formula'"
       :rule="rule!"
       :value="formula"
-      :placeholder="field.placeholder ?? (node.kind === 'openUrl' ? `'https://example.com'` : undefined)"
+      :placeholder="field.placeholder ?? (node.kind === 'openUrl' ? `'https://example.com'` : rule?.type === 'list' ? `{1, 'two', true}` : undefined)"
       @edit="setFormula"
     />
     <InputsKeys

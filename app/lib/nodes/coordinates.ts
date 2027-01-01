@@ -1,4 +1,4 @@
-import { FormulaError, parseFormula, type Expression } from '~/lib/formula/parse'
+import { FormulaError, isNumbers, parseFormula, type Expression } from '~/lib/formula/parse'
 import type { PickBox } from '~/lib/picker/geometry'
 import type { Origin } from '~/types/space'
 
@@ -28,7 +28,7 @@ function numberOf(expression: Expression): number | undefined {
 export function readRegion(text: string): { box: PickBox, from: string } | undefined {
   try {
     const expression = parseFormula(text)
-    const isList = expression.kind === 'list'
+    const isList = isNumbers(expression)
     if (!isList && (expression.kind !== 'call' || expression.name !== 'region')) return
     const parts = isList ? expression.items : expression.args
     if (isList && parts.length !== 4) return
@@ -48,7 +48,7 @@ export function readRegion(text: string): { box: PickBox, from: string } | undef
 export function readPosition(text: string): { x: number, y: number, from: string } | undefined {
   try {
     const expression = parseFormula(text)
-    const isList = expression.kind === 'list'
+    const isList = isNumbers(expression)
     if (!isList && (expression.kind !== 'call' || expression.name !== 'position')) return
     const parts = isList ? expression.items : expression.args
     if (isList && parts.length !== 2) return
