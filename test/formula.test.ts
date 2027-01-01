@@ -95,6 +95,10 @@ describe('numbers in [ ] as positions and regions', () => {
     ['[$mode, 1]', '[x, y] needs a number, not text. Use to_number()'],
     ['[$pos, 1]', '[x, y] needs a number, not a position'],
     ['[1, 2', 'A ] is missing'],
+    ['{1, 2', 'A } is missing'],
+    ['{1, 2}', 'This gives a list, not a position'],
+    ['$pos + {1, 2}', '+ needs a number, a position or a region, not a list'],
+    ['get_x({1, 2})', 'pos in get_x() needs a position, not a list'],
     ['[1, ]', 'Something is missing before ]'],
     ['[1 2]', 'A ] is missing'],
     ['$pos + [1, 2, 3]', 'A position is [x, y], and a region is [left, top, right, bottom], not 3 values'],
@@ -114,6 +118,8 @@ describe('numbers in [ ] as positions and regions', () => {
 
   it('stays a list everywhere else', () => {
     expect(checkFormula('[1, 2]', all)).toEqual({ type: 'list' })
+    expect(checkFormula('{1, \'a\', true, {$pos}}', all, 'list')).toEqual({ type: 'list' })
+    expect(checkFormula('{}', all, 'list')).toEqual({ type: 'list' })
     expect(check('length([1, 2, 3]) > 2 && includes([\'a\', 1], 1)')).toEqual({ type: 'boolean' })
     expect(checkFormula('\'At \' + [1, 2, 3]', all)).toEqual({ type: 'text' })
   })
