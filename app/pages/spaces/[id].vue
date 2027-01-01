@@ -86,7 +86,7 @@ onBeforeUnmount(() => {
 // Log
 
 const isLogOpen = useLocalStorage('rout:log-open', false)
-const { isAvailable: canRun, lines, hasNews, clear } = useSpaceLog(id, isLogOpen)
+const { isAvailable: canRun, lines, hasNews, clear, detailsOf } = useSpaceLog(id, isLogOpen)
 
 function nodeOf(nodeId: string) {
   const node = editor.value?.nodes.get(nodeId)
@@ -143,6 +143,7 @@ onEdit(({ spaceId, edit }) => {
       v-model:open="isLogOpen"
       :lines="lines"
       :node-of="nodeOf"
+      :details-of="detailsOf"
       :is-available="canRun"
       :has-news="hasNews"
       @pick="canvas?.goToNode($event)"

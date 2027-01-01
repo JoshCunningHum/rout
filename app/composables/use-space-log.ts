@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { readDetails, type LogDetails } from '~/lib/log-details'
 import { addBatch, type LogBatch, type LogLine } from '~/lib/run-log'
 
 // The log of one space, which routd keeps. Only listens while `isOpen`.
@@ -41,6 +42,15 @@ export function useSpaceLog(id: string, isOpen: Ref<boolean>) {
     }
   }
 
+  // Everything about one line. Nothing when it's gone, or when routd was closed.
+  async function detailsOf(line: number): Promise<LogDetails | null> {
+    try {
+      return readDetails(await invoke<Record<string, string>>('log_details', { id, line }))
+    } catch {
+      return null
+    }
+  }
+
   if (isAvailable) {
     const listening = listen<{ run: string, batch: LogBatch | null }>('space-log', ({ payload }) => {
       if (payload.run !== run) return
@@ -75,5 +85,5 @@ export function useSpaceLog(id: string, isOpen: Ref<boolean>) {
     if (isOpen) hasNews.value = false
   })
 
-  return { isAvailable, lines, hasNews, clear }
+  return { isAvailable, lines, hasNews, clear, detailsOf }
 }

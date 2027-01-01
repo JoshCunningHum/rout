@@ -1,17 +1,23 @@
 <script setup lang="ts">
 import { useVirtualizer } from '@tanstack/vue-virtual'
-import { describe, resultOf, timeOf, tookOf, visibleRows, type LogLine } from '~/lib/run-log'
+import type { LogDetails } from '~/lib/log-details'
+import { describe, resultOf, timeOf, tookOf, visibleRows, type LogLine, type LogRow } from '~/lib/run-log'
 
 // What the space did, at the right of the canvas. Only the rows in view are on the page, so its length doesn't matter.
 const props = defineProps<{
   lines: LogLine[]
   // Of a node, or nothing when it was deleted.
   nodeOf: (id: string) => { title: string, icon: string } | undefined
+  // What is behind a line, for when it's hovered.
+  detailsOf: (number: number) => Promise<LogDetails | null>
   isAvailable: boolean
   hasNews: boolean
 }>()
 const emit = defineEmits<{ pick: [nodeId: string], clear: [] }>()
 const isOpen = defineModel<boolean>('open', { required: true })
+
+// The line that is shown next to the log, and whether the log followed what is new before that.
+const hovered = shallowRef<{ number: number, top: number, wasAtEnd: boolean } | null>(null)
 
 // Every row has the same height, so none has to be measured.
 const ROW = 24
@@ -50,7 +56,8 @@ const virtualizer = useVirtualizer(computed(() => {
     getItemKey: (index: number) => shown[index]?.line.number ?? index,
     overscan: 10,
     anchorTo: 'end' as const,
-    followOnAppend: true,
+    // The line that is being looked at stays where it is.
+    followOnAppend: !hovered.value,
     scrollEndThreshold: ROW
   }
 }))
@@ -58,11 +65,18 @@ const virtualizer = useVirtualizer(computed(() => {
 const rows = computed(() => virtualizer.value.getVirtualItems().flatMap(({ index, key, start }) => {
   const row = visible.value[index]
   if (!row) return []
-  const { line, isOpen, inside } = row
-  const node = line.node ? props.nodeOf(line.node) : undefined
-  const title = line.node && !node ? 'Deleted node' : node?.title
-  return [{ line, took: tookOf(row), about: describe(row, title), key, start, node, title, isOpen, color: COLORS[isOpen === false ? inside ?? line.level : line.level], icon: iconOf(line, node?.icon) }]
+  return [{ ...lookOf(row), line: row.line, took: tookOf(row), key, start, isOpen: row.isOpen }]
 }))
+
+function lookOf({ line, isOpen, inside }: LogRow) {
+  const node = line.node ? props.nodeOf(line.node) : undefined
+  return {
+    node,
+    title: line.node && !node ? 'Deleted node' : node?.title,
+    color: COLORS[isOpen === false ? inside ?? line.level : line.level],
+    icon: iconOf(line, node?.icon)
+  }
+}
 
 // More would leave no room for the text.
 const MAX_LEVELS = 12
@@ -95,7 +109,81 @@ const jumpToEnd = () => virtualizer.value.scrollToEnd()
 useResizeObserver(list, () => {
   if (isAtEnd.value) jumpToEnd()
 })
-watch(isOpen, () => isAtEnd.value = true)
+watch(isOpen, () => {
+  isAtEnd.value = true
+  hide()
+})
+
+// Hovering. The lines don't move while one is shown, and follow again after that.
+
+const DELAY = { show: 300, next: 60, hide: 250 }
+const hoveredRow = computed(() => {
+  const { number } = hovered.value ?? {}
+  if (number === undefined) return
+  // They are in order.
+  const rows = visible.value
+  let [from, to] = [0, rows.length]
+  while (from < to) {
+    const middle = (from + to) >> 1
+    if (rows[middle]!.line.number < number) from = middle + 1
+    else to = middle
+  }
+  return rows[from]?.line.number === number ? rows[from] : undefined
+})
+watch(hoveredRow, (row) => {
+  if (!row) hide()
+})
+
+let timer: ReturnType<typeof setTimeout> | undefined
+let pointer = { x: 0, y: 0 }
+function wait(ms: number, then: () => void) {
+  clearTimeout(timer)
+  timer = setTimeout(then, ms)
+}
+onScopeDispose(() => clearTimeout(timer))
+
+function showAtPointer() {
+  const { top } = list.value!.getBoundingClientRect()
+  const index = Math.floor((pointer.y - top + list.value!.scrollTop) / ROW)
+  const row = visible.value[index]
+  if (!row) return hide()
+  // It can still be on its way to the end, which would go on for a moment.
+  if (!hovered.value) virtualizer.value.scrollToOffset(list.value!.scrollTop)
+  hovered.value = { number: row.line.number, top: top + index * ROW - list.value!.scrollTop, wasAtEnd: hovered.value?.wasAtEnd ?? isAtEnd.value }
+}
+function hide() {
+  clearTimeout(timer)
+  if (!hovered.value) return
+  const { wasAtEnd } = hovered.value
+  hovered.value = null
+  if (wasAtEnd && isOpen.value) void nextTick(jumpToEnd)
+}
+function onHover({ clientX: x, clientY: y, buttons, pointerType }: PointerEvent) {
+  // New lines that move under the mouse also send this, and the scrollbar isn't a line.
+  if ((x === pointer.x && y === pointer.y) || buttons || pointerType === 'touch') return
+  pointer = { x, y }
+  if (x - list.value!.getBoundingClientRect().left > list.value!.clientWidth) return leave()
+  wait(hovered.value ? DELAY.next : DELAY.show, showAtPointer)
+}
+// Without going back to the end, since something else scrolls it.
+function drop() {
+  clearTimeout(timer)
+  hovered.value = null
+}
+// Held still, it gets longer without being scrolled.
+watch(lastNumber, () => {
+  if (hovered.value) void nextTick(onScroll)
+})
+const stay = () => clearTimeout(timer)
+const leave = () => wait(DELAY.hide, hide)
+
+function goToLine(number: number) {
+  const index = visible.value.findLastIndex(({ line }) => line.number <= number)
+  drop()
+  void nextTick(() => virtualizer.value.scrollToIndex(index, { align: 'center' }))
+  marked.value = visible.value[index]?.line.number ?? 0
+}
+const marked = refAutoReset(0, 1500)
 
 // The width, which is changed at the left edge.
 const WIDTH = { start: 320, min: 240, share: 0.6 }
@@ -110,6 +198,8 @@ function onResizeStart(event: PointerEvent) {
 function onResize(event: PointerEvent) {
   if (resizing) savedWidth.value = Math.round(Math.max(WIDTH.min, Math.min(resizing.width + resizing.x - event.clientX, windowWidth.value * WIDTH.share)))
 }
+
+const viewed = shallowRef<LogDetails['picture'] | null>(null)
 
 const { copy, copied } = useClipboard({ legacy: true })
 const copyAll = () => copy(visibleRows(props.lines, () => false)
@@ -207,18 +297,21 @@ const copyAll = () => copy(visibleRows(props.lines, () => false)
       class="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
       data-log
       @scroll.passive="onScroll"
+      @wheel.passive="drop"
+      @pointermove="onHover"
+      @pointerdown="drop"
+      @pointerleave="leave"
     >
       <div
         class="relative w-full"
         :style="{ height: `${virtualizer.getTotalSize()}px` }"
       >
         <div
-          v-for="{ line, took, about, key, start, node, title, isOpen: isCallOpen, color, icon } in rows"
+          v-for="{ line, took, key, start, node, title, isOpen: isCallOpen, color, icon } in rows"
           :key="String(key)"
           class="absolute inset-x-0 top-0 flex items-center gap-1.5 px-2 text-xs"
-          :class="[color, { 'cursor-pointer hover:bg-elevated': node, 'border-b border-default': line.kind === 'end' }]"
+          :class="[color, { 'cursor-pointer hover:bg-elevated': node, 'border-b border-default': line.kind === 'end', 'bg-elevated': hovered?.number === line.number, 'bg-accented': marked === line.number }]"
           :style="{ height: `${ROW}px`, transform: `translateY(${start}px)` }"
-          :title="about"
           @click="node && emit('pick', line.node!)"
         >
           <span class="shrink-0 font-mono text-[11px] text-dimmed">{{ timeOf(line.at) }}</span>
@@ -276,7 +369,34 @@ const copyAll = () => copy(visibleRows(props.lines, () => false)
       icon="i-lucide-arrow-down"
       size="xs"
       class="absolute bottom-3 left-1/2 -translate-x-1/2 shadow-lg"
-      @click="jumpToEnd"
+      @click="drop(), jumpToEnd()"
     />
+    <CanvasLogDetails
+      v-if="hovered && hoveredRow"
+      :row="hoveredRow"
+      :top="hovered.top"
+      :end="width"
+      v-bind="lookOf(hoveredRow)"
+      :lines="lines"
+      :title-of="id => nodeOf(id)?.title ?? 'Deleted node'"
+      :details-of="detailsOf"
+      @pointerenter="stay"
+      @pointerleave="leave"
+      @go-to="goToLine"
+      @view="viewed = $event"
+    />
+    <UModal
+      :open="!!viewed"
+      title="What was on the screen"
+      :ui="{ content: 'max-w-[calc(100vw-4rem)] w-fit', body: 'overflow-auto' }"
+      @update:open="viewed = null"
+    >
+      <template #body>
+        <CanvasLogPicture
+          v-if="viewed"
+          :picture="viewed"
+        />
+      </template>
+    </UModal>
   </aside>
 </template>
