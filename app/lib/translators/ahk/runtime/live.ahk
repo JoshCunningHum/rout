@@ -46,10 +46,12 @@ class RoutLive {
 
   static Report(what, problem, flow := "") {
     message := problem is Error ? problem.Message : "Something went wrong"
-    if flow
-      RoutLive.Log("end", "error", flow, RoutLive.AboutOf(flow, flow.step = "" ? flow.start.name : flow.step), 0, message)
-    else
+    if flow {
+      about := RoutLive.AboutOf(flow, flow.step = "" ? flow.start.name : flow.step)
+      RoutLive.Log("end", "error", flow, about, 0, message, RoutLive.More(flow, about))
+    } else {
       RoutLive.Log("space", "error", "", "", 0, what ": " message)
+    }
     RoutLive.Say("error " RegExReplace(what ": " message, "\s+", " "))
   }
 
@@ -94,8 +96,10 @@ class RoutLive {
   static AboutOf(flow, name) => flow.start.space.HasOwnProp("about") ? flow.start.space.about.Get(name, "") : ""
 
   static Began(flow) {
-    if RoutLive.isOn
-      RoutLive.Log("start", "info", flow, RoutLive.AboutOf(flow, flow.start.name), 0, "")
+    if !RoutLive.isOn
+      return
+    about := RoutLive.AboutOf(flow, flow.start.name)
+    RoutLive.Log("start", "info", flow, about, 0, "", RoutLive.More(flow, about))
   }
 
   static Ended(flow, ms) {
@@ -103,14 +107,14 @@ class RoutLive {
       RoutLive.Log("end", "info", flow, "", ms, "")
   }
 
-  ; What a step did, and where it goes on. What it typed is never in here.
+  ; What a step did, and where it goes on. What it typed only shows when the line is hovered.
   static Did(flow, next, ms) {
     if !RoutLive.isOn || !(about := RoutLive.AboutOf(flow, flow.step))
       return
     space := flow.start.space
     if about.HasOwnProp("message") {
       message := about.message
-      RoutLive.Log("message", about.level, flow, about, ms, message(space))
+      RoutLive.Log("message", about.level, flow, about, ms, message(space), RoutLive.More(flow, about))
       return
     }
     note := flow.note
@@ -118,7 +122,78 @@ class RoutLive {
       note := about.saves (about.HasOwnProp("value") ? " = " RoutValue.Text(space.%about.value%) : " changed")
     if note = "" && about.HasOwnProp("ways")
       note := about.ways.Get(next, "")
-    RoutLive.Log(about.HasOwnProp("isCall") ? "call" : "step", flow.hasFailed ? "warning" : "info", flow, about, ms, note)
+    RoutLive.Log(about.HasOwnProp("isCall") ? "call" : "step", flow.hasFailed ? "warning" : "info", flow, about, ms, note, RoutLive.More(flow, about))
+  }
+
+  ; More about a line, for when it's hovered. `told` of a step has the start of a JSON object for each `flow.Show` in it.
+
+  static Tell(flow, index, value) {
+    if !RoutLive.isOn || !(about := RoutLive.AboutOf(flow, flow.step)) || StrLen(flow.told) > 20000
+      return
+    ; A script node can put anything in a variable, and a flow never stops because of the log.
+    try flow.told .= (flow.told = "" ? "" : ",") "{" about.told[index] ',"value":' RoutLive.Brief(value) "}"
+  }
+
+  ; What routd says about a search.
+  static Found(flow, values) {
+    if !RoutLive.isOn
+      return
+    for name, value in values
+      flow.found .= (flow.found = "" ? "" : ",") RoutLive.Json(name) ":" RoutLive.Brief(value)
+  }
+
+  static Brief(value) {
+    if RoutValue.TypeOf(value) = "text"
+      return RoutLive.Json(SubStr(value, 1, 2000))
+    code := RoutLive.Json(value)
+    return StrLen(code) <= 4000 ? code : RoutLive.Json(SubStr(RoutValue.Text(value), 1, 2000))
+  }
+
+  static More(flow, about) {
+    if !about
+      return ""
+    line := '"window":{"app":' RoutLive.Brief(RoutScreen.Program()) ',"title":' RoutLive.Brief(RoutScreen.Title()) "}"
+    if about.HasOwnProp("summary")
+      line .= ',"summary":' RoutLive.Json(about.summary)
+    if flow.told != ""
+      line .= ',"told":[' flow.told "]"
+    if flow.found != ""
+      line .= ',"found":{' flow.found "}"
+    return "{" line "}"
+  }
+
+  ; Pictures. routd takes them, and gives them to the next line of the flow.
+
+  static Keep(flow, options) {
+    if RoutLive.isOn && flow.start.space.HasOwnProp("id")
+      options.Push("--keep", flow.start.space.id ":" flow.number)
+  }
+
+  ; Right before the mouse does something, so the picture shows what it was done to. Only once for a step. Nothing is where
+  ; the mouse is, and `from` is where it starts, or true for where the mouse is.
+  static Look(flow, at := "", from := "") {
+    if !RoutLive.isOn || flow.hasLooked
+      return
+    flow.hasLooked := true
+    ; When a place isn't there, what the step does next says so.
+    try {
+      line := "look " flow.number " " RoutLive.Place(at)
+      if from
+        line .= " " RoutLive.Place(IsObject(from) ? from : "")
+      RoutLive.Say(line)
+    }
+  }
+
+  static LookAlong(flow, path, corner) {
+    if !RoutLive.isOn
+      return
+    start := path.At(0, corner), end := path.At(path.last, corner)
+    RoutLive.Look(flow, RoutPosition(end[1], end[2], "desktop"), RoutPosition(start[1], start[2], "desktop"))
+  }
+
+  static Place(at) {
+    place := RoutScreen.OnDesktop(at ? at : RoutScreen.Mouse())
+    return Round(place.x) " " Round(place.y)
   }
 
   ; Slow mode. It's read after every node, so it can change while a flow runs.
@@ -133,11 +208,12 @@ class RoutLive {
   }
 
   ; What a flow does is as deep as the calls around it, and its start and end never are.
-  static Log(kind, level, flow, about, ms, text) {
+  ; `more` is JSON, and comes first. Both are written at once, since another flow can come in between.
+  static Log(kind, level, flow, about, ms, text, more := "") {
     depth := flow && kind != "start" && kind != "end" ? flow.depth : 0
     text := StrReplace(StrReplace(SubStr(text, 1, 2000), "\", "\\"), "`r")
     node := about ? about.node : "-"
-    RoutLive.Say("log " kind " " level " " (flow ? flow.number : 0) " " depth " " node " " Round(ms) " " StrReplace(text, "`n", "\n"))
+    RoutLive.Say((more = "" ? "" : "more " more "`n") "log " kind " " level " " (flow ? flow.number : 0) " " depth " " node " " Round(ms) " " StrReplace(text, "`n", "\n"))
   }
 
   ; routd stops all the others, and starts everything again after the next press.

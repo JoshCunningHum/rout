@@ -2,10 +2,11 @@ import { SCRIPT_SETTINGS } from '~/constants/script-settings'
 import { analyze, contextOf, type Analysis } from '~/lib/analyzer/analyze'
 import { optimize } from '~/lib/analyzer/optimize'
 import type { Problem } from '~/lib/analyzer/problems'
-import { nodeOutputs, nodeTitle } from '~/lib/nodes/registry'
+import { definitionOf, nodeOutputs, nodeTitle } from '~/lib/nodes/registry'
 import type { MousePath } from '~/lib/recording/paths'
 import type { SpaceGraph } from '~/types/space'
 import { ahk } from './ahk'
+import { typedIn } from './ahk/details'
 import type { Obstacle, ScriptPicture, Translation } from './translator'
 
 // From what is drawn to a finished script.
@@ -40,7 +41,11 @@ export function scriptOf({ space, graph, paths }: SpaceToWrite, { program, probl
     const node = nodes.get(id)
     return node ? nodeOutputs(node, context) : []
   }
-  return { translation: ahk.translate(optimized, { space, settings: SCRIPT_SETTINGS, titleOf, outputsOf, paths: pathsById }) }
+  const summaryOf = (id: string) => {
+    const node = nodes.get(id)
+    return node ? definitionOf(node.kind).summary(node, context) : ''
+  }
+  return { translation: ahk.translate(optimized, { space, settings: SCRIPT_SETTINGS, titleOf, outputsOf, summaryOf, typed: typedIn(program), paths: pathsById }) }
 }
 
 export const standaloneScript = (translation: Translation) => ahk.bundle([translation], SCRIPT_SETTINGS)

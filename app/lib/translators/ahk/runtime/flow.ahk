@@ -11,6 +11,10 @@ class RoutFlow {
     ; What the step has to say in the log, and whether something in it went wrong.
     this.note := ""
     this.hasFailed := false
+    ; What only shows for a line of the log that is hovered. See RoutLive.
+    this.told := ""
+    this.found := ""
+    this.hasLooked := false
     ; How many calls the step is in.
     this.depth := 0
     ; Where each exit of a function goes on, and the loops that are running, for each call.
@@ -49,12 +53,21 @@ class RoutFlow {
     this.depth := this.calls.Length - 1
     this.note := ""
     this.hasFailed := false
+    this.told := ""
+    this.found := ""
+    this.hasLooked := false
     from := Rout.Ticks()
     next := this.start.space.%link%(this)
     RoutLive.Did(this, next, Rout.Ticks() - from)
     if next != ""
       RoutLive.Pace(this)
     return next
+  }
+
+  ; Around the formulas of a live script, for the log. It gives back what it gets.
+  Show(index, value, isTruth := false) {
+    RoutLive.Tell(this, index, isTruth ? RoutValue.Truth(value) : value)
+    return value
   }
 
   ; The panic key stops a flow here.
@@ -275,6 +288,7 @@ class RoutFlow {
 
   MoveTo(position) {
     this.Check()
+    RoutLive.Look(this, position, true)
     this.note := RoutValue.Text(position)
     at := RoutScreen.OnDesktop(position)
     RoutMotion.Place(at.x, at.y)
@@ -283,6 +297,7 @@ class RoutFlow {
   ; In a straight line, with `rate` steps in a second.
   GlideTo(position, ms, rate) {
     this.Check()
+    RoutLive.Look(this, position, true)
     from := RoutScreen.Mouse()
     to := RoutScreen.OnDesktop(position)
     last := Max(1, Round(ms * rate / 1000))
@@ -292,6 +307,7 @@ class RoutFlow {
   MoveAlong(path, isFromCursor := false) {
     this.Check()
     corner := path.Corner(isFromCursor)
+    RoutLive.LookAlong(this, path, corner)
     RoutMotion.Along(this, path.last, path.rate, index => path.At(index, corner))
   }
 
@@ -300,6 +316,7 @@ class RoutFlow {
     this.Check()
     ; Pressing can activate or move a window, so it's measured before that.
     to := RoutScreen.OnDesktop(to)
+    RoutLive.Look(this, to, from ? from : true)
     if from
       this.MoveTo(from)
     if !this.MayPress() || !this.MayPress(to)
@@ -325,6 +342,7 @@ class RoutFlow {
   DragAlong(button, path, isFromCursor := false, modifiers := []) {
     this.Check()
     corner := path.Corner(isFromCursor)
+    RoutLive.LookAlong(this, path, corner)
     RoutMotion.Place(path.At(0, corner)*)
     end := path.At(path.last, corner)
     if !this.MayPress() || !this.MayPress(RoutPosition(end[1], end[2], "desktop"))
@@ -343,6 +361,7 @@ class RoutFlow {
 
   ; `amount` is in turns of the wheel. They are sent one by one, since games often only look once in each picture they draw.
   Scroll(direction, amount, at := "", modifiers := []) {
+    RoutLive.Look(this, at)
     if at
       this.MoveTo(at)
     held := this.HoldAll(modifiers)
@@ -359,6 +378,7 @@ class RoutFlow {
 
   ; `at` is nothing to click where the mouse is.
   Click(button, count, at := "", modifiers := [], hold := 0, gap := 0) {
+    RoutLive.Look(this, at)
     if at
       this.MoveTo(at)
     held := this.HoldAll(modifiers)
@@ -377,6 +397,7 @@ class RoutFlow {
   }
 
   ButtonDown(button, at := "", modifiers := []) {
+    RoutLive.Look(this, at)
     if at
       this.MoveTo(at)
     if !this.MayPress()
@@ -388,6 +409,7 @@ class RoutFlow {
   }
 
   ButtonUp(button, at := "", modifiers := []) {
+    RoutLive.Look(this, at)
     if at
       this.MoveTo(at)
     this.Check()

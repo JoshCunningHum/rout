@@ -4,6 +4,7 @@ import { fromOrigin } from '~/lib/nodes/coordinates'
 import type { Variable } from '~/types/space'
 import type { ScriptPicture, TranslateOptions, Translation } from '../translator'
 import { ACTIONS, placeOf, type ActionContext } from './actions'
+import { createDetails, LONGEST_WRITTEN } from './details'
 import { hotkeyOf, mouseHotkeyOf, scheduleCode } from './keys'
 import { comment, quoted, uniqueNames } from './text'
 import { createWriter, literalCode, matchCode, windowsCode } from './values'
@@ -18,7 +19,7 @@ const indented = (lines: string[], by = 1) => lines.map(line => line && '  '.rep
 // The id, since names can be the same or have anything in them.
 export const classNameOf = (spaceId: string) => `Space_${spaceId.replace(/\W/g, '_')}`
 
-export function translateSpace(program: Program, { space, settings, titleOf, outputsOf, paths }: TranslateOptions): Translation {
+export function translateSpace(program: Program, { space, settings, titleOf, outputsOf, summaryOf, typed, paths }: TranslateOptions): Translation {
   const about = (nodeIds: string[]) => comment([...new Set(nodeIds.map(titleOf))].join(', '))
   const variables = uniqueNames(program.variables.map(({ name }) => name), 'v_')
   const variablesById = new Map(program.variables.map((variable, index): [string, { variable: Variable, name: string }] =>
@@ -67,11 +68,16 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
   const pictures: ScriptPicture[] = []
   const usedPaths: string[] = []
   const scripts: string[] = []
-  const methods = program.steps.flatMap(({ id, nodeIds, action, next }): string[] => {
+  const told = new Map<string, string[]>()
+  const methodsOf = (isLive: boolean) => program.steps.flatMap((step): string[] => {
+    const { id, nodeIds, action, next } = step
     const name = steps.get(id)!
+    const details = isLive ? createDetails(step, write, id => variablesById.get(id)!, typed) : undefined
     const context: ActionContext = {
       id: name,
-      write,
+      write: details?.write ?? write,
+      before: id => details?.tell('before', id) ?? [],
+      saved: id => details?.tell('saved', id) ?? [],
       settings,
       to: output => linkCode(next[output]),
       variable: id => variablesById.get(id)!,
@@ -92,8 +98,11 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
         return `this.c${scripts.indexOf(code) + 1}`
       }
     }
-    return ['', about(nodeIds), `static ${name}(flow) {`, ...indented(linesOf(action, context, next)), '}']
+    const lines = linesOf(action, context, next)
+    if (details) told.set(id, details.told)
+    return ['', about(nodeIds), `static ${name}(flow) {`, ...indented(lines), '}']
   })
+  const [methods, liveMethods] = [methodsOf(false), methodsOf(true)]
 
   function linesOf(action: Action, context: ActionContext, next: Record<string, Link>): string[] {
     if (action.kind === 'call') {
@@ -145,7 +154,7 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
   // As typed, since spaces can matter in a text over several lines.
   const scriptLines = scripts.flatMap((code, index) => ['', `static c${index + 1}(vars) {`, code, '}'])
 
-  // For the log. A text can come from the screen, so its value stays out of there.
+  // For the log. A text can come from the screen, so a line only says that it changed.
 
   const waysOf = ({ nodeIds, next }: Program['steps'][number]) => {
     const ways = new Map<string, string[]>()
@@ -168,16 +177,27 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
     action.kind === 'log' ? [`level: ${quoted(action.level)}`, `message: (this) => ${write.value(action.message, 'text')}`] : []
   const aboutLine = (name: string, nodeId: string, more: string[] = []) =>
     `${classNameOf(space.id)}.about[${quoted(name)}] := { ${[`node: ${quoted(nodeId)}`, ...more].join(', ')} }`
+  const summaryPart = (nodeId: string) => {
+    const summary = summaryOf?.(nodeId).slice(0, LONGEST_WRITTEN)
+    return summary ? [`summary: ${quoted(summary)}`] : []
+  }
   const aboutLines = [
+    `${classNameOf(space.id)}.id := ${quoted(space.id)}`,
     `${classNameOf(space.id)}.variables := []`,
     ...program.variables.map(({ id, type }, index) =>
       `${classNameOf(space.id)}.variables.Push({ id: ${quoted(id)}, name: ${quoted(variables[index]!)}, type: ${quoted(type)} })`),
     `${classNameOf(space.id)}.about := Map()`,
-    ...program.entries.map(({ trigger }, index) => aboutLine(`t${index + 1}`, trigger.id)),
-    ...program.steps.map(step => aboutLine(steps.get(step.id)!, step.nodeIds[0]!, [...(step.action.kind === 'call' ? ['isCall: true'] : []), ...waysOf(step), ...savedIn(step.action), ...messageOf(step.action)]))
+    ...program.entries.map(({ trigger }, index) => aboutLine(`t${index + 1}`, trigger.id, summaryPart(trigger.id))),
+    ...program.steps.map(step => aboutLine(steps.get(step.id)!, step.nodeIds[0]!, [...(step.action.kind === 'call' ? ['isCall: true'] : []), ...waysOf(step), ...savedIn(step.action), ...messageOf(step.action), ...summaryPart(step.nodeIds[0]!)])),
+    // One by one, since a line of a script can only be so long.
+    ...program.steps.flatMap(({ id }) => {
+      const list = `${classNameOf(space.id)}.about[${quoted(steps.get(id)!)}].told`
+      const parts = told.get(id)!
+      return parts.length ? [`${list} := []`, ...parts.map(part => `${list}.Push(${quoted(part)})`)] : []
+    })
   ]
 
-  const lines = [
+  const classOf = (methods: string[]) => [
     comment(space.name),
     `class ${classNameOf(space.id)} {`,
     ...indented([
@@ -195,9 +215,10 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
     ]),
     ...scriptLines,
     '}'
-  ]
+  ].join('\n')
   return {
-    code: lines.join('\n'),
+    code: classOf(methods),
+    liveCode: classOf(liveMethods),
     about: aboutLines,
     pictures,
     needsRoutd: program.steps.some(({ action }) => action.kind === 'detectImage' || action.kind === 'detectText')

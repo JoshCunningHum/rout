@@ -35,7 +35,7 @@ export function bundle(translations: Translation[], { panicKey, sequenceGapMs }:
     isLive ? LIVE_HEADER : HEADER,
     ...(isLive ? translations.map(({ about }) => about.join('\n')) : []),
     `RoutSequence.gap := ${sequenceGapMs}\nRout.Start([${names.join(', ')}], ${quoted(hotkeyOf(panicKey))}${isLive ? ', true' : ''})`,
-    ...translations.map(({ code }) => code),
+    ...translations.map(({ code, liveCode }) => isLive ? liveCode : code),
     RUNTIME
   ].join('\n\n')}\n`
 }

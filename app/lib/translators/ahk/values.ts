@@ -92,6 +92,11 @@ export function windowsCode(windows: readonly WindowMatch[]): string {
   return `[${rows.map(parts => `{ ${parts.join(', ')} }`).join(', ')}]`
 }
 
+// Puts something around the variables and calls of a condition, so the log can say what they were.
+export type Watch = (value: Value, code: string, type: FormulaType) => string
+
+const MAKES = ['list', 'position', 'region']
+
 export type Writer = ReturnType<typeof createWriter>
 
 // `names` has how each variable is reached, such as `this.v_health`.
@@ -99,7 +104,7 @@ export function createWriter(variables: readonly Variable[], names: ReadonlyMap<
   const types = new Map<string, FormulaType>(variables.map(({ id, type }) => [id, type]))
 
   // Shared values are worked out the first time they are needed, in a variable of the method.
-  function withShared(shared: readonly Shared[]) {
+  function withShared(shared: readonly Shared[], watch?: Watch) {
     const local = new Map(shared.map((one, index) => [one.id, { ...one, name: `shared${index + 1}` }]))
 
     function typeOf(value: Value): FormulaType {
@@ -129,7 +134,8 @@ export function createWriter(variables: readonly Variable[], names: ReadonlyMap<
     // As the type that is needed. `any` is what a list can hold.
     function write(value: Value, wanted: FormulaType = typeOf(value)): Code {
       const type = typeOf(value)
-      const code = writeOpen(value)
+      const isWatched = watch && (value.kind === 'variable' || (value.kind === 'call' && !isSpread(value) && !MAKES.includes(value.function)))
+      const code = isWatched ? whole(watch(value, writeOpen(value).text, type)) : writeOpen(value)
       if (type === 'boolean' && wanted === 'any') return whole(`RoutValue.Truth(${code.text})`)
       if (type === 'any' && wanted !== 'any') return whole(`RoutValue.Need(${code.text}, "${wanted}")`)
       return code
@@ -238,6 +244,7 @@ export function createWriter(variables: readonly Variable[], names: ReadonlyMap<
     }
 
     return {
+      typeOf,
       value: (value: Value, wanted?: FormulaType) => write(value, wanted).text,
       condition: (condition: Condition) => conditionCode(condition).text,
       // Part of a longer condition.

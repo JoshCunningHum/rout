@@ -19,6 +19,17 @@ export interface LogLine {
   text: string
 }
 
+// Something a step said about itself, in the order it was worked out.
+export interface LoggedPart {
+  // A formula of the node, a condition that was checked, a variable or call in one, or a variable before and after.
+  kind: 'field' | 'check' | 'part' | 'before' | 'saved'
+  name?: string
+  // The formula, as it's typed.
+  written?: string
+  // Of a condition, when rout made it shorter. Its parts are in this one.
+  short?: string
+}
+
 export interface LogBatch {
   // Forget what came before this.
   reset: boolean

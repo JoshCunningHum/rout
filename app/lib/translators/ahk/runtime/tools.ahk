@@ -26,8 +26,11 @@ class RoutTool {
       options.Push("--region", place)
     }
     options.Push("--wait", String(wait))
-    found := RoutTool.Found(RoutTool.Run(flow, options), from)
-    ; Never the text itself, since it can be anything on the screen.
+    RoutLive.Keep(flow, options)
+    answer := RoutTool.Run(flow, options)
+    RoutLive.Found(flow, answer.values)
+    found := RoutTool.Found(answer, from)
+    ; The text itself only shows when the line is hovered.
     flow.note := !found ? "Not found" : found.at ? "Found at " RoutValue.Text(found.at) : "Found"
     return found
   }

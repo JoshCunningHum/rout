@@ -14,6 +14,9 @@ export interface TranslateOptions {
   titleOf: (nodeId: string) => string
   // With their labels, for the log.
   outputsOf?: (nodeId: string) => { id: string, label: string }[]
+  summaryOf?: (nodeId: string) => string
+  // Formulas as they were typed, for the log. See ahk/details.ts.
+  typed?: ReadonlyMap<string, string>
   paths: MousePaths
 }
 
@@ -26,6 +29,8 @@ export interface ScriptPicture {
 
 export interface Translation {
   code: string
+  // The same, but it also says what its formulas gave.
+  liveCode: string
   // What only a live script needs, to say in the log what it does.
   about: string[]
   pictures: ScriptPicture[]

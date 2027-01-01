@@ -23,6 +23,9 @@ export interface ActionContext {
   addPath: (pathId: string) => string
   // The same for the code of a script node, such as `this.c1`.
   addScript: (code: string) => string
+  // Lines that say in the log of a live script what a variable had, and what it has then.
+  before: (id: string) => string[]
+  saved: (id: string) => string[]
 }
 
 type Lines<Kind extends Action['kind']> = (action: Extract<Action, { kind: Kind }>, context: ActionContext) => string[]
@@ -44,8 +47,8 @@ export function placeOf({ where, range }: NodeOf<'triggerMouse'>, write: Pick<Wr
 }
 
 // What was found goes into the variables that were picked for it.
-function save(id: string | undefined, code: string, { variable }: ActionContext): string[] {
-  return id ? [`  ${variable(id).name} := ${code}`] : []
+function save(id: string | undefined, code: string, { variable, saved }: ActionContext): string[] {
+  return id ? [`  ${variable(id).name} := ${code}`, ...saved(id)] : []
 }
 
 const found = (search: string, saves: string[], { to }: ActionContext) => [
@@ -57,14 +60,15 @@ const found = (search: string, saves: string[], { to }: ActionContext) => [
 ]
 
 // What can fail, such as `RoutWindow.Focus`. Without anything connected to that, the mistake ends the flow.
-function attempt(tool: string, name: string, args: string[], { to, variable }: ActionContext, saveTo?: string) {
+function attempt(tool: string, name: string, args: string[], { to, variable, saved }: ActionContext, saveTo?: string) {
+  const after = saveTo ? saved(saveTo) : []
   const saves = saveTo ? `${variable(saveTo).name} := ` : ''
   const failed = to('failed')
-  if (failed === '""') return [`${saves}${tool}.${name}(${args.join(', ')})`, `return ${to('out')}`]
+  if (failed === '""') return [`${saves}${tool}.${name}(${args.join(', ')})`, ...after, `return ${to('out')}`]
   return [
     `if !flow.Attempt(${[tool, quoted(name), ...args].join(', ')})`,
     `  return ${failed}`,
-    ...(saves ? [`${saves}flow.result`] : []),
+    ...(saves ? [`${saves}flow.result`, ...after] : []),
     `return ${to('out')}`
   ]
 }
@@ -103,10 +107,10 @@ export const ACTIONS: { [Kind in Action['kind']]?: Lines<Kind> } = {
 
   wait: ({ ms }, { write, to }) => [`flow.Wait(${write.value(ms, 'number')})`, `return ${to('out')}`],
 
-  setVariable({ variableId, value }, { write, variable, to }) {
+  setVariable({ variableId, value }, { write, variable, to, before, saved }) {
     const { variable: { type }, name } = variable(variableId!)
     const code = write.value(value, type)
-    return [`${name} := ${type === 'position' || type === 'region' ? `RoutValue.Settled(${code})` : code}`, `return ${to('out')}`]
+    return [...before(variableId!), `${name} := ${type === 'position' || type === 'region' ? `RoutValue.Settled(${code})` : code}`, ...saved(variableId!), `return ${to('out')}`]
   },
 
   // There is no log to write to outside of rout. What a live script writes is in `about` of space.ts.
