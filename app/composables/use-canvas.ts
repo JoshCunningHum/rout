@@ -2,6 +2,7 @@ import type { Node } from '@xyflow/vue'
 import type { InjectionKey, Ref } from 'vue'
 import type { Box } from '~/lib/editor/stacks'
 import type { Problem } from '~/lib/analyzer/problems'
+import type { Screenshot } from '~/lib/nodes/detection'
 import type { SummaryContext } from '~/lib/nodes/registry'
 import type { ReadVariable } from '~/lib/nodes/variables'
 import type { CanvasNode, FunctionPoint, GraphEdge } from '~/types/space'
@@ -52,6 +53,7 @@ export interface CanvasContext {
   problemsOf: (id: string) => Problem[]
   // The variables, and the parameters of the function around it.
   readableIn: (id: string) => ReadVariable[]
+  screenshotOf: (id: string) => Screenshot | undefined
   summaryContext: SummaryContext
 }
 

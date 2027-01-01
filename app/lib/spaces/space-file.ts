@@ -1,9 +1,12 @@
 import { GRAPH_VERSION } from '~/constants/nodes'
 import { isDetection, type Screenshot } from '~/lib/nodes/detection'
+import { getPath } from '~/lib/editor/paths'
 import { withPlainCases } from '~/lib/nodes/conditions'
+import { picturesOf, withPictures } from '~/lib/nodes/pictures'
+import { formulaText } from '~/lib/nodes/values'
 import type { PickBox } from '~/lib/picker/geometry'
 import type { MousePath } from '~/lib/recording/paths'
-import type { CanvasNode, NodeKind, SpaceGraph } from '~/types/space'
+import type { CanvasNode, NodeKind, SpaceGraph, Value } from '~/types/space'
 import { FILE_FORMAT, FILE_VERSION, fileSchema, headSchema, type FilePicture, type SpaceFile } from './file-schema'
 
 // A space as one file, to import somewhere else. See docs/design/storage.md, Space files.
@@ -17,16 +20,15 @@ export interface SpaceToExport {
   paths: MousePath[]
 }
 
-// `cut` gives a part of a screenshot as PNG in base64. Only those parts go into the file.
+// `cut` gives a part of a screenshot as PNG in base64. Only those parts go into the file, except for the apps that positions were
+// picked on, which are there as a whole.
 export async function toFile(space: SpaceToExport, cut: (screenshotId: string, target: PickBox) => Promise<string>): Promise<SpaceFile> {
   const { id, name, versions, graph } = space
   const pictures = new Map<string, FilePicture>()
 
-  async function withPicture(node: CanvasNode): Promise<CanvasNode> {
-    if (!isDetection(node)) return node
-    const { screenshotId, target, ...rest } = node
-    const screenshot = space.screenshots.find(({ id }) => id === screenshotId)
-    if (!screenshot || !target) return rest as CanvasNode
+  const screenshotOf = (wanted: string | undefined) => space.screenshots.find(({ id }) => id === wanted)
+
+  async function add(screenshot: Screenshot, target: PickBox) {
     const { left, top, right, bottom } = target
     const key = [screenshot.id, left, top, right, bottom].join()
     const [width, height] = [right - left, bottom - top]
@@ -42,7 +44,26 @@ export async function toFile(space: SpaceToExport, cut: (screenshotId: string, t
         height
       })
     }
-    return { ...rest, screenshotId: pictures.get(key)!.id, target: { left: 0, top: 0, right: width, bottom: height } } as CanvasNode
+    return { id: pictures.get(key)!.id, width, height }
+  }
+
+  async function withPicture(node: CanvasNode): Promise<CanvasNode> {
+    if (!isDetection(node)) {
+      const ids = new Map<string, string>()
+      for (const [path, id] of Object.entries(picturesOf(node))) {
+        const screenshot = screenshotOf(id)
+        // An empty field doesn't show its picture.
+        if (!screenshot || !formulaText(getPath(node, path) as Value | undefined)) continue
+        const { width, height } = screenshot.shot
+        ids.set(path, (await add(screenshot, { left: 0, top: 0, right: width, bottom: height })).id)
+      }
+      return withPictures(node, (_, path) => ids.get(path))
+    }
+    const { screenshotId, target, ...rest } = node
+    const screenshot = screenshotOf(screenshotId)
+    if (!screenshot || !target) return rest as CanvasNode
+    const { id, width, height } = await add(screenshot, target)
+    return { ...rest, screenshotId: id, target: { left: 0, top: 0, right: width, bottom: height } } as CanvasNode
   }
 
   const nodes: CanvasNode[] = []
@@ -88,6 +109,7 @@ export function withNewIds({ space, pictures, paths }: SpaceFile) {
       const id = pictureIds.get(screenshotId ?? '')
       return (id && target ? { ...rest, screenshotId: id, target } : rest) as CanvasNode
     }
+    node = withPictures(node, id => pictureIds.get(id))
     if (!('pathId' in node)) return node
     const { pathId, pathFromCursor, ...rest } = node
     const id = pathIds.get(pathId ?? '')

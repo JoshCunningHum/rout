@@ -7,7 +7,7 @@ import { isDetection, type Screenshot } from '~/lib/nodes/detection'
 import { nodeInputs, nodeTitle } from '~/lib/nodes/registry'
 import { pathText } from '~/lib/recording/paths'
 import { emptyValue, newVariable, type ReadVariable } from '~/lib/nodes/variables'
-import type { CanvasNode, FunctionPoint, ValueType, Variable } from '~/types/space'
+import type { CanvasNode, FunctionPoint, PositionPictures, Value, ValueType, Variable } from '~/types/space'
 
 // What the form of a node shows, and what it can ask for. Both are plain data, because the form can be
 // in another window (composables/use-details-windows.ts).
@@ -52,6 +52,8 @@ export type GraphEdit
     // Makes a call use another function.
     | { type: 'setFunction', id: string, functionId: string }
     | { type: 'addScreenshot', id: string, screenshot: Screenshot }
+    // In a node that shows its positions, with the color there for one that looks for it.
+    | { type: 'pickPosition', id: string, path: keyof PositionPictures, value: Value, color?: Value, screenshot?: Screenshot }
     // In these three, `id` can also be a parameter's. One is added to `functionId`.
     | { type: 'addVariable', functionId?: string }
     | { type: 'variable', id: string, change: Partial<Omit<Variable, 'id'>>, typing?: boolean }
@@ -140,6 +142,8 @@ export function applyEdit(editor: SpaceEditor, edit: GraphEdit) {
       return editor.setFunction(edit.id, edit.functionId)
     case 'addScreenshot':
       return editor.addScreenshot(edit.id, edit.screenshot)
+    case 'pickPosition':
+      return editor.pickPosition(edit.id, edit.path, edit.value, edit)
     case 'addVariable':
       return editor.addVariable(edit.functionId)
     case 'variable':

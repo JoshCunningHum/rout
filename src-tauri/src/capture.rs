@@ -2,9 +2,9 @@
 //!
 //! rout's windows hide, the screens are captured, and a window over each of them shows its picture
 //! (`app/pages/pick.vue`). Pictures only stay in memory, and only for as long as the pick takes, since a
-//! screenshot can show private things.
+//! screenshot can show private things. Only the picture of a single window can be kept, as a screenshot.
 
-use crate::recording::STOP_KEY;
+use crate::{recording::STOP_KEY, screenshots::save_picture};
 use screen::{check_permission, unique_names};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -53,6 +53,8 @@ pub enum Source {
 pub struct Request {
     source: Source,
     window_id: Option<u32>,
+    /// The id of a new screenshot, to keep the picture of the window.
+    keep: Option<String>,
     /// What to pick, which only the picker reads.
     goal: Value,
 }
@@ -136,9 +138,18 @@ pub fn list_windows() -> Result<Vec<OpenWindow>> {
         .collect())
 }
 
-/// Answers with what was picked, or null when it was canceled.
+/// What was picked, or null when it was canceled.
+#[derive(Default, Serialize)]
+pub struct Answer {
+    picked: Value,
+    /// Of the picture that was kept.
+    shot: Option<Shot>,
+    /// Why it couldn't be kept. What was picked still counts.
+    problem: Option<String>,
+}
+
 #[tauri::command]
-pub async fn pick(app: AppHandle, window: WebviewWindow, request: Request) -> Result<Value> {
+pub async fn pick(app: AppHandle, window: WebviewWindow, request: Request) -> Result<Answer> {
     check_permission()?;
     tauri::async_runtime::spawn_blocking(move || run(&app, &window, request))
         .await
@@ -257,10 +268,12 @@ impl Drop for Restore {
     }
 }
 
-fn run(app: &AppHandle, window: &WebviewWindow, request: Request) -> Result<Value> {
+fn run(app: &AppHandle, window: &WebviewWindow, request: Request) -> Result<Answer> {
     let (mut restore, events) = Restore::start(app, window)?;
 
     let monitors = Monitor::all().map_err(text)?;
+    // Only of a window, since a whole screen can show anything.
+    let keep = request.keep.filter(|_| request.source == Source::Window);
     let (setup, pictures, places) = if request.source == Source::Window {
         let id = request.window_id.ok_or("No window was chosen")?;
         let monitor = monitor_of(window, &monitors)?;
@@ -276,7 +289,7 @@ fn run(app: &AppHandle, window: &WebviewWindow, request: Request) -> Result<Valu
     } else {
         restore.hide_windows()?;
         if request.source == Source::Key && !wait_for_key(app, &events)? {
-            return Ok(Value::Null);
+            return Ok(Answer::default());
         }
         sleep(HIDE_TIME);
         let (shots, pictures) = capture_screens(app, &monitors)?;
@@ -302,7 +315,33 @@ fn run(app: &AppHandle, window: &WebviewWindow, request: Request) -> Result<Valu
         .enumerate()
         .map(|(index, monitor)| Ok((open_picker(app, index, monitor)?, bounds_of(monitor)?)))
         .collect::<Result<Vec<_>>>()?;
-    wait_for_pick(app, &events, &windows)
+    let picked = wait_for_pick(app, &events, &windows)?;
+    let kept = keep
+        .filter(|_| !picked.is_null())
+        .and_then(|id| Some((id, take_first(app)?)));
+    // Saving takes a while, and nothing has to stay open for it.
+    drop(restore);
+    let mut answer = Answer {
+        picked,
+        ..Answer::default()
+    };
+    if let Some((id, (shot, picture))) = kept {
+        match save_picture(app, &id, &picture) {
+            Ok(()) => answer.shot = Some(shot),
+            Err(problem) => answer.problem = Some(problem),
+        }
+    }
+    Ok(answer)
+}
+
+/// The first picture of the pick, which doesn't need it anymore.
+fn take_first(app: &AppHandle) -> Option<(Shot, RgbaImage)> {
+    let picker = app.state::<Picker>();
+    let mut session = picker.0.lock().unwrap();
+    let session = session.as_mut()?;
+    let shot = session.setup.as_ref()?.shots.first()?.clone();
+    let picture = session.pictures.drain(..).next()?;
+    Some((shot, picture))
 }
 
 fn start_session(app: &AppHandle) -> Result<Receiver<Event>> {

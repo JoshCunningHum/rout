@@ -4,12 +4,12 @@ import { open as openFile, save as saveFile } from '@tauri-apps/plugin-dialog'
 import { checkFormula } from '~/lib/formula/check'
 import { getPath } from '~/lib/editor/paths'
 import { positionText, readRegion, regionText } from '~/lib/nodes/coordinates'
-import { isDetection } from '~/lib/nodes/detection'
-import type { NodeField } from '~/lib/nodes/registry'
+import { isDetection, type Screenshot } from '~/lib/nodes/detection'
+import { definitionOf, type NodeField } from '~/lib/nodes/registry'
 import { draft, formulaText } from '~/lib/nodes/values'
 import { fieldProblem, fieldRule } from '~/lib/nodes/validation'
 import type { Picked } from '~/lib/picker/messages'
-import type { CanvasNode, Condition, Value, WindowMatch } from '~/types/space'
+import type { CanvasNode, Condition, PositionPictures, Value, WindowMatch } from '~/types/space'
 
 // One entry of a node's `fields` in the registry.
 const props = defineProps<{ node: CanvasNode, field: NodeField }>()
@@ -70,16 +70,22 @@ async function browse(pick: () => Promise<string | null>) {
   }
 }
 
-function setPicked(picked: Picked) {
+// The node has an icon for it, which shows the app it was picked on.
+const showsPicture = computed(() => props.field.input === 'position' && !!definitionOf(props.node.kind).parts)
+
+function setPicked(picked: Picked, screenshot?: Screenshot) {
   if (picked.kind === 'region') return set(draft(regionText(picked.box, picked.from)))
   if (picked.kind !== 'position') return
   const text = draft(positionText(picked.x, picked.y, picked.from))
-  if (props.node.kind !== 'detectPixel') return set(text)
-  // The color to look for is most likely the one that is there now.
+  if (!showsPicture.value) return set(text)
   details.edit({
-    type: 'fields',
+    type: 'pickPosition',
     id: props.node.id,
-    values: [{ path: props.field.path, value: text }, { path: 'color', value: draft(picked.color) }]
+    path: props.field.path as keyof PositionPictures,
+    value: text,
+    // The color to look for is most likely the one that is there now.
+    color: props.node.kind === 'detectPixel' ? draft(picked.color) : undefined,
+    screenshot
   })
 }
 
@@ -294,6 +300,7 @@ function setTarget(id: unknown) {
       <InputsCoordinateButtons
         :kind="picks"
         :current="readRegion(formula)"
+        :keeps-picture="showsPicture"
         @pick="setPicked"
       />
     </UFieldGroup>

@@ -14,6 +14,13 @@ export type Picked
     | { kind: 'region', box: PickBox, from: string }
     | { kind: 'color', color: string }
 
+// What the app gets. `shot` is of a picture that was saved, and `problem` says why it wasn't.
+export interface PickAnswer {
+  picked: Picked | null
+  shot: Shot | null
+  problem: string | null
+}
+
 export interface PickerSetup {
   goal: PickGoal
   shots: Shot[]

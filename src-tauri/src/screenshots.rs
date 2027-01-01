@@ -8,7 +8,7 @@ use screen::check_permission;
 use serde::Deserialize;
 use std::{fs, io::ErrorKind, path::PathBuf, thread::sleep};
 use tauri::{AppHandle, Manager, WebviewWindow, ipc::Response};
-use xcap::Monitor;
+use xcap::{Monitor, image::RgbaImage};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,7 +35,8 @@ pub async fn take_screenshot(
 }
 
 fn take(app: &AppHandle, window: &WebviewWindow, request: &Request) -> Result<Option<Shot>> {
-    let file = file_of(app, &request.id)?;
+    // Before anything is captured for it.
+    file_of(app, &request.id)?;
     let (mut restore, events) = Restore::start(app, window)?;
     let (shot, picture) = if request.source == Source::Window {
         capture_window(request.window_id.ok_or("No window was chosen")?)?
@@ -55,11 +56,16 @@ fn take(app: &AppHandle, window: &WebviewWindow, request: &Request) -> Result<Op
     };
     // Saving takes a while, and nothing has to stay hidden for it.
     drop(restore);
+    save_picture(app, &request.id, &picture)?;
+    Ok(Some(shot))
+}
+
+pub fn save_picture(app: &AppHandle, id: &str, picture: &RgbaImage) -> Result<()> {
+    let file = file_of(app, id)?;
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder).map_err(text)?;
     }
-    picture.save(&file).map_err(text)?;
-    Ok(Some(shot))
+    picture.save(file).map_err(text)
 }
 
 /// The picture as PNG.

@@ -4,15 +4,17 @@ import { renameInFormulas } from '~/lib/analyzer/values'
 import { cloneFragment, pickFragment, type Fragment } from '~/lib/editor/clipboard'
 import { allParameters, canBeFunction, canJoin, canWire, functionAround, functionOf, newPoint, outerPorts, routeWires } from '~/lib/editor/functions'
 import { boundsOf, groupBoxes, groupsAround, inGroup, isBox, isWithin, moveOutside, nodeBox, outermost, sharedGroup, withContents } from '~/lib/editor/groups'
+import { setPath } from '~/lib/editor/paths'
 import { HISTORY_LIMIT, invert, mergeChanges, type Change, type HistoryEntry } from '~/lib/editor/history'
 import { canDrop, drawnPositions, dropChanges, hiddenPoints, nodeHeight, stackLinks, stackOf, type Box, type Seam } from '~/lib/editor/stacks'
 import { withPlainCases } from '~/lib/nodes/conditions'
 import { createNode, nodeInputs, nodeOutputs, nodeTitle, type SummaryContext } from '~/lib/nodes/registry'
 import { variableProblems } from '~/lib/nodes/validation'
 import { isDetection, type Screenshot } from '~/lib/nodes/detection'
+import { picturesOf, screenshotIdsOf, withPictures } from '~/lib/nodes/pictures'
 import type { MousePath } from '~/lib/recording/paths'
 import { newVariable } from '~/lib/nodes/variables'
-import type { CanvasNode, FunctionNode, FunctionPoint, GraphEdge, NodeKind, NodeOf, SpaceGraph, SpaceOverrides, Variable, WindowMatch } from '~/types/space'
+import type { CanvasNode, FunctionNode, FunctionPoint, GraphEdge, NodeKind, NodeOf, SpaceGraph, SpaceOverrides, Value, Variable, WindowMatch } from '~/types/space'
 
 // Owns the open graph. Every change goes through commit(), which records it for undo and saves it.
 // It knows nothing about Vue Flow, so it can be tested without a browser.
@@ -152,7 +154,7 @@ export function useSpaceEditor(graph: SpaceGraph, {
   async function close() {
     await flush()
     if (state.saveError) return
-    const used = new Set([...state.nodes.values()].map(node => isDetection(node) ? node.screenshotId : 'pathId' in node ? node.pathId : undefined))
+    const used = new Set([...state.nodes.values()].flatMap(node => ['pathId' in node ? node.pathId : undefined, ...screenshotIdsOf(node)]))
     const unused = (kept: ReadonlyMap<string, unknown>) => [...kept.keys()].filter(id => !used.has(id))
     try {
       const [oldScreenshots, oldPaths] = [unused(state.screenshots), unused(state.paths)]
@@ -366,7 +368,8 @@ export function useSpaceEditor(graph: SpaceGraph, {
         const { screenshotId, target, ...rest } = node
         return rest as CanvasNode
       }
-      // The same goes for a path.
+      // The same goes for the pictures of positions, and for a path.
+      node = withPictures(node, id => state.screenshots.has(id) ? id : undefined)
       if ('pathId' in node && node.pathId && !state.paths.has(node.pathId)) {
         const { pathId, pathFromCursor, ...rest } = node
         return { ...rest, motion: rest.motion === 'path' ? 'jump' : rest.motion } as CanvasNode
@@ -804,6 +807,18 @@ export function useSpaceEditor(graph: SpaceGraph, {
     commit('Take screenshot', [nodeChange(node, { ...node, screenshotId: screenshot.id, target: isSameSize ? node.target : undefined })])
   }
 
+  // A position that was picked, with the app it was picked on. Without one, an older picture doesn't belong to it.
+  function pickPosition(id: string, path: 'at' | 'from' | 'to', value: Value, { color, screenshot }: { color?: Value, screenshot?: Screenshot } = {}) {
+    const node = state.nodes.get(id)
+    if (!node) return
+    if (screenshot) {
+      state.screenshots = new Map([...state.screenshots, [screenshot.id, screenshot]])
+      unsavedScreenshots.push(screenshot)
+    }
+    const picked = { ...setPath(node, path, value), ...(color && { color }), pictures: { ...picturesOf(node), [path]: screenshot?.id } } as CanvasNode
+    commit('Pick position', [nodeChange(node, withPictures(picked, id => id))])
+  }
+
   // Turns everything off if any of them is on, otherwise on. Comments never run, so they are skipped. What's
   // inside a group follows the group, and keeps its own setting.
   function toggleEnabled(ids: Iterable<string>) {
@@ -913,6 +928,7 @@ export function useSpaceEditor(graph: SpaceGraph, {
     flush,
     close,
     addScreenshot,
+    pickPosition,
     addRecording,
     commit,
     seal,

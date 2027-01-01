@@ -1,4 +1,5 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
+import { picturesOf } from '~/lib/nodes/pictures'
 import type { SpaceFile } from '~/lib/spaces/file-schema'
 import { compareVersions, freeSpaceName, readFile, risksOf, toFile, type Comparison } from '~/lib/spaces/space-file'
 
@@ -67,7 +68,12 @@ export const useSpaceFiles = createSharedComposable(() => {
     )
     if (!await invoke<boolean>('save_space_file', { name: space.name, content: JSON.stringify(file) })) return
     await store.markExported(id, versions, space.savedAt)
-    toast.add({ title: `Exported ${space.name}, ${versionText(versions.length)}`, color: 'success' })
+    const hasApps = file.space.graph.nodes.some(node => Object.keys(picturesOf(node)).length)
+    toast.add({
+      title: `Exported ${space.name}, ${versionText(versions.length)}`,
+      description: hasApps ? 'The file has pictures of the apps you picked positions on. Anyone who gets it can see them.' : undefined,
+      color: 'success'
+    })
   })
 
   function ask(asked: Omit<ImportQuestion, 'answer'>): Promise<ImportAnswer> {

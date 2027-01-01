@@ -171,7 +171,18 @@ export interface TriggerTimeNode extends TriggerBase<'triggerTime'> {
 
 // Actions. See docs/design/actions.md.
 
-export interface ClickNode extends NodeBase<'click'> {
+// The screenshot of an app that each position was picked on, by field. Only to look at, so scripts never have them.
+export interface PositionPictures {
+  at?: string
+  from?: string
+  to?: string
+}
+
+interface Placed {
+  pictures?: PositionPictures
+}
+
+export interface ClickNode extends NodeBase<'click'>, Placed {
   button: MouseButton
   count: Value
   // Clicks at the cursor when missing.
@@ -182,7 +193,7 @@ export interface ClickNode extends NodeBase<'click'> {
   gapMs?: Value
 }
 
-export interface DragNode extends NodeBase<'drag'>, Moving {
+export interface DragNode extends NodeBase<'drag'>, Moving, Placed {
   button: MouseButton
   // Starts at the cursor when missing.
   from?: Value
@@ -190,11 +201,11 @@ export interface DragNode extends NodeBase<'drag'>, Moving {
   modifiers: KeyModifier[]
 }
 
-export interface MoveMouseNode extends NodeBase<'moveMouse'>, Moving {
+export interface MoveMouseNode extends NodeBase<'moveMouse'>, Moving, Placed {
   to: Value
 }
 
-export interface ScrollNode extends NodeBase<'scroll'> {
+export interface ScrollNode extends NodeBase<'scroll'>, Placed {
   direction: 'up' | 'down' | 'left' | 'right'
   amount: Value
   at?: Value
@@ -333,7 +344,7 @@ export interface DetectImageNode extends DetectionBase<'detectImage'>, Screensho
   tolerance: Value
 }
 
-export interface DetectPixelNode extends DetectionBase<'detectPixel'> {
+export interface DetectPixelNode extends DetectionBase<'detectPixel'>, Placed {
   at: Value
   color: Value
   tolerance: Value

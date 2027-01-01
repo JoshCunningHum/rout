@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { getPath } from '~/lib/editor/paths'
+import { picturesOf } from '~/lib/nodes/pictures'
 import { placeOf } from '~/lib/nodes/places'
 import type { SummaryPart } from '~/lib/nodes/registry'
 import { formulaText } from '~/lib/nodes/values'
-import type { CanvasNode, Value } from '~/types/space'
+import type { CanvasNode, PositionPictures, Value } from '~/types/space'
 
 // The line under a title, with an icon for each position. Hovering that shows where it is. What is written as numbers
-// only has the icon, and a formula keeps its text.
+// only has the icon, and a formula keeps its text. The icon is yellow when there is a picture of the app.
 const props = defineProps<{ node: CanvasNode, parts: SummaryPart[] }>()
 const canvas = useCanvas()
 
@@ -14,7 +15,9 @@ const shown = computed(() => {
   const readable = canvas.readableIn(props.node.id)
   return props.parts.map(({ text, path }) => {
     const place = path && placeOf(formulaText(getPath(props.node, path) as Value | undefined), readable)
-    return { text: place && place.isFixed ? '' : text, isFormula: !!path, place: place || undefined }
+    // The picture is of one window, so other places aren't on it.
+    const pictureId = place && !place.from ? picturesOf(props.node)[path as keyof PositionPictures] : undefined
+    return { text: place && place.isFixed ? '' : text, isFormula: !!path, place: place || undefined, screenshot: canvas.screenshotOf(pictureId ?? '') }
   })
 })
 </script>
@@ -22,7 +25,7 @@ const shown = computed(() => {
 <template>
   <span class="flex min-w-0 items-center gap-[1ch]">
     <template
-      v-for="({ text, isFormula, place }, index) in shown"
+      v-for="({ text, isFormula, place, screenshot }, index) in shown"
       :key="index"
     >
       <span
@@ -38,7 +41,8 @@ const shown = computed(() => {
         :ui="{ content: 'h-auto max-w-none p-2.5' }"
       >
         <span
-          class="grid size-5 shrink-0 place-items-center bg-(--node-bg) text-(--node-color)"
+          class="grid size-5 shrink-0 place-items-center bg-(--node-bg)"
+          :class="screenshot ? 'text-(--node-trigger)' : 'text-(--node-color)'"
           role="img"
           :aria-label="`${place.x}, ${place.y}`"
           data-place
@@ -49,7 +53,10 @@ const shown = computed(() => {
           />
         </span>
         <template #content>
-          <CanvasPosition :place="place" />
+          <CanvasPosition
+            :place="place"
+            :screenshot="screenshot"
+          />
         </template>
       </UTooltip>
     </template>

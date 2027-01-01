@@ -81,6 +81,7 @@ const modifiers = z.array(z.enum(['ctrl', 'alt', 'shift', 'win']))
 const button = z.enum(['left', 'right', 'middle', '4', '5'])
 const moving = { motion: z.enum(['jump', 'glide', 'path']), pathId: reference.optional(), pathFromCursor: z.boolean().optional() }
 const setup = { screenshotId: reference.optional(), target: box.optional() }
+const placed = { pictures: z.object({ at: reference.optional(), from: reference.optional(), to: reference.optional() }).optional() }
 const transfer = { ...base, from: value, to: value, overwrite: z.boolean() }
 const color = z.enum(['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink']).optional()
 
@@ -97,11 +98,11 @@ const NODE_FIELDS: { [Kind in NodeKind]: Omit<Fields<NodeOf<Kind>>, 'kind'> } = 
     })
   },
   click: {
-    ...base, button, count: value, at: value.optional(), modifiers, mode: z.enum(['click', 'down', 'up']), holdMs: value.optional(), gapMs: value.optional()
+    ...base, ...placed, button, count: value, at: value.optional(), modifiers, mode: z.enum(['click', 'down', 'up']), holdMs: value.optional(), gapMs: value.optional()
   },
-  drag: { ...base, ...moving, button, from: value.optional(), to: value, modifiers },
-  moveMouse: { ...base, ...moving, to: value },
-  scroll: { ...base, direction: z.enum(['up', 'down', 'left', 'right']), amount: value, at: value.optional(), modifiers },
+  drag: { ...base, ...placed, ...moving, button, from: value.optional(), to: value, modifiers },
+  moveMouse: { ...base, ...placed, ...moving, to: value },
+  scroll: { ...base, ...placed, direction: z.enum(['up', 'down', 'left', 'right']), amount: value, at: value.optional(), modifiers },
   pressKeys: {
     ...base,
     keys: text,
@@ -112,7 +113,7 @@ const NODE_FIELDS: { [Kind in NodeKind]: Omit<Fields<NodeOf<Kind>>, 'kind'> } = 
   },
   typeText: { ...base, text: value, gapMs: value.optional(), method: z.enum(['type', 'paste']) },
   detectImage: { ...base, ...setup, waitTimeoutMS: number, savePositionTo: reference.optional(), region: value.optional(), tolerance: value },
-  detectPixel: { ...base, waitTimeoutMS: number, savePositionTo: reference.optional(), at: value, color: value, tolerance: value },
+  detectPixel: { ...base, ...placed, waitTimeoutMS: number, savePositionTo: reference.optional(), at: value, color: value, tolerance: value },
   detectText: {
     ...base,
     ...setup,

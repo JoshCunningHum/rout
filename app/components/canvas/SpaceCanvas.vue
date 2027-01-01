@@ -1000,6 +1000,7 @@ provide(CanvasKey, {
   breakStack: id => props.editor.breakStack(id),
   nodeBoxes,
   problemsOf: id => problemsById.value.get(id) ?? [],
+  screenshotOf: id => props.editor.screenshots.get(id),
   readableIn: id => [...props.editor.variables.values(), ...parametersAround(id, props.editor.nodes)],
   editPoint: (id, pointId, change, dragging) =>
     props.editor.updatePoint(id, pointId, change, dragging ? { mergeKey: `move-point:${pointId}` } : undefined),
