@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import { SCRIPT_SETTINGS } from '~/constants/script-settings'
 import { createNode } from '~/lib/nodes/registry'
 import { draft } from '~/lib/nodes/values'
-import { addBatch, describe as describeLine, durationOf, resultOf, tookOf, visibleRows, type LogLine } from '~/lib/run-log'
+import { addBatch, describe as describeLine, durationOf, resultOf, tookOf, visibleRows, type LoggedPart, type LogLine } from '~/lib/run-log'
 import { emptyGraph } from '~/lib/spaces/store'
+import { ahk } from '~/lib/translators/ahk'
 import { liveScript, scriptOf, standaloneScript } from '~/lib/translators/space-script'
 import type { CanvasNode, NodeKind, Variable } from '~/types/space'
+import { FLOW_CASES, programOf } from './flow-cases'
 
 const line = (number: number, change: Partial<LogLine> = {}): LogLine =>
   ({ number, at: 0, kind: 'step', level: 'info', flow: 1, depth: 0, node: 'n', ms: 0, text: 'Found', ...change })
@@ -105,14 +108,73 @@ describe('what a script logs', () => {
     expect(about).toContain('ways: Map("s5", "Found", "", "Not found")')
   })
 
-  it('never has what is typed, or the value of a text', () => {
+  it('only says that a text changed', () => {
     expect(about).toContain('saves: "health", value: "v_health"')
-    expect(about).toMatch(/saves: "seen" \}/)
-    expect(about).not.toContain('hunter2')
+    expect(about).toContain('saves: "seen", summary')
+  })
+
+  it('says what its formulas gave, and what a variable was before and after', () => {
+    const { liveCode } = translation!
+    expect(liveCode).toContain('flow.Show(2, this.v_health)\n    this.v_health := flow.Show(1, 5)\n    flow.Show(3, this.v_health)')
+    expect(liveCode).toContain('flow.Type(flow.Show(1, "hunter2"), ')
+    expect(liveCode).toContain('RoutScreen.FindPixel(flow, flow.Show(1, ')
   })
 
   it('is only in a live script', () => {
     expect(liveScript(translation!).code).toContain(about)
     expect(standaloneScript(translation!)).not.toContain('.about[')
+    expect(standaloneScript(translation!)).not.toMatch(/flow\.Show\(\d/)
+  })
+
+  // By the name of each part, in the order of their numbers.
+  const toldOf = (code: string) => [...code.matchAll(/\.told\.Push\((".*")\)/g)]
+    .map(match => JSON.parse(`{${match[1]!.slice(1, -1).replace(/`(.)/g, '$1')}}`) as LoggedPart)
+  const withoutShow = (code: string) => {
+    let plain = code
+    for (let at = plain.indexOf('flow.Show('); at >= 0; at = plain.indexOf('flow.Show(')) {
+      const start = at + 'flow.Show('.length
+      let [end, depth, isText] = [start, 1, false]
+      for (; depth; end++) {
+        const character = plain[end]
+        if (character === '`') end++
+        else if (character === '"') isText = !isText
+        else if (!isText && character === '(') depth++
+        else if (!isText && character === ')') depth--
+      }
+      const inside = plain.slice(start, end - 1).replace(/^\d+, /, '').replace(/, true$/, '')
+      plain = plain.slice(0, at) + inside + plain.slice(end)
+    }
+    // What a variable had before and after is a line of its own.
+    return plain.replace(/\n +this\.v_\w+(?=\n)/g, '')
+  }
+
+  it('does the same as one on its own', () => {
+    for (const { specs, wires } of FLOW_CASES) {
+      const { code, liveCode } = ahk.translate(programOf(specs, wires), { space: { id: 'a', name: 'a' }, settings: SCRIPT_SETTINGS, titleOf: id => id, paths: new Map() })
+      expect(withoutShow(liveCode)).toBe(code)
+    }
+    expect(withoutShow(translation!.liveCode)).toBe(translation!.code)
+  })
+
+  it('says what was compared in a condition', () => {
+    const condition = { kind: 'formula' as const, value: draft('$health + 1 < min($health, $limit) && !key_down(\'a\')') }
+    const branches = [{ id: 'low', condition }]
+    // One variable changes, and the other never does.
+    const graph = {
+      ...emptyGraph(),
+      variables: [...variables, { id: 'l', name: 'limit', type: 'number' as const, initial: 50 }],
+      nodes: [nodes[0]!, node('setVariable', 'change', { variableId: 'n', value: draft('random(1, 9)') }), node('if', 'check', { branches })],
+      edges: [['key', 'change'], ['change', 'check']].map(([source, target]) => ({ id: source!, source: source!, sourceHandle: 'out', target: target!, targetHandle: 'in' }))
+    }
+    const { translation } = scriptOf({ space: { id: 'a', name: 'Farm' }, graph, paths: [] })
+    expect(toldOf(translation!.about.join('\n')).slice(3)).toEqual([
+      { kind: 'part', written: '$health' },
+      { kind: 'part', written: '$health' },
+      { kind: 'part', written: 'min($health, 50)' },
+      { kind: 'part', written: 'key_down(\'a\')' },
+      { kind: 'check', written: '$health + 1 < min($health, $limit) && !key_down(\'a\')', short: '$health + 1 < min($health, 50) && !key_down(\'a\')' }
+    ])
+    expect(translation!.liveCode).toMatch(/if flow\.Show\(5, .*, true\)\n/)
+    expect(withoutShow(translation!.liveCode)).toBe(translation!.code)
   })
 })

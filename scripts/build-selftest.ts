@@ -38,7 +38,7 @@ function traced(program: Program): Program {
 
 const translate = (program: Program, id: string) =>
   ahk.translate(program, { space: { id, name: id }, settings: SCRIPT_SETTINGS, titleOf: id => id, paths: new Map() })
-const translated = (program: Program, id: string) => translate(traced(program), id).code
+const translated = (program: Program, id: string, isLive = false) => translate(traced(program), id)[isLive ? 'liveCode' : 'code']
 
 // Formulas
 
@@ -55,13 +55,14 @@ ${FORMULA_CASES.map(([formula, gives]) => `  SelfTest.Formula(${quoted(formula)}
 ${FORMULA_ERRORS.map(formula => `  SelfTest.Fails(${quoted(formula)}, () => ${code(formula)})`).join('\n')}
 }`
 
-// Flows, both as they are and optimized
+// Flows, as they are, optimized, and as rout runs them
 
 const flows = FLOW_CASES.flatMap(({ name, specs, wires, logs, endsWithMistake }, index) => {
   const program = programOf(specs, wires)
-  return [program, optimize(program)].map((one, isOptimized) => {
-    const id = `${index + 1}_${isOptimized}`
-    return { name: `${name}${isOptimized ? ', optimized' : ''}`, className: classNameOf(id), code: translated(one, id), logs, mistakes: Number(endsWithMistake ?? false) }
+  return ['', ', optimized', ', live'].map((variant, at) => {
+    const id = `${index + 1}_${at}`
+    const code = translated(at ? optimize(program) : program, id, at === 2)
+    return { name: name + variant, className: classNameOf(id), code, logs, mistakes: Number(endsWithMistake ?? false) }
   })
 })
 
