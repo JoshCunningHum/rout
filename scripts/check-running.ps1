@@ -62,6 +62,36 @@ if (-not (Get-Log | Where-Object { $_.kind -eq 'end' -and $_.level -eq 'error' -
 $call = Get-Log | Where-Object { $_.kind -eq 'call' -and $_.node -eq 'call' } | Select-Object -First 1
 $inside = Get-Log | Where-Object { $_.node -eq 'inside' } | Select-Object -First 1
 if (-not $call -or $call.depth -ne 0 -or $inside.depth -ne 1) { throw "The log doesn't say what ran inside of a call: $($call.depth) $($inside.depth)" }
+
+# Everything about a line, with `name=value` on each line of the answer.
+function Get-More([string]$node) {
+  $line = Get-Log | Where-Object { $_.node -eq $node } | Select-Object -Last 1
+  $more = @{}
+  foreach ($part in & $routd more $space $line.number) {
+    $name, $value = $part -split '=', 2
+    $more[$name] = $value
+  }
+  if (-not $more.details) { throw "The log has no details of $node" }
+  Write-Host "    $node took $($line.ms) ms $($more.details) $($more.picture)"
+  $more.details = $more.details.Replace('\\', '\') | ConvertFrom-Json
+  $more
+}
+foreach ($node in 'move', 'read') {
+  $more = Get-More $node
+  if (-not $more.details.told -or -not $more.details.window) { throw "The details of $node aren't complete" }
+  if (-not $more.picture -or -not $more.data) { throw "The log has no picture of $node" }
+  $bytes = [Convert]::FromBase64String($more.data)
+  if ($bytes[0] -ne 0xFF -or $bytes[1] -ne 0xD8) { throw "The picture of $node isn't a JPEG" }
+}
+$failed = (Get-More 'fail').details.told | Where-Object { $_.kind -eq 'before' }
+if ($failed.name -ne '$n' -or $failed.value -ne 0) { throw 'The log doesn''t say what the variable was' }
+Write-Host 'OK  The log has details and pictures'
+foreach ($keep in @(), @('--keep', "${space}:9999")) {
+  $watch = [Diagnostics.Stopwatch]::StartNew()
+  # Not found is fine too.
+  1..10 | ForEach-Object { $null = & $routd read-text --region screen:main,0,0,600,200 @keep }
+  Write-Host "    Reading text takes $($watch.ElapsedMilliseconds / 10) ms $(if ($keep) { 'with' } else { 'without' }) a picture for the log"
+}
 $reader | Stop-Process
 
 $watch = [Diagnostics.Stopwatch]::StartNew()
