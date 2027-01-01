@@ -36,7 +36,7 @@ export function runEntry(program: Program, index: number, { randoms, app, most =
     if (value.kind === 'literal') return value.value
     if (value.kind === 'variable') {
       const share = shares.get(value.variableId)
-      if (!share) return values.get(value.variableId)!
+      if (!share) return calls.at(-1)!.parameters?.get(value.variableId) ?? values.get(value.variableId)!
       share.result ??= get(share.value)
       return share.result
     }
@@ -87,7 +87,7 @@ export function runEntry(program: Program, index: number, { randoms, app, most =
   }
 
   // Loops that are running, for each call.
-  const calls: { from?: Step, loops: { id: string, left: number }[] }[] = [{ loops: [] }]
+  const calls: { from?: Step, loops: { id: string, left: number }[], parameters?: Map<string, Result> }[] = [{ loops: [] }]
 
   function run(step: Step): Link {
     const { action } = step
@@ -96,7 +96,8 @@ export function runEntry(program: Program, index: number, { randoms, app, most =
       return step.next[action.branches.find(({ condition }) => holds(condition, shares))?.id ?? 'else']
     }
     if (action.kind === 'call') {
-      calls.push({ from: step, loops: [] })
+      const parameters = new Map(Object.entries(action.values ?? {}).map(([id, value]) => [id, valueOf(value, new Map())]))
+      calls.push({ from: step, loops: [], parameters })
       return program.functions.find(({ id }) => id === action.functionId)!.entries[action.entry]
     }
     if (action.kind === 'loop') {
@@ -117,7 +118,8 @@ export function runEntry(program: Program, index: number, { randoms, app, most =
     return step.next.out
   }
 
-  const { guard, trigger, first } = program.entries[index]!
+  const { guard, trigger, first, values: starting } = program.entries[index]!
+  calls[0]!.parameters = new Map(Object.entries(starting ?? {}).map(([id, value]) => [id, valueOf(value, new Map())]))
   try {
     const isIn = program.onlyIn?.some(({ exe }) => exe?.text.toLowerCase() === app) ?? true
     if (!isIn || (guard && !holds(guard.condition, new Map(guard.shared.map(({ id, value }) => [id, { value }]))))) return []

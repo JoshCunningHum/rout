@@ -104,7 +104,7 @@ describe('what a script logs', () => {
 
   it('has the node of each step, and the message of a Log node', () => {
     for (const { id } of nodes) expect(about).toContain(`node: "${id}"`)
-    expect(about).toContain('level: "warning", message: (this) => ')
+    expect(about).toContain('level: "warning", message: (this, flow) => ')
     expect(about).toContain('ways: Map("s5", "Found", "", "Not found")')
   })
 

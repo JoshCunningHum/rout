@@ -104,6 +104,18 @@ vars.tint := "#ff8800"` }],
   ]
 }), 'Scripts').replace(`class ${classNameOf('Scripts')} {`, 'class ScriptSpace {')
 
+// Two flows in the same function at once. The second one starts while the first one waits.
+const during = (id: string, kind: 'wait' | 'log', change: object): Spec => [id, kind, { ...change, parentId: 'f' }]
+const parameters = translated(programOf([
+  key('one', '<F24>'), key('two', '<F23>'),
+  ['f', 'function', {
+    points: [{ id: 'in', label: 'in', direction: 'in', offset: 50 }],
+    parameters: [{ id: 'name', name: 'name', type: 'text', initial: '' }, { id: 'spot', name: 'spot', type: 'position', initial: position }]
+  }],
+  during('wait', 'wait', { ms: draft('100') }), during('log', 'log', { message: draft('$name + $spot') }),
+  ['first', 'functionCall', { functionId: 'f', values: { name: draft('\'a\''), spot: draft('[3, 4]') } }], ['second', 'functionCall', { functionId: 'f', values: { name: draft('\'b\'') } }]
+], ['one > first', 'two > second', 'f.in > wait', 'wait > log']), 'Parameters').replace(`class ${classNameOf('Parameters')} {`, 'class ParameterSpace {')
+
 // Keys
 
 const NAMED = ['Space', 'lt', 'CR', 'Esc', 'Tab', 'BS', 'Del', 'Insert', 'Home', 'End', 'PageUp', 'PageDown', 'Up', 'Down', 'Left', 'Right']
@@ -127,6 +139,7 @@ const script = `${[
   formulas,
   triggers,
   scripts,
+  parameters,
   ...flows.map(flow => flow.code),
   RUNTIME
 ].join('\n\n')}\n`

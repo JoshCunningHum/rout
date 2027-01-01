@@ -89,7 +89,12 @@ class SelfTest {
       SelfTest.Expect(one.name ": mistakes", SelfTest.problems.Length, one.mistakes)
     }
     SelfTest.problems := []
+    SelfTest.Later(30, () => SelfTest.StartParameter(2))
+    SelfTest.StartParameter(1)
+    SelfTest.Expect("Two flows in a function have their own values", Trim(ParameterSpace.v_trace), "b(1, 2) a(3, 4)")
   }
+
+  static StartParameter(index) => RoutFlow({ space: ParameterSpace, trigger: ParameterSpace.triggers[index], isRunning: false }).Run()
 
   static Waits() {
     for ms in [1, 5, 40, 250] {

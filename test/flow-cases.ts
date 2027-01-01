@@ -38,6 +38,15 @@ export interface FlowCase {
   endsWithMistake?: boolean
 }
 
+// A function with a parameter of each of these, as `$name`.
+const withParameters = (id: string, parameters: Record<string, number | string>): Spec => [id, 'function', {
+  points: [point('in', 'in'), point('out', 'out')],
+  parameters: Object.entries(parameters).map(([name, initial]) => ({ id: `${id}.${name}`, name, type: typeof initial === 'string' ? 'text' : 'number', initial }))
+}]
+const call = (id: string, functionId: string, values: Record<string, string> = {}, rest = {}): Spec =>
+  [id, 'functionCall', { functionId, values: Object.fromEntries(Object.entries(values).map(([name, text]) => [`${functionId}.${name}`, draft(text)])), ...rest }]
+const logIn = (id: string, parentId: string, text: string): Spec => [id, 'log', { message: draft(text), parentId }]
+
 const key: Spec = ['k', 'triggerKey', { keys: '<F24>' }]
 
 export const FLOW_CASES: FlowCase[] = [
@@ -89,6 +98,35 @@ export const FLOW_CASES: FlowCase[] = [
       ['c1', 'functionCall', { functionId: 'f' }], ['c2', 'functionCall', { functionId: 'f' }], log('a'), log('b'), log('c')
     ],
     wires: ['k > c1', 'f.in > i', 'i.r0 > p', 'p > f.o1', 'i.else > f.o2', 'c1.o1 > a', 'c1.o2 > c', 'a > c2', 'c2.o2 > b', 'c2.o1 > c'], logs: 'a b'
+  },
+  {
+    name: 'each call gives its own values, or none for the starting ones',
+    specs: [key, withParameters('f', { text: 'start', number: 7 }), logIn('a', 'f', '$text + $number'), call('c1', 'f', { text: '\'x\'', number: '$n + 1' }), call('c2', 'f', { text: '\'y\'' }), call('c3', 'f')],
+    wires: ['k > c1', 'f.in > a', 'a > f.out', 'c1 > c2', 'c2 > c3'], logs: 'x1 y7 start7'
+  },
+  {
+    name: 'a function gives its parameter on, and still has its own after that',
+    specs: [
+      key, withParameters('f', { value: 0 }), withParameters('g', { value: 0 }), call('inner', 'g', { value: '$value * 10' }, { parentId: 'f' }),
+      logIn('a', 'f', '$value'), logIn('b', 'g', '$value'), call('c1', 'f', { value: '$n + 1' }), call('c2', 'f', { value: '2' })
+    ],
+    wires: ['k > c1', 'f.in > inner', 'inner > a', 'a > f.out', 'g.in > b', 'b > g.out', 'c1 > c2'], logs: '10 1 20 2'
+  },
+  {
+    name: 'a parameter that is the same in every call',
+    specs: [
+      key, withParameters('f', { value: 0 }), withParameters('g', { value: 0 }), call('inner', 'g', { value: '$value' }, { parentId: 'f' }),
+      logIn('b', 'g', '$value'), call('c1', 'f', { value: '3' }), call('c2', 'f', { value: '3' })
+    ],
+    wires: ['k > c1', 'f.in > inner', 'inner > f.out', 'g.in > b', 'b > g.out', 'c1 > c2'], logs: '3 3'
+  },
+  {
+    name: 'a trigger in a function has the starting values',
+    specs: [
+      ['k', 'triggerKey', { keys: '<F24>', parentId: 'f' }], ['i', 'if', { ...rows('$value == 5'), parentId: 'f' }], withParameters('f', { value: 5 }), logIn('a', 'f', '$value'),
+      ['j', 'triggerKey', { keys: '<F23>' }], call('c1', 'f', { value: '6' })
+    ],
+    wires: ['i.r0 > k', 'k > a', 'f.in > a', 'a > f.out', 'j > c1'], logs: '5'
   },
   {
     name: 'a mistake ends the flow',
