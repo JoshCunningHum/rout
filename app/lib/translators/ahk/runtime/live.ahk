@@ -81,7 +81,7 @@ class RoutLive {
       note := about.saves (about.HasOwnProp("value") ? " = " RoutValue.Text(space.%about.value%) : " changed")
     if note = "" && about.HasOwnProp("ways")
       note := about.ways.Get(next, "")
-    RoutLive.Log("step", flow.hasFailed ? "warning" : "info", flow, about, ms, note)
+    RoutLive.Log(about.HasOwnProp("isCall") ? "call" : "step", flow.hasFailed ? "warning" : "info", flow, about, ms, note)
   }
 
   ; Slow mode. It's read after every node, so it can change while a flow runs.
@@ -95,10 +95,12 @@ class RoutLive {
       flow.Wait(Integer(ms))
   }
 
+  ; What a flow does is as deep as the calls around it, and its start and end never are.
   static Log(kind, level, flow, about, ms, text) {
+    depth := flow && kind != "start" && kind != "end" ? flow.depth : 0
     text := StrReplace(StrReplace(SubStr(text, 1, 2000), "\", "\\"), "`r")
     node := about ? about.node : "-"
-    RoutLive.Say("log " kind " " level " " (flow ? flow.number : 0) " " node " " Round(ms) " " StrReplace(text, "`n", "\n"))
+    RoutLive.Say("log " kind " " level " " (flow ? flow.number : 0) " " depth " " node " " Round(ms) " " StrReplace(text, "`n", "\n"))
   }
 
   ; routd stops all the others, and starts everything again after the next press.

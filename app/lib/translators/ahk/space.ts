@@ -171,7 +171,7 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
   const aboutLines = [
     `${classNameOf(space.id)}.about := Map()`,
     ...program.entries.map(({ trigger }, index) => aboutLine(`t${index + 1}`, trigger.id)),
-    ...program.steps.map(step => aboutLine(steps.get(step.id)!, step.nodeIds[0]!, [...waysOf(step), ...savedIn(step.action), ...messageOf(step.action)]))
+    ...program.steps.map(step => aboutLine(steps.get(step.id)!, step.nodeIds[0]!, [...(step.action.kind === 'call' ? ['isCall: true'] : []), ...waysOf(step), ...savedIn(step.action), ...messageOf(step.action)]))
   ]
 
   const lines = [

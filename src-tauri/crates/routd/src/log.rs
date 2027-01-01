@@ -21,12 +21,14 @@ pub struct Line {
     pub number: u64,
     /// In ms since 1970.
     pub at: u64,
-    /// `space`, `start`, `step`, `message` or `end`.
+    /// `space`, `start`, `step`, `call`, `message` or `end`.
     pub kind: String,
     /// `info`, `warning` or `error`.
     pub level: String,
     /// 0 when it isn't about one.
     pub flow: u64,
+    /// How many calls it's in.
+    pub depth: u64,
     pub node: Option<String>,
     /// How long it took.
     pub ms: u64,
@@ -67,28 +69,28 @@ pub struct Logs {
 impl Logs {
     /// About the space itself.
     pub fn say(&self, id: &str, level: &str, text: &str) {
-        self.add(id, "space", level, 0, None, 0, text.to_string());
+        self.add(id, "space", level, (0, 0), None, 0, text.to_string());
     }
 
-    /// What a script wrote: `KIND LEVEL FLOW NODE MS TEXT`, with `\n` for a line break and `\\` for a backslash.
+    /// What a script wrote: `KIND LEVEL FLOW DEPTH NODE MS TEXT`, with `\n` for a line break and `\\` for a backslash.
     pub fn hear(&self, id: &str, line: &str) {
-        let mut parts = line.splitn(6, ' ');
+        let mut parts = line.splitn(7, ' ');
         let mut next = || parts.next();
-        let (Some(kind), Some(level), Some(flow), Some(node), Some(ms)) =
-            (next(), next(), next(), next(), next())
+        let (Some(kind), Some(level), Some(flow), Some(depth), Some(node), Some(ms)) =
+            (next(), next(), next(), next(), next(), next())
         else {
             return;
         };
         let text = next().unwrap_or_default();
         // A script node can print something that only looks like it.
-        let (Ok(flow), Ok(ms)) = (flow.parse(), ms.parse()) else {
+        let (Ok(flow), Ok(depth), Ok(ms)) = (flow.parse(), depth.parse(), ms.parse()) else {
             return;
         };
-        let is_known = ["space", "start", "step", "message", "end"].contains(&kind)
+        let is_known = ["space", "start", "step", "call", "message", "end"].contains(&kind)
             && ["info", "warning", "error"].contains(&level);
         if is_known {
             let node = (node != "-").then(|| node.to_string());
-            self.add(id, kind, level, flow, node, ms, plain(text));
+            self.add(id, kind, level, (flow, depth), node, ms, plain(text));
         }
     }
 
@@ -98,7 +100,7 @@ impl Logs {
         id: &str,
         kind: &str,
         level: &str,
-        flow: u64,
+        (flow, depth): (u64, u64),
         node: Option<String>,
         ms: u64,
         mut text: String,
@@ -119,6 +121,7 @@ impl Logs {
             kind: kind.to_string(),
             level: level.to_string(),
             flow,
+            depth,
             node,
             ms,
             text,
@@ -219,21 +222,22 @@ mod tests {
     #[test]
     fn reads_what_a_script_says() {
         let logs = Logs::default();
-        logs.hear("a", "step warning 3 node-1 12 C:\\\\new\\nline two");
-        logs.hear("a", "end info 3 - 40 ");
+        logs.hear("a", "step warning 3 2 node-1 12 C:\\\\new\\nline two");
+        logs.hear("a", "end info 3 0 - 40 ");
         for other in [
             "",
             "step",
-            "step info x - 1 a",
-            "step loud 1 - 1 a",
-            "other info 1 - 1 a",
+            "step info x 0 - 1 a",
+            "step info 1 x - 1 a",
+            "step loud 1 0 - 1 a",
+            "other info 1 0 - 1 a",
         ] {
             logs.hear("a", other);
         }
         let lines = logs.next("a", &mut None, NO_TIME).unwrap().lines;
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0].text, "C:\\new\nline two");
-        assert_eq!((lines[0].flow, lines[0].ms), (3, 12));
+        assert_eq!((lines[0].flow, lines[0].depth, lines[0].ms), (3, 2, 12));
         assert_eq!(lines[0].node.as_deref(), Some("node-1"));
         assert_eq!(
             (lines[1].node.as_deref(), lines[1].text.as_str()),

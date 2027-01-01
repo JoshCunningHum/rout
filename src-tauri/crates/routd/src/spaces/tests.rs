@@ -135,7 +135,7 @@ mod running {
             let lines = batch.lines.into_iter().map(|line| line.text);
             lines.collect::<Vec<_>>().join(", ")
         };
-        let logs = format!("echo log step info 1 n 5 Found\n{WAITS}");
+        let logs = format!("echo log step info 1 0 n 5 Found\n{WAITS}");
         write("a6", "1", &logs);
         spaces.run("a6", "1").unwrap();
         write("a6", "2", WAITS);

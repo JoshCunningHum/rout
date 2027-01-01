@@ -11,6 +11,8 @@ class RoutFlow {
     ; What the step has to say in the log, and whether something in it went wrong.
     this.note := ""
     this.hasFailed := false
+    ; How many calls the step is in.
+    this.depth := 0
     ; Where each exit of a function goes on, and the loops that are running, for each call.
     this.calls := [{ exits: Map(), loops: [] }]
   }
@@ -44,6 +46,7 @@ class RoutFlow {
       return this.calls.Pop().exits.Get(SubStr(link, 6), "")
     }
     this.step := link
+    this.depth := this.calls.Length - 1
     this.note := ""
     this.hasFailed := false
     from := Rout.Ticks()
