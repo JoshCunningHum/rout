@@ -48,20 +48,23 @@ const smallest = computed(() => canvas.smallestGroup(node.value.id))
         class="truncate"
         data-title
       >{{ nodeTitle(node) }}</span>
+      <UIcon
+        v-if="!node.enabled"
+        name="i-lucide-power-off"
+        class="ms-auto size-3.5 shrink-0"
+      />
       <UTooltip
         v-if="node.kind === 'function' && node.parameters?.length"
+        :delay-duration="0"
         :content="{ side: 'top' }"
         :ui="{ content: 'h-auto max-w-80 p-3' }"
       >
-        <UBadge
-          :label="String(node.parameters.length)"
-          color="neutral"
-          variant="soft"
-          size="sm"
-          class="shrink-0 tabular-nums"
+        <span
+          class="grid size-6 shrink-0 place-items-center rounded-full bg-(--group-color) text-[13px]/none font-semibold text-inverted tabular-nums"
+          :class="{ 'ms-auto': node.enabled }"
           :aria-label="`${node.parameters.length} ${node.parameters.length === 1 ? 'parameter' : 'parameters'}`"
           data-parameters
-        />
+        >{{ node.parameters.length }}</span>
         <template #content>
           <div class="w-64 space-y-2">
             <h3 class="text-[13px]/4.5 font-medium text-default">
@@ -71,11 +74,6 @@ const smallest = computed(() => canvas.smallestGroup(node.value.id))
           </div>
         </template>
       </UTooltip>
-      <UIcon
-        v-if="!node.enabled"
-        name="i-lucide-power-off"
-        class="ms-auto size-3.5 shrink-0"
-      />
     </div>
   </div>
   <CanvasNodeActions
