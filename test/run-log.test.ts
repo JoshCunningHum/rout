@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createNode } from '~/lib/nodes/registry'
 import { draft } from '~/lib/nodes/values'
-import { addBatch, describe as describeLine, resultOf, visibleRows, type LogLine } from '~/lib/run-log'
+import { addBatch, describe as describeLine, durationOf, resultOf, tookOf, visibleRows, type LogLine } from '~/lib/run-log'
 import { emptyGraph } from '~/lib/spaces/store'
 import { liveScript, scriptOf, standaloneScript } from '~/lib/translators/space-script'
 import type { CanvasNode, NodeKind, Variable } from '~/types/space'
@@ -23,8 +23,22 @@ describe('the list', () => {
   it('says what happened', () => {
     expect(resultOf(line(1, { kind: 'end' }))).toBe('The flow ended')
     expect(resultOf(line(1, { kind: 'end', level: 'error', text: 'Oh no' }))).toBe('Oh no')
-    expect(describeLine(line(1, { level: 'warning', flow: 7, ms: 1500 }), 'Look')).toMatch(/^\d\d:00:00\.000 {2}#7 {2}WARNING {2}Look {2}Found {2}\(1\.5 s\)$/)
+    expect(describeLine({ line: line(1, { level: 'warning', flow: 7, ms: 1500 }) }, 'Look')).toMatch(/^\d\d:00:00\.000 {2}1\.50s {3}#7 {2}WARNING {2}Look {2}Found$/)
   })
+})
+
+describe('how long it took', () => {
+  it.each([
+    [0, '   0ms'], [12, '  12ms'], [999, ' 999ms'], [1000, '1.00s '], [9994, '9.99s '], [9999, '10.0s '], [12_340, '12.3s '],
+    [60_000, '1.00m '], [754_000, '12.6m '], [7_200_000, ' 120m '], [6e9, '9999m ']
+  ])('%i ms is "%s"', (ms, text) => expect(durationOf(ms)).toBe(text))
+
+  it('is everything inside for a call, also while it is closed', () => {
+    const lines = [line(1, { kind: 'call', at: 1000, ms: 1 }), line(2, { depth: 1, at: 1500, ms: 500 }), line(3, { depth: 1, at: 3000, ms: 20 }), line(4, { at: 9000, ms: 40 })]
+    for (const isClosed of [true, false]) expect(visibleRows(lines, () => isClosed).map(tookOf).filter((_, index, all) => index === 0 || index === all.length - 1)).toEqual(['2.00s ', '  40ms'])
+  })
+
+  it('is empty for what takes no time', () => expect(tookOf({ line: line(1, { kind: 'start' }) })).toBe(''))
 })
 
 describe('calls of functions', () => {
@@ -63,7 +77,7 @@ describe('calls of functions', () => {
   })
 
   it('indents what is copied', () => {
-    expect(describeLine(line(1, { depth: 2 }), 'Look', true)).toMatch(/#1 {6}Look {2}Found$/)
+    expect(describeLine({ line: line(1, { depth: 2 }) }, 'Look', true)).toMatch(/#1 {6}Look {2}Found$/)
   })
 })
 
