@@ -81,8 +81,8 @@ The buttons at a coordinate field hide rout, freeze every screen as a picture, a
 it. The picture can also be taken with the [capture key](./settings.md#detection), or of a single window. Pictures only stay
 in memory while picking, since a screen can show private things.
 
-The one exception is a position picked on a single window, for a node that [shows it as an icon](./node-structure.md#what-a-node-shows).
-That picture is saved as a [screenshot](./storage.md#screenshots), and hovering the icon shows the point on it. Picking again replaces it.
+The one exception is a position that is measured from a window, for a node that [shows it as an icon](./node-structure.md#what-a-node-shows).
+Only that window is cut out of the screen, with anything that was in front of it. That picture is saved as a [screenshot](./storage.md#screenshots), and hovering the icon shows the point on it. Picking again replaces it.
 Scripts never have it, but exported files do.
 
 The window under the point is what it's measured from, unless the bar at the bottom says Screen or Desktop. An area belongs
