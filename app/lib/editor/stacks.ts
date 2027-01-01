@@ -38,24 +38,38 @@ export function stackOf(id: string, { above, below }: StackLinks): string[] {
   return [...ids]
 }
 
-const hasInput = (node: CanvasNode) => nodeInputs(node).length === 1
+// The points of a call come from its function, which is in the context.
+const hasInput = (node: CanvasNode, context: SummaryContext) => nodeInputs(node, context).length === 1
 // A trigger does have an input, for guards, but starts its stack.
-const goesBelow = (node: CanvasNode) => hasInput(node) && definitionOf(node.kind).category !== 'trigger'
-const hasOutput = (node: CanvasNode) => nodeOutputs(node).length === 1
+const goesBelow = (node: CanvasNode, context: SummaryContext) => hasInput(node, context) && definitionOf(node.kind).category !== 'trigger'
+const hasOutput = (node: CanvasNode, context: SummaryContext) => nodeOutputs(node, context).length === 1
 
-// Nodes with several outputs, comments, functions and calls stay loose.
-export function canStack(node: CanvasNode): boolean {
-  return node.kind !== 'function' && node.kind !== 'functionCall' && nodeOutputs(node).length <= 1 && (hasInput(node) || hasOutput(node))
+// Nodes with several outputs, comments and functions stay loose. So does a call, unless its function has one input and one output.
+export function canStack(node: CanvasNode, context: SummaryContext): boolean {
+  if (node.kind === 'function') return false
+  if (node.kind === 'functionCall') return hasInput(node, context) && hasOutput(node, context)
+  return nodeOutputs(node, context).length <= 1 && (hasInput(node, context) || hasOutput(node, context))
+}
+
+// Takes calls out of their stacks when their function got other points. The wires stay.
+export function splitCalls(nodes: Nodes, edges: Map<string, GraphEdge>, context: SummaryContext) {
+  const isLoose = (id: string) => {
+    const node = nodes.get(id)
+    return node?.kind === 'functionCall' && !canStack(node, context)
+  }
+  for (const { stacked, ...edge } of edges.values()) {
+    if (stacked && (isLoose(edge.source) || isLoose(edge.target))) edges.set(edge.id, edge)
+  }
 }
 
 // `ids` is the whole dropped stack, from top to bottom.
-export function canDrop(ids: string[], { upper, lower }: Seam, nodes: Nodes): boolean {
+export function canDrop(ids: string[], { upper, lower }: Seam, nodes: Nodes, context: SummaryContext): boolean {
   const joins = [...(upper ? [[upper, ids[0]]] : []), ...(lower ? [[ids.at(-1), lower]] : [])]
   return joins.length > 0 && joins.every(([from, to]) => {
     const [source, target] = [nodes.get(from ?? ''), nodes.get(to ?? '')]
     return !!source && !!target
       && !(ids.includes(source.id) && ids.includes(target.id))
-      && canStack(source) && canStack(target) && hasOutput(source) && goesBelow(target)
+      && canStack(source, context) && canStack(target, context) && hasOutput(source, context) && goesBelow(target, context)
   })
 }
 
@@ -115,7 +129,7 @@ export function findSeam(dragged: Box, mouseY: number, stacks: (Box & { id: stri
 
 // The wires after dropping the stack `ids`. The dropped stack takes over the target's wires, which then
 // replace its own. In between, all of its own wires go.
-export function dropChanges(ids: string[], { upper, lower }: Seam, nodes: Nodes, edges: Edges): Change[] {
+export function dropChanges(ids: string[], { upper, lower }: Seam, nodes: Nodes, edges: Edges, context: SummaryContext): Change[] {
   const first = nodes.get(ids[0]!)!
   const last = nodes.get(ids.at(-1)!)!
   const all = [...edges.values()]
@@ -131,9 +145,9 @@ export function dropChanges(ids: string[], { upper, lower }: Seam, nodes: Nodes,
     after.set(id, {
       id,
       source: source.id,
-      sourceHandle: nodeOutputs(source)[0]!.id,
+      sourceHandle: nodeOutputs(source, context)[0]!.id,
       target: target.id,
-      targetHandle: nodeInputs(target)[0]!.id,
+      targetHandle: nodeInputs(target, context)[0]!.id,
       stacked: true
     })
   }
@@ -147,16 +161,16 @@ export function dropChanges(ids: string[], { upper, lower }: Seam, nodes: Nodes,
     const taken = into(lower).filter(edge => edge.source !== last.id)
     if (taken.length) drop(into(first.id))
     drop(taken)
-    if (hasInput(first)) {
-      const targetHandle = nodeInputs(first)[0]!.id
+    if (hasInput(first, context)) {
+      const targetHandle = nodeInputs(first, context)[0]!.id
       taken.forEach(edge => after.set(edge.id, { ...edge, target: first.id, targetHandle }))
     }
   } else if (upper) {
     const taken = outOf(upper).filter(edge => edge.target !== first.id)
     if (taken.length) drop(outOf(last.id))
     drop(taken)
-    if (hasOutput(last)) {
-      const sourceHandle = nodeOutputs(last)[0]!.id
+    if (hasOutput(last, context)) {
+      const sourceHandle = nodeOutputs(last, context)[0]!.id
       taken.forEach(edge => after.set(edge.id, { ...edge, source: last.id, sourceHandle }))
     }
   }

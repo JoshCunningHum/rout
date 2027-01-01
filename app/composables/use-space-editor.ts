@@ -5,7 +5,7 @@ import { cloneFragment, pickFragment, type Fragment } from '~/lib/editor/clipboa
 import { canBeFunction, canJoin, canWire, functionOf, newPoint, outerPorts, routeWires } from '~/lib/editor/functions'
 import { boundsOf, groupBoxes, groupsAround, inGroup, isBox, isWithin, moveOutside, nodeBox, outermost, sharedGroup, withContents } from '~/lib/editor/groups'
 import { HISTORY_LIMIT, invert, mergeChanges, type Change, type HistoryEntry } from '~/lib/editor/history'
-import { canDrop, drawnPositions, dropChanges, nodeHeight, stackLinks, stackOf, type Box, type Seam } from '~/lib/editor/stacks'
+import { canDrop, drawnPositions, dropChanges, nodeHeight, splitCalls, stackLinks, stackOf, type Box, type Seam } from '~/lib/editor/stacks'
 import { withPlainCases } from '~/lib/nodes/conditions'
 import { createNode, nodeInputs, nodeOutputs, nodeTitle, type SummaryContext } from '~/lib/nodes/registry'
 import { variableProblems } from '~/lib/nodes/validation'
@@ -199,7 +199,8 @@ export function useSpaceEditor(graph: SpaceGraph, {
 
   function commit(label: string, changes: Change[], { mergeKey, mergeWithin = Infinity }: CommitOptions = {}) {
     if (!changes.length) return
-    changes = settleFunctions(dropEmptyGroups(placeSplits(changes)))
+    // Settling can split stacks too.
+    changes = placeSplits(settleFunctions(dropEmptyGroups(placeSplits(changes))))
     if (!changes.length) return
     apply(changes)
 
@@ -311,6 +312,7 @@ export function useSpaceEditor(graph: SpaceGraph, {
       const { y, height } = layout.boxes.get(functionId)!
       return shareOf(layout.at.get(nodeId)!.y + NODE_SIZE.title / 2 - y, height)
     })
+    splitCalls(nodes, edges, { ...summaryContext, functionOf: id => functionOf(id, nodes) })
 
     const diff = <Target extends 'node' | 'edge', Item>(target: Target, before: ReadonlyMap<string, Item>, after: ReadonlyMap<string, Item>) =>
       [...new Set([...before.keys(), ...after.keys()])]
@@ -514,13 +516,13 @@ export function useSpaceEditor(graph: SpaceGraph, {
   // group stays in there.
   function canStackAt(id: string, seam: Seam): boolean {
     const target = state.nodes.get(seam.upper ?? seam.lower ?? '')
-    return isWithin(target?.parentId, state.nodes.get(id)?.parentId, state.nodes) && canDrop(stackOf(id, links.value), seam, state.nodes)
+    return isWithin(target?.parentId, state.nodes.get(id)?.parentId, state.nodes) && canDrop(stackOf(id, links.value), seam, state.nodes, summaryContext)
   }
 
   function stack(id: string, seam: Seam) {
     if (!canStackAt(id, seam)) return
     const nodes = existing(stackOf(id, links.value))
-    const changes = dropChanges(nodes.map(node => node.id), seam, state.nodes, state.edges)
+    const changes = dropChanges(nodes.map(node => node.id), seam, state.nodes, state.edges, summaryContext)
     // It joins the group of the stack it lands on.
     const { parentId } = state.nodes.get(seam.upper ?? seam.lower!)!
     const joined = nodes.map(node => node.parentId === parentId ? node : inGroup(node, parentId))
