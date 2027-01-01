@@ -24,7 +24,7 @@ import { FORM_GAP, FORM_MARGIN, GRID, NODE_SIZE } from '~/constants/nodes'
 import { edgePointer } from '~/lib/editor/offscreen'
 import { callable, canBeFunction, canJoin, functionFor, scopeOf } from '~/lib/editor/functions'
 import { groupAt, groupBoxes, groupsAround, isBox, isOn, isWithin, outermost, withContents } from '~/lib/editor/groups'
-import { findSeam, nodeHeight, stackOf, type Box, type Seam } from '~/lib/editor/stacks'
+import { findSeam, hiddenPoints, nodeHeight, stackOf, type Box, type Seam } from '~/lib/editor/stacks'
 import { fragmentFromText, fragmentToText, type Fragment } from '~/lib/editor/clipboard'
 import { startingTriggers } from '~/lib/editor/triggers'
 import { wirePath } from '~/lib/editor/wires'
@@ -94,7 +94,7 @@ function sync() {
 
 function toneOf({ source, sourceHandle }: GraphEdge) {
   const node = props.editor.nodes.get(source)
-  return node && nodeOutputs(node).find(({ id }) => id === sourceHandle)?.tone
+  return node && nodeOutputs(node, props.editor.summaryContext).find(({ id }) => id === sourceHandle)?.tone
 }
 
 // In sync, so nodes that were just added can be selected right after.
@@ -457,6 +457,7 @@ function onConnectEnd({ event, connectionState: { fromHandle, toHandle, isValid 
   const { clientX: x, clientY: y } = 'changedTouches' in event ? event.changedTouches[0]! : event
   const border = borderAt(flow.screenToFlowPosition({ x, y }), from)
   if (border) return props.editor.addPoint(border.id, border.direction, border.offset, from)
+  if (from.type === 'target' && setEntry(from, { x, y })) return
   // On the empty canvas, a new wire adds a node to end it on.
   if (isEmptyAt(x, y)) openAddMenu({ x, y }, from)
 }
@@ -480,6 +481,57 @@ function borderAt({ x, y }: { x: number, y: number }, from: WireEnd) {
   }
 }
 
+// An input dropped on the top of its own node, in a stack, is where the node above comes in from then on.
+function setEntry({ nodeId, handleId }: WireEnd, at: { x: number, y: number }) {
+  const edge = props.editor.links.above.get(nodeId)
+  const top = props.editor.positions.get(nodeId)
+  const { x, y } = flow.screenToFlowPosition(at)
+  if (!edge || !top || x < top.x || x > top.x + NODE_SIZE.width || Math.abs(y - top.y) > NODE_SIZE.title / 2) return false
+  props.editor.connect({ ...edge, targetHandle: handleId }, edge.id)
+  return true
+}
+
+// Dragging the dashed line inside a stacked node moves that end of it to another point. The other end stays where the two
+// nodes meet. Dropped anywhere else, it goes back.
+
+const movingLine = shallowRef<string | null>(null)
+// On the canvas, with the point it would go to.
+const movedLine = shallowRef<{ from: { x: number, y: number }, to: { x: number, y: number }, isOn: boolean } | null>(null)
+
+function onLinePress(press: PointerEvent, edgeId: string, end: 'source' | 'target') {
+  const edge = props.editor.edges.get(edgeId)
+  const seam = edge && props.editor.positions.get(edge.target)
+  if (press.button !== 0 || pickingFor.value || !edge || !seam) return
+  const from = { x: seam.x + NODE_SIZE.width / 2, y: seam.y }
+  let found: Connection | null = null
+
+  const stops = [
+    useEventListener(window, 'pointermove', (event) => {
+      if (!movingLine.value && Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) < WIRE_DRAG) return
+      movingLine.value = edgeId
+      const points = [...wrapper.value!.querySelectorAll<HTMLElement>(`.vue-flow__handle.${end}`)].flatMap((point) => {
+        const { nodeid: id, handleid: handle } = point.dataset
+        const distance = distanceTo(point, event)
+        if (!id || !handle || distance > CONNECTION_RADIUS) return []
+        const connection: Connection = { ...edge, [end]: id, [`${end}Handle`]: handle }
+        return props.editor.canConnect(connection, edgeId) ? [{ point, connection, distance }] : []
+      })
+      const best = points.sort((a, b) => a.distance - b.distance)[0]
+      found = best?.connection ?? null
+      const box = best?.point.getBoundingClientRect()
+      const to = box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : { x: event.clientX, y: event.clientY }
+      movedLine.value = { from, to: flow.screenToFlowPosition(to), isOn: !!best }
+    }),
+    useEventListener(window, ['pointerup', 'pointercancel', 'blur'], (event) => {
+      stops.forEach(stop => stop())
+      const isDropped = event.type === 'pointerup' && movingLine.value
+      movingLine.value = null
+      movedLine.value = null
+      if (isDropped && found) props.editor.connect(found, edgeId)
+    })
+  ]
+}
+
 function isEmptyAt(x: number, y: number) {
   const under = document.elementFromPoint(x, y)
   return !!under?.closest('.vue-flow') && !under.closest('.vue-flow__node:not(.vue-flow__node-groupBox), .vue-flow__panel')
@@ -496,6 +548,8 @@ let placing = false
 
 // A click often moves the mouse a little. A wire that barely moved is left alone.
 const WIRE_DRAG = 8
+// How close to a point a wire has to be dropped. In px on the screen.
+const CONNECTION_RADIUS = 40
 
 function pointOf(edge: Connection, end: 'source' | 'target') {
   const node = wrapper.value?.querySelector(`.vue-flow__node[data-id="${CSS.escape(edge[end])}"]`)
@@ -871,7 +925,19 @@ provide(CanvasKey, {
   },
   stackEdges(id) {
     const key = id.replace(STAND_IN, '')
-    return { above: props.editor.links.above.get(key), below: props.editor.links.below.get(key) }
+    const { nodes, links, edges, summaryContext } = props.editor
+    const node = nodes.get(key)
+    return {
+      above: links.above.get(key),
+      below: links.below.get(key),
+      hidden: node ? hiddenPoints(node, links, edges, summaryContext) : { input: false, output: false }
+    }
+  },
+  moveLine: onLinePress,
+  movingLine,
+  toneOf(id) {
+    const edge = props.editor.edges.get(id)
+    return edge && toneOf(edge)
   },
   breakStack: id => props.editor.breakStack(id),
   nodeBoxes,
@@ -1292,7 +1358,7 @@ function minimapColor(node: { data: Record<string, unknown> }) {
         :delete-key-code="null"
         :pan-activation-key-code="null"
         :connect-on-click="false"
-        :connection-radius="40"
+        :connection-radius="CONNECTION_RADIUS"
         :disable-keyboard-a11y="true"
         :nodes-focusable="false"
         :edges-focusable="false"
@@ -1341,6 +1407,28 @@ function minimapColor(node: { data: Record<string, unknown> }) {
         }"
         data-ghost
       />
+
+      <svg
+        v-if="movedLine"
+        class="pointer-events-none absolute top-0 left-0 z-10 size-px origin-top-left overflow-visible"
+        :style="{ transform: `translate(${flow.viewport.value.x}px, ${flow.viewport.value.y}px) scale(${flow.viewport.value.zoom})` }"
+        data-moved-line
+      >
+        <path
+          :d="`M${movedLine.from.x} ${movedLine.from.y}V${movedLine.to.y}H${movedLine.to.x}`"
+          fill="none"
+          stroke="white"
+          stroke-width="1.5"
+          stroke-dasharray="5 4"
+        />
+        <circle
+          v-if="movedLine.isOn"
+          :cx="movedLine.to.x"
+          :cy="movedLine.to.y"
+          r="5"
+          fill="white"
+        />
+      </svg>
 
       <p
         v-if="!editor.nodes.size && !addMenu"

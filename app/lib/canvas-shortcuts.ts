@@ -17,6 +17,8 @@ export const CANVAS_SHORTCUTS: { title: string, items: { label: string, keys: st
       { label: 'Delete', keys: [['delete'], ['backspace']] },
       { label: 'Move by one step, or five', keys: [['arrowup'], ['shift', 'arrowup']] },
       { label: 'Stack nodes', keys: [['Drag onto a node']] },
+      { label: 'Move a stack\'s connection', keys: [['Drag the dashed line']] },
+      { label: 'Use an input for the stack', keys: [['Drag it to the top of its node']] },
       { label: 'Duplicate by dragging', keys: [['alt', 'Drag']] }
     ]
   },

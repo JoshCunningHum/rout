@@ -39,26 +39,21 @@ export function stackOf(id: string, { above, below }: StackLinks): string[] {
 }
 
 // The points of a call come from its function, which is in the context.
-const hasInput = (node: CanvasNode, context: SummaryContext) => nodeInputs(node, context).length === 1
-// A trigger does have an input, for guards, but starts its stack.
-const goesBelow = (node: CanvasNode, context: SummaryContext) => hasInput(node, context) && definitionOf(node.kind).category !== 'trigger'
-const hasOutput = (node: CanvasNode, context: SummaryContext) => nodeOutputs(node, context).length === 1
+const firstInput = (node: CanvasNode, context: SummaryContext) => nodeInputs(node, context)[0]?.id
+const firstOutput = (node: CanvasNode, context: SummaryContext) => nodeOutputs(node, context)[0]?.id
 
-// Nodes with several outputs, comments and functions stay loose. So does a call, unless its function has one input and one output.
-export function canStack(node: CanvasNode, context: SummaryContext): boolean {
-  if (node.kind === 'function') return false
-  if (node.kind === 'functionCall') return hasInput(node, context) && hasOutput(node, context)
-  return nodeOutputs(node, context).length <= 1 && (hasInput(node, context) || hasOutput(node, context))
-}
+// Comments have no points, and those of a function box are on its border.
+const canStack = (node: CanvasNode) => node.kind !== 'function'
+// A trigger does have an input, for guards, but starts its stack. The body of a Loop has to get back to its input.
+const goesBelow = (node: CanvasNode, context: SummaryContext) =>
+  !!firstInput(node, context) && definitionOf(node.kind).category !== 'trigger' && node.kind !== 'loop'
 
-// Takes calls out of their stacks when their function got other points. The wires stay.
-export function splitCalls(nodes: Nodes, edges: Map<string, GraphEdge>, context: SummaryContext) {
-  const isLoose = (id: string) => {
-    const node = nodes.get(id)
-    return node?.kind === 'functionCall' && !canStack(node, context)
-  }
-  for (const { stacked, ...edge } of edges.values()) {
-    if (stacked && (isLoose(edge.source) || isLoose(edge.target))) edges.set(edge.id, edge)
+// Inside a stack, a point is hidden when it's the only one on its side. One that has other wires stays.
+export function hiddenPoints(node: CanvasNode, { above, below }: StackLinks, edges: Edges, context: SummaryContext) {
+  const entry = above.get(node.id)
+  return {
+    input: !!entry && nodeInputs(node, context).length === 1 && ![...edges.values()].some(edge => edge.target === node.id && edge !== entry),
+    output: below.has(node.id) && nodeOutputs(node, context).length === 1
   }
 }
 
@@ -69,7 +64,7 @@ export function canDrop(ids: string[], { upper, lower }: Seam, nodes: Nodes, con
     const [source, target] = [nodes.get(from ?? ''), nodes.get(to ?? '')]
     return !!source && !!target
       && !(ids.includes(source.id) && ids.includes(target.id))
-      && canStack(source, context) && canStack(target, context) && hasOutput(source, context) && goesBelow(target, context)
+      && canStack(source) && canStack(target) && !!firstOutput(source, context) && goesBelow(target, context)
   })
 }
 
@@ -127,56 +122,50 @@ export function findSeam(dragged: Box, mouseY: number, stacks: (Box & { id: stri
   return best
 }
 
-// The wires after dropping the stack `ids`. The dropped stack takes over the target's wires, which then
-// replace its own. In between, all of its own wires go.
+// The wires after dropping the stack `ids`. It's joined at the first output and the first input, and in between two nodes at
+// the points that those were joined at. The dropped stack takes over the target's wires on that point, which then replace
+// its own. In between, its own wires there go. Wires on other points stay.
 export function dropChanges(ids: string[], { upper, lower }: Seam, nodes: Nodes, edges: Edges, context: SummaryContext): Change[] {
   const first = nodes.get(ids[0]!)!
   const last = nodes.get(ids.at(-1)!)!
   const all = [...edges.values()]
   const after = new Map(edges)
 
-  const into = (id: string) => all.filter(edge => edge.target === id)
-  const outOf = (id: string) => all.filter(edge => edge.source === id)
+  const split = upper && lower ? all.find(edge => edge.stacked && edge.source === upper && edge.target === lower) : undefined
+  const input = firstInput(first, context)
+  const output = firstOutput(last, context)
+  const upperOutput = upper && (split?.sourceHandle ?? firstOutput(nodes.get(upper)!, context))
+  const lowerInput = lower && (split?.targetHandle ?? firstInput(nodes.get(lower)!, context))
+
+  const into = (id: string, handle?: string) => all.filter(edge => edge.target === id && edge.targetHandle === handle)
+  const outOf = (id: string, handle?: string) => all.filter(edge => edge.source === id && edge.sourceHandle === handle)
   const drop = (list: GraphEdge[]) => list.forEach(edge => after.delete(edge.id))
 
-  function join(source: CanvasNode, target: CanvasNode) {
-    const wired = all.find(edge => edge.source === source.id && edge.target === target.id)
+  function join(source: string, sourceHandle: string, target: string, targetHandle: string) {
+    const wired = outOf(source, sourceHandle).find(edge => edge.target === target)
     const id = wired?.id ?? crypto.randomUUID()
-    after.set(id, {
-      id,
-      source: source.id,
-      sourceHandle: nodeOutputs(source, context)[0]!.id,
-      target: target.id,
-      targetHandle: nodeInputs(target, context)[0]!.id,
-      stacked: true
-    })
+    after.set(id, { id, source, sourceHandle, target, targetHandle, stacked: true })
   }
 
-  if (upper) drop(into(first.id))
-  if (lower) drop(outOf(last.id))
+  if (upper) drop(into(first.id, input))
+  if (lower) drop(outOf(last.id, output))
 
   if (upper && lower) {
-    drop(outOf(upper))
+    drop(outOf(upper, upperOutput))
   } else if (lower) {
-    const taken = into(lower).filter(edge => edge.source !== last.id)
-    if (taken.length) drop(into(first.id))
+    const taken = into(lower, lowerInput).filter(edge => edge.source !== last.id)
+    if (taken.length) drop(into(first.id, input))
     drop(taken)
-    if (hasInput(first, context)) {
-      const targetHandle = nodeInputs(first, context)[0]!.id
-      taken.forEach(edge => after.set(edge.id, { ...edge, target: first.id, targetHandle }))
-    }
+    if (input) taken.forEach(edge => after.set(edge.id, { ...edge, target: first.id, targetHandle: input }))
   } else if (upper) {
-    const taken = outOf(upper).filter(edge => edge.target !== first.id)
-    if (taken.length) drop(outOf(last.id))
+    const taken = outOf(upper, upperOutput).filter(edge => edge.target !== first.id)
+    if (taken.length) drop(outOf(last.id, output))
     drop(taken)
-    if (hasOutput(last, context)) {
-      const sourceHandle = nodeOutputs(last, context)[0]!.id
-      taken.forEach(edge => after.set(edge.id, { ...edge, source: last.id, sourceHandle }))
-    }
+    if (output) taken.forEach(edge => after.set(edge.id, { ...edge, source: last.id, sourceHandle: output }))
   }
 
-  if (upper) join(nodes.get(upper)!, first)
-  if (lower) join(last, nodes.get(lower)!)
+  if (upper) join(upper, upperOutput!, first.id, input!)
+  if (lower) join(last.id, output!, lower, lowerInput!)
 
   return [...new Set([...edges.keys(), ...after.keys()])]
     .filter(id => edges.get(id) !== after.get(id))

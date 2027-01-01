@@ -5,7 +5,7 @@ import { cloneFragment, pickFragment, type Fragment } from '~/lib/editor/clipboa
 import { canBeFunction, canJoin, canWire, functionOf, newPoint, outerPorts, routeWires } from '~/lib/editor/functions'
 import { boundsOf, groupBoxes, groupsAround, inGroup, isBox, isWithin, moveOutside, nodeBox, outermost, sharedGroup, withContents } from '~/lib/editor/groups'
 import { HISTORY_LIMIT, invert, mergeChanges, type Change, type HistoryEntry } from '~/lib/editor/history'
-import { canDrop, drawnPositions, dropChanges, nodeHeight, splitCalls, stackLinks, stackOf, type Box, type Seam } from '~/lib/editor/stacks'
+import { canDrop, drawnPositions, dropChanges, hiddenPoints, nodeHeight, stackLinks, stackOf, type Box, type Seam } from '~/lib/editor/stacks'
 import { withPlainCases } from '~/lib/nodes/conditions'
 import { createNode, nodeInputs, nodeOutputs, nodeTitle, type SummaryContext } from '~/lib/nodes/registry'
 import { variableProblems } from '~/lib/nodes/validation'
@@ -312,7 +312,6 @@ export function useSpaceEditor(graph: SpaceGraph, {
       const { y, height } = layout.boxes.get(functionId)!
       return shareOf(layout.at.get(nodeId)!.y + NODE_SIZE.title / 2 - y, height)
     })
-    splitCalls(nodes, edges, { ...summaryContext, functionOf: id => functionOf(id, nodes) })
 
     const diff = <Target extends 'node' | 'edge', Item>(target: Target, before: ReadonlyMap<string, Item>, after: ReadonlyMap<string, Item>) =>
       [...new Set([...before.keys(), ...after.keys()])]
@@ -549,29 +548,43 @@ export function useSpaceEditor(graph: SpaceGraph, {
     ])
   }
 
-  // Points inside a stack are hidden, so nothing can be wired to them.
-  function canConnect({ source, sourceHandle, target, targetHandle }: Connection): boolean {
+  const hiddenOn = (node: CanvasNode) => hiddenPoints(node, links.value, state.edges, summaryContext)
+
+  // Nothing can be wired to the points that are hidden in a stack. `edgeId` is the wire that moves, which can be what
+  // hides one.
+  function canConnect({ source, sourceHandle, target, targetHandle }: Connection, edgeId?: string): boolean {
     const from = state.nodes.get(source)
     const to = state.nodes.get(target)
     return !!from && !!to
-      && !links.value.below.has(source)
-      && !links.value.above.has(target)
+      && (links.value.below.get(source)?.id === edgeId || !hiddenOn(from).output)
+      && (links.value.above.get(target)?.id === edgeId || !hiddenOn(to).input)
       && nodeOutputs(from, summaryContext).some(output => output.id === sourceHandle)
       && nodeInputs(to, summaryContext).some(input => input.id === targetHandle)
       && canWire({ id: source, handle: sourceHandle }, { id: target, handle: targetHandle }, state.nodes)
   }
 
   // Wires an output to an input. An output holds one wire, so an older one on it is replaced.
-  // Passing `edgeId` moves that wire instead of adding one.
+  // Passing `edgeId` moves that wire instead of adding one. A stacked one stays stacked between the same two nodes, and
+  // changes places with the wire on its new output. Anywhere else, it splits the stack.
   function connect(connection: Connection, edgeId?: string) {
     const { source, sourceHandle, target, targetHandle } = connection
-    if (!canConnect(connection)) return
+    if (!canConnect(connection, edgeId)) return
 
     const current = edgeId === undefined ? undefined : state.edges.get(edgeId)
     if (edgeId !== undefined && !current) return
 
     const onOutput = [...state.edges.values()].find(edge => edge.source === source && edge.sourceHandle === sourceHandle)
     if (onOutput?.target === target && onOutput.targetHandle === targetHandle && (!current || current === onOutput)) return
+
+    if (current?.stacked && current.source === source && current.target === target) {
+      if (current.sourceHandle === sourceHandle && current.targetHandle === targetHandle) return
+      return commit('Move connection', [
+        { target: 'edge', id: current.id, before: current, after: { ...current, sourceHandle, targetHandle } },
+        ...(onOutput && onOutput !== current
+          ? [{ target: 'edge' as const, id: onOutput.id, before: onOutput, after: { ...onOutput, sourceHandle: current.sourceHandle } }]
+          : [])
+      ])
+    }
 
     const id = current?.id ?? crypto.randomUUID()
     commit(current ? 'Reconnect wire' : 'Connect', [

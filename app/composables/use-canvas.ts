@@ -26,9 +26,14 @@ export interface CanvasContext {
   // The side the buttons below a node are on, which is where its form opens. Null while they're hidden.
   actionsSide: (id: string) => 'left' | 'right' | null
   actionsOf: (id: string) => NodeAction[]
-  // The stacked edges of a node, when something is snapped to its top or bottom.
-  stackEdges: (id: string) => { above?: GraphEdge, below?: GraphEdge }
+  // The stacked edges of a node, when something is snapped to its top or bottom, and whether that hides its points.
+  stackEdges: (id: string) => { above?: GraphEdge, below?: GraphEdge, hidden: { input: boolean, output: boolean } }
   breakStack: (edgeId: string) => void
+  // The dashed line of a stacked edge. Pressing it moves one end to another point, and this is the edge meanwhile.
+  moveLine: (press: PointerEvent, edgeId: string, end: 'source' | 'target') => void
+  movingLine: Readonly<Ref<string | null>>
+  // Whether an edge comes from an output that says if it worked.
+  toneOf: (edgeId: string) => string | undefined
   // Whether it and every group around it is on, and it isn't cut off by a node that is off.
   isOn: (id: string) => boolean
   // The group that gets the dragged nodes when they are dropped.

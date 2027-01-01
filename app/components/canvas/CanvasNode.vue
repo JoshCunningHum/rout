@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Handle, Position, useVueFlow, type NodeProps } from '@xyflow/vue'
 import type { FlowNode } from '~/composables/use-canvas'
+import { NODE_SIZE } from '~/constants/nodes'
 import { namesPoints } from '~/lib/editor/stacks'
 import { definitionOf, nodeInputs, nodeOutputs, nodeTitle } from '~/lib/nodes/registry'
 
@@ -34,9 +35,24 @@ const edges = computed(() => canvas.stackEdges(node.value.id))
 const side = computed(() => props.dragging ? null : canvas.actionsSide(node.value.id))
 const editing = computed(() => canvas.editingId.value === node.value.id)
 
+// Drawn in a stack when there is a choice: which output goes down, and which input it comes in at.
+const ROWS_TOP = NODE_SIZE.title + NODE_SIZE.row / 2
+const lines = computed(() => {
+  const { above, below } = edges.value
+  const lineOf = (end: 'source' | 'target', edgeId: string | undefined, points: typeof inputs.value, handle?: string) => {
+    const index = points.findIndex(({ id }) => id === handle)
+    if (!edgeId || points.length < 2 || index < 0) return []
+    return [{ end, edgeId, label: points[index]!.label, top: ROWS_TOP + (index + (summary.value ? 1 : 0)) * NODE_SIZE.row }]
+  }
+  return [
+    ...lineOf('target', above?.id, inputs.value, above?.targetHandle),
+    ...lineOf('source', below?.id, outputs.value, below?.sourceHandle)
+  ]
+})
+
 // Vue Flow remembers where the points are, and doesn't notice when one is hidden or comes back.
 const { updateNodeInternals } = useVueFlow()
-watch(() => [!!edges.value.above, !!edges.value.below, ...inputs.value.map(({ id }) => id), '', ...outputs.value.map(({ id }) => id)].join(), () => updateNodeInternals([props.id]), { flush: 'post' })
+watch(() => [edges.value.hidden.input, edges.value.hidden.output, ...inputs.value.map(({ id }) => id), '', ...outputs.value.map(({ id }) => id)].join(), () => updateNodeInternals([props.id]), { flush: 'post' })
 
 const breaks = computed(() => props.dragging
   ? []
@@ -50,16 +66,26 @@ const breaks = computed(() => props.dragging
   <div
     class="relative w-50 rounded-lg ring transition-shadow"
     :class="[
-      hasError ? 'bg-(--node-error-bg)' : isCall ? 'bg-[color-mix(in_oklab,var(--node-color)_12%,var(--ui-bg-elevated))]' : 'bg-elevated',
+      'bg-(--node-bg)',
       selected ? 'ring-primary shadow-lg shadow-black/50' : 'ring-default hover:ring-accented',
       { 'rounded-t-none': edges.above, 'rounded-b-none': edges.below, 'rounded-br-none': side === 'right', 'rounded-bl-none': side === 'left' }
     ]"
     :style="{
       '--node-color': color,
+      '--node-bg': hasError ? 'var(--node-error-bg)' : isCall ? 'color-mix(in oklab, var(--node-color) 12%, var(--ui-bg-elevated))' : 'var(--ui-bg-elevated)',
       'boxShadow': isTarget ? '0 0 0 2px var(--node-flow), 0 0 28px 4px color-mix(in oklab, var(--node-flow) 55%, transparent)' : undefined
     }"
   >
-    <div :class="{ 'opacity-35': !on }">
+    <CanvasStackLine
+      v-for="line in lines"
+      :key="line.end"
+      v-bind="line"
+      :class="{ 'opacity-35': !on }"
+    />
+    <div
+      class="pointer-events-none relative *:pointer-events-auto"
+      :class="{ 'opacity-35': !on }"
+    >
       <div class="flex h-10 items-center gap-2 px-3">
         <UIcon
           :name="definition.icon"
@@ -74,7 +100,7 @@ const breaks = computed(() => props.dragging
         />
         <span
           v-else
-          class="truncate text-sm font-medium"
+          class="truncate bg-(--node-bg) text-sm font-medium"
           :class="isCall ? 'text-(--node-color)' : 'text-highlighted'"
           data-title
         >{{ nodeTitle(node, canvas.summaryContext) }}</span>
@@ -104,12 +130,12 @@ const breaks = computed(() => props.dragging
         class="h-5 truncate px-3 font-mono text-xs/5 text-muted"
         :title="summary"
       >
-        {{ summary }}
+        <span class="bg-(--node-bg)">{{ summary }}</span>
       </p>
     </div>
 
     <Handle
-      v-for="input in inputs.length === 1 && !namesPoints(node, 1) && !edges.above ? inputs : []"
+      v-for="input in inputs.length === 1 && !namesPoints(node, 1) && !edges.hidden.input ? inputs : []"
       :id="input.id"
       :key="input.id"
       type="target"
@@ -120,25 +146,25 @@ const breaks = computed(() => props.dragging
     <div
       v-for="({ input, output }, index) in rows"
       :key="index"
-      class="relative flex h-5 justify-between gap-2 px-3 text-xs/5"
+      class="pointer-events-none relative flex h-5 justify-between gap-2 px-3 text-xs/5 *:pointer-events-auto"
       :class="isCall ? 'text-(--node-color)' : 'text-muted'"
     >
       <span
-        class="truncate"
+        class="truncate bg-(--node-bg)"
         :class="{ 'opacity-35': !on }"
       >{{ input?.label }}</span>
       <span
-        class="truncate"
+        class="truncate bg-(--node-bg)"
         :class="{ 'opacity-35': !on }"
       >{{ output?.label }}</span>
       <Handle
-        v-if="input && !edges.above"
+        v-if="input && !edges.hidden.input"
         :id="input.id"
         type="target"
         :position="Position.Left"
       />
       <Handle
-        v-if="output && !edges.below"
+        v-if="output && !edges.hidden.output"
         :id="output.id"
         type="source"
         :position="Position.Right"
@@ -146,7 +172,7 @@ const breaks = computed(() => props.dragging
       />
     </div>
     <Handle
-      v-for="output in outputs.length === 1 && !namesPoints(node, 1) && !edges.below ? outputs : []"
+      v-for="output in outputs.length === 1 && !namesPoints(node, 1) && !edges.hidden.output ? outputs : []"
       :id="output.id"
       :key="output.id"
       type="source"
