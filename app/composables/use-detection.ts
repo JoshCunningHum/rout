@@ -65,5 +65,5 @@ export function useDetection() {
   const read = (id: string, target: PickBox) =>
     run('read', 'The text couldn\'t be read', () => invoke<string>('read_target', { id, target }))
 
-  return { busy, take, test, read }
+  return { busy, take, test, read, currentValues }
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Screenshot } from '~/lib/nodes/detection'
+import type { PlaceOnShot, Screenshot } from '~/lib/nodes/detection'
 import { boxBetween, clamp, moveBox, resizeBox, shiftBox, type PickBox, type Point } from '~/lib/picker/geometry'
 
 // A screenshot with where to look and what to find. Only the active one of the two can be changed.
@@ -9,6 +9,8 @@ const props = defineProps<{
   // The region comes from variables, so it can be somewhere else later. It's only shown, and drawing replaces it.
   isCalculated?: boolean
   target: PickBox | null
+  // Variables, only to look at.
+  places?: PlaceOnShot[]
   active: 'region' | 'target'
 }>()
 const emit = defineEmits<{
@@ -94,6 +96,15 @@ function onPan(event: PointerEvent) {
 function onPanEnd() {
   panning = null
   isPanning.value = false
+}
+
+// Inside of the picture, also when the place is at an edge of it.
+function labelStyle({ box, isPoint }: PlaceOnShot) {
+  const top = Math.max(0, box.top) * scale.value
+  return {
+    left: `${Math.max(0, box.left) * scale.value + (isPoint ? 8 : 0)}px`,
+    top: `${isPoint ? top + 4 : top < 18 ? top : top - 18}px`
+  }
 }
 
 // Drawing, moving and resizing
@@ -217,6 +228,23 @@ function styleOf({ left, top, right, bottom }: PickBox) {
           :style="styleOf(shown[active]!)"
           @press="(event, sides) => onPress(event, shown[active]!, sides)"
         />
+        <template
+          v-for="place in places"
+          :key="place.id"
+        >
+          <div
+            class="pointer-events-none absolute"
+            :class="place.isPoint ? 'size-3 -translate-1/2 rounded-full ring-2 ring-black/60' : 'outline-2'"
+            :style="place.isPoint
+              ? { left: `${place.box.left * scale}px`, top: `${place.box.top * scale}px`, backgroundColor: place.color }
+              : { ...styleOf(place.box), outlineColor: place.color }"
+            :data-place="place.name"
+          />
+          <span
+            class="pointer-events-none absolute rounded-sm px-1 text-[11px]/4 font-medium whitespace-nowrap text-black"
+            :style="{ ...labelStyle(place), backgroundColor: place.color }"
+          >{{ place.name }}</span>
+        </template>
       </div>
     </div>
     <UFieldGroup class="absolute right-2 bottom-2">

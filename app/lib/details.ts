@@ -18,6 +18,7 @@ export interface DetailsState {
   title: string
   // To ask what its variables have while it runs.
   spaceId?: string
+  isRunning?: boolean
   // What it's in, if anything.
   parentKind?: 'group' | 'function'
   variables: Variable[]
@@ -67,12 +68,13 @@ export type DetailsEdit
 // The canvas does these, and they don't change the graph.
 export const isForCanvas = (edit: DetailsEdit) => edit.type === 'pickTarget' || edit.type === 'showPath'
 
-export function detailsState(editor: SpaceEditor, nodeId: string | null, spaceId?: string): DetailsState {
+export function detailsState(editor: SpaceEditor, nodeId: string | null, spaceId?: string, isRunning = false): DetailsState {
   const node = editor.nodes.get(nodeId ?? '') ?? null
   const parent = editor.nodes.get(node?.parentId ?? '')
   return {
     node,
     spaceId,
+    isRunning,
     title: node ? nodeTitle(node, editor.summaryContext) : '',
     parentKind: parent && isBox(parent) ? parent.kind : undefined,
     variables: [...editor.variables.values()],

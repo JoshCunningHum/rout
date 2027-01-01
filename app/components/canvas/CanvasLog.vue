@@ -122,6 +122,7 @@ const copyAll = () => copy(visibleRows(props.lines, () => false)
     v-if="!isOpen"
     type="button"
     class="relative flex w-7 shrink-0 cursor-pointer items-center justify-center border-s border-default bg-default text-xs font-medium tracking-wider text-muted hover:bg-elevated hover:text-default"
+    title="Open the log (L)"
     aria-label="Open the log"
     @click="isOpen = true"
   >
@@ -188,7 +189,7 @@ const copyAll = () => copy(visibleRows(props.lines, () => false)
         size="xs"
         color="neutral"
         variant="ghost"
-        title="Close"
+        title="Close (L)"
         aria-label="Close the log"
         @click="isOpen = false"
       />

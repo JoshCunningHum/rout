@@ -1,4 +1,4 @@
-import { clamp, findBox, shiftBox, type PickBox, type Shot } from '~/lib/picker/geometry'
+import { clamp, findBox, originOn, shiftBox, type PickBox, type Shot } from '~/lib/picker/geometry'
 import { toValue, valuesIn } from '~/lib/analyzer/values'
 import { EvaluateError, evaluate, hasCurrent, textOf, valueOf, type Values, type Vector } from '~/lib/formula/evaluate'
 import { FormulaError } from '~/lib/formula/parse'
@@ -23,6 +23,46 @@ export const isDetection = (node: { kind: string }): node is DetectionNode => no
 // Where to look, on the screenshot. Null when it's somewhere else, or not known.
 export function regionOn(shot: Shot, region: TestRegion | null | undefined): PickBox | null {
   return region ? findBox([shot], region.box, region.from)?.box ?? null : null
+}
+
+// Variables with a place, which can be shown on the screenshot while the space runs.
+
+export const PLACE_COLORS = ['#f472b6', '#facc15', '#4ade80', '#38bdf8', '#fb923c', '#c084fc', '#2dd4bf', '#f87171']
+
+export interface PlaceOnShot {
+  id: string
+  name: string
+  color: string
+  // A position is a box without a size.
+  box: PickBox
+  isPoint: boolean
+}
+
+export interface PlaceVariable {
+  id: string
+  name: string
+  color: string
+  // Nothing when the running space doesn't have it.
+  value?: string
+  // Nothing when it's somewhere else.
+  place?: PlaceOnShot
+}
+
+export function placeVariables(shot: Shot, variables: readonly Variable[], current: Values): PlaceVariable[] {
+  return variables.filter(({ type }) => type === 'position' || type === 'region').map((variable, index) => {
+    const { id, name } = variable
+    const color = PLACE_COLORS[index % PLACE_COLORS.length]!
+    if (!hasCurrent(variable, current)) return { id, name, color }
+    const { type, numbers, from } = current[id] as Vector
+    const [left, top, right, bottom] = (type === 'position' ? [...numbers, ...numbers] : numbers) as [number, number, number, number]
+    const origin = originOn(shot, from === 'window' ? '' : from)
+    const box = origin && shiftBox({ left, top, right, bottom }, origin)
+    // A region can be partly on it.
+    const isPoint = type === 'position'
+    const isOn = box && (isPoint || (box.left < box.right && box.top < box.bottom))
+      && box.left < shot.width && box.top < shot.height && (isPoint ? box.left >= 0 && box.top >= 0 : box.right > 0 && box.bottom > 0)
+    return { id, name, color, value: textOf({ type, numbers: numbers.map(Math.round), from }), place: isOn ? { id, name, color, box, isPoint } : undefined }
+  })
 }
 
 // Measured from the same point as before if that is known here, and otherwise from what was captured.

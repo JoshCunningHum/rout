@@ -3,7 +3,7 @@ import type { SelectItem } from '@nuxt/ui'
 import type { ScreenshotSource } from '~/composables/use-detection'
 import type { Values } from '~/lib/formula/evaluate'
 import { readRegion } from '~/lib/nodes/coordinates'
-import { escapePattern, isInside, isReady, placeText, regionFrom, regionOf, regionOn, testOf, toleranceFor, usedValues, type DetectionAnswer, type DetectionNode } from '~/lib/nodes/detection'
+import { escapePattern, isInside, isReady, placeText, placeVariables, regionFrom, regionOf, regionOn, testOf, toleranceFor, usedValues, type DetectionAnswer, type DetectionNode } from '~/lib/nodes/detection'
 import { definitionOf, nodeTitle } from '~/lib/nodes/registry'
 import { draft, formulaText, screenText } from '~/lib/nodes/values'
 import type { PickBox } from '~/lib/picker/geometry'
@@ -99,6 +99,17 @@ async function setTarget(box: PickBox, isNew: boolean) {
   ])
 }
 
+// Variables on the screenshot
+
+const ticked = useLocalStorage<Record<string, string[]>>('rout:shown-variables', {})
+const tickedHere = computed({
+  get: () => ticked.value[details.state.spaceId ?? ''] ?? [],
+  set: ids => ticked.value = { ...ticked.value, [details.state.spaceId ?? '']: ids }
+})
+const running = useRunningValues(() => open.value && details.state.isRunning ? details.state.spaceId : undefined)
+const placed = computed(() => screenshot.value ? placeVariables(screenshot.value.shot, details.state.variables, running.value ?? {}) : [])
+const shownPlaces = computed(() => placed.value.flatMap(({ id, place }) => place && tickedHere.value.includes(id) ? [place] : []))
+
 // Testing
 
 const answer = shallowRef<DetectionAnswer | null>(null)
@@ -178,6 +189,7 @@ const result = computed(() => {
           :is-calculated="!known"
           :target="reading ?? target"
           :active="active"
+          :places="shownPlaces"
           class="min-w-0 flex-1"
           @region="setRegion"
           @target="setTarget"
@@ -306,6 +318,14 @@ const result = computed(() => {
           >
             {{ note }}
           </p>
+
+          <DetailsShownVariables
+            v-if="placed.length"
+            v-model="tickedHere"
+            :variables="placed"
+            :is-running="!!details.state.isRunning"
+            :has-values="!!running"
+          />
         </div>
       </div>
     </template>

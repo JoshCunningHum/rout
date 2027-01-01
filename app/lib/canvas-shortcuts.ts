@@ -39,6 +39,7 @@ export const CANVAS_SHORTCUTS: { title: string, items: { label: string, keys: st
       { label: 'Go to a trigger', keys: [['T']] },
       { label: 'Problems', keys: [['P']] },
       { label: 'Variables, at the cursor', keys: [['V']] },
+      { label: 'Log', keys: [['L']] },
       { label: 'Fit everything', keys: [['shift', '1']] },
       { label: 'Fit the selection', keys: [['shift', '2']] },
       { label: 'Zoom to 100%', keys: [['meta', '0']] },

@@ -97,9 +97,10 @@ function nodeOf(nodeId: string) {
 
 const canvas = useTemplateRef('canvas')
 const { source, onEdit } = useDetailsWindows()
+const { byId } = useRunning()
 
 watch(editor, (open) => {
-  if (open) source.value = { spaceId: id, stateOf: nodeId => detailsState(open, nodeId, id) }
+  if (open) source.value = { spaceId: id, stateOf: nodeId => detailsState(open, nodeId, id, byId.value.get(id)?.state === 'running') }
 })
 onBeforeUnmount(() => {
   if (source.value?.spaceId === id) source.value = null
@@ -134,6 +135,7 @@ onEdit(({ spaceId, edit }) => {
         :editor="editor"
         :space-id="id"
         :space-name="name"
+        @toggle-log="isLogOpen = !isLogOpen"
       />
     </div>
     <CanvasLog

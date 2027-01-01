@@ -45,6 +45,7 @@ import GroupNode from './GroupNode.vue'
 // The editor owns the graph: Vue Flow gets a copy of it in sync(), adds selection and dragging, and
 // reports back what the user did. Give it a `key` per space.
 const props = defineProps<{ editor: SpaceEditor, spaceId: string, spaceName: string }>()
+const emit = defineEmits<{ toggleLog: [] }>()
 
 const MIN_ZOOM = 0.1
 const MAX_ZOOM = 2
@@ -800,7 +801,7 @@ function actionsSide(id: string) {
 
 const form = computed(() => {
   const node = formId.value && boxOf(formId.value)
-  return node ? { id: formId.value!, state: detailsState(props.editor, formId.value, props.spaceId), node } : null
+  return node ? { id: formId.value!, state: detailsState(props.editor, formId.value, props.spaceId, runStatus.value?.state === 'running'), node } : null
 })
 
 function detachForm() {
@@ -1207,6 +1208,7 @@ const shortcuts = {
   'f2': renameSelected,
   'e': () => props.editor.toggleEnabled(selectedNodes.value),
   'v': () => openVariables(cursor()),
+  'l': () => emit('toggleLog'),
   't': () => triggerMenuOpen.value = true,
   'p': () => problemMenuOpen.value = true,
   'meta_,': () => settingsOpen.value = true,

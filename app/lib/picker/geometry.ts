@@ -87,14 +87,19 @@ export function resizeBox(box: PickBox, sides: (keyof PickBox)[], by: Point, sho
   return next
 }
 
+// The corner that is measured from, on the picture. Nothing when that isn't known here.
+export function originOn(shot: Shot, from: string): Point | undefined {
+  if (from === 'desktop') return { x: -shot.left, y: -shot.top }
+  const window = shot.windows[0]
+  if (from === '') return window && { x: window.left, y: window.top }
+  return from === shot.name ? { x: 0, y: 0 } : undefined
+}
+
 // Where an area that was picked before is now, if it's fully inside one of the pictures. Its window is
 // taken to be the one in front, since a formula doesn't say which it was.
 export function findBox(shots: Shot[], box: PickBox, from: string): { shot: number, box: PickBox } | null {
   for (const [index, shot] of shots.entries()) {
-    const window = shot.windows[0]
-    const origin = from === 'desktop'
-      ? { x: -shot.left, y: -shot.top }
-      : from === '' ? window && { x: window.left, y: window.top } : from === shot.name ? { x: 0, y: 0 } : undefined
+    const origin = originOn(shot, from)
     if (!origin) continue
     const found = shiftBox(box, origin)
     if (found.left >= 0 && found.top >= 0 && found.right <= shot.width && found.bottom <= shot.height
