@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { useSpaceEditor } from '~/composables/use-space-editor'
 import { applyEdit, detailsState } from '~/lib/details'
 import { readRegion } from '~/lib/nodes/coordinates'
-import { escapePattern, regionFrom, regionOf, regionOn, testOf, toleranceFor, usedValues, type Screenshot } from '~/lib/nodes/detection'
+import { escapePattern, placeVariables, regionFrom, regionOf, regionOn, testOf, toleranceFor, usedValues, type Screenshot } from '~/lib/nodes/detection'
 import { createNode } from '~/lib/nodes/registry'
 import { draft } from '~/lib/nodes/values'
 import type { Shot } from '~/lib/picker/geometry'
@@ -35,6 +35,37 @@ describe('where to look', () => {
     }
     const app: Shot = { ...shot, name: '', left: 0, windows: [{ left: 0, top: 0, width: 800, height: 600 }] }
     expect(regionFrom(app, box, '')).toBe('region(110, 70, 210, 170)')
+  })
+})
+
+describe('variables on a screenshot', () => {
+  const position = (id: string): Variable => ({ id, name: id, type: 'position', initial: { x: 0, y: 0, origin: { kind: 'window' } } })
+  const region = (id: string): Variable => ({ id, name: id, type: 'region', initial: { left: 0, top: 0, right: 0, bottom: 0, origin: { kind: 'window' } } })
+  const point = (x: number, y: number, from: string) => ({ type: 'position' as const, numbers: [x, y], from })
+  const boxOf = (variable: Variable, value: Parameters<typeof placeVariables>[2][string]) =>
+    placeVariables(shot, [variable], { [variable.id]: value })[0]!.place?.box
+
+  it('are where they are measured from', () => {
+    const box = { left: 110, top: 70, right: 110, bottom: 70 }
+    expect(boxOf(position('a'), point(110, 70, 'side'))).toEqual(box)
+    expect(boxOf(position('a'), point(1110, 70, 'desktop'))).toEqual(box)
+    expect(boxOf(position('a'), point(10, 20, 'window'))).toEqual(box)
+    expect(boxOf(position('a'), point(10, 20, 'main'))).toBeUndefined()
+  })
+
+  it('can be partly or entirely outside', () => {
+    const at = (...numbers: number[]) => boxOf(region('r'), { type: 'region', numbers, from: 'side' })
+    expect(at(-50, -50, 10, 10)).toEqual({ left: -50, top: -50, right: 10, bottom: 10 })
+    expect(at(-50, -50, 0, 10)).toBeUndefined()
+    expect(at(10, 10, 10, 20)).toBeUndefined()
+    expect(boxOf(position('a'), point(800, 10, 'side'))).toBeUndefined()
+  })
+
+  it('only have a value when the running space has one, and each has its own color', () => {
+    const number: Variable = { id: 'n', name: 'n', type: 'number', initial: 1 }
+    const found = placeVariables(shot, [number, position('a'), region('r')], { n: 3, a: point(1.4, 2, 'side') })
+    expect(found.map(({ id, value }) => [id, value])).toEqual([['a', '(1, 2)'], ['r', undefined]])
+    expect(new Set(found.map(({ color }) => color)).size).toBe(2)
   })
 })
 
