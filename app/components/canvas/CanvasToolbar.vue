@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useVueFlow } from '@xyflow/vue'
+import { SLOW_DELAY, type SlowMode } from '~/lib/slow-mode'
 
 const props = defineProps<{
   canUndo: boolean
@@ -15,6 +16,7 @@ const props = defineProps<{
 const emit = defineEmits<{ run: [], add: [], undo: [], redo: [], fit: [], triggers: [], problems: [], program: [], settings: [], help: [] }>()
 
 const variablesOpen = defineModel<boolean>('variablesOpen', { default: false })
+const slowMode = defineModel<SlowMode>('slowMode', { required: true })
 
 const problemsLabel = computed(() => {
   const count = props.errors + props.warnings
@@ -46,6 +48,41 @@ const animated = { duration: 150 }
         />
       </span>
     </UTooltip>
+    <!-- The delay can be set while it's off too. Clicking the button would close this, and leaving does that anyway. -->
+    <UPopover
+      mode="hover"
+      :open-delay="100"
+      :close-delay="200"
+      :content="{ side: 'top', align: 'center', sideOffset: 12, onPointerDownOutside: event => event.preventDefault() }"
+    >
+      <UButton
+        icon="i-lucide-snail"
+        size="sm"
+        :color="slowMode.isOn ? 'warning' : 'neutral'"
+        :variant="slowMode.isOn ? 'soft' : 'ghost'"
+        aria-label="Slow mode"
+        :aria-pressed="slowMode.isOn"
+        @click="slowMode = { ...slowMode, isOn: !slowMode.isOn }"
+      />
+      <template #content>
+        <div class="w-60 space-y-3 p-3 text-sm">
+          <div class="flex items-center justify-between gap-2">
+            <span>Slow mode: {{ slowMode.isOn ? 'on' : 'off' }}</span>
+            <span class="text-muted tabular-nums">{{ slowMode.delay }} ms</span>
+          </div>
+          <USlider
+            :model-value="slowMode.delay"
+            v-bind="SLOW_DELAY"
+            size="sm"
+            aria-label="Delay after each node, in ms"
+            @update:model-value="slowMode = { ...slowMode, delay: Number($event) }"
+          />
+          <p class="text-xs text-muted">
+            Waits this long after each node
+          </p>
+        </div>
+      </template>
+    </UPopover>
     <UTooltip
       text="Add a node"
       :kbds="['N']"

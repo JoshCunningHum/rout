@@ -4,6 +4,8 @@ class RoutLive {
   static isOn := false
   static output := ""
   static panicKey := ""
+  ; Next to the folder of this version. In slow mode, it has the ms to wait after each node.
+  static slowFile := A_ScriptDir "\..\slow"
 
   static Start(panicKey) {
     RoutLive.isOn := true
@@ -80,6 +82,17 @@ class RoutLive {
     if note = "" && about.HasOwnProp("ways")
       note := about.ways.Get(next, "")
     RoutLive.Log("step", flow.hasFailed ? "warning" : "info", flow, about, ms, note)
+  }
+
+  ; Slow mode. It's read after every node, so it can change while a flow runs.
+  static Pace(flow) {
+    if !RoutLive.isOn || !FileExist(RoutLive.slowFile) || !RoutLive.AboutOf(flow, flow.step)
+      return
+    ms := ""
+    ; The app can be writing or deleting it right now.
+    try ms := FileRead(RoutLive.slowFile)
+    if IsInteger(ms)
+      flow.Wait(Integer(ms))
   }
 
   static Log(kind, level, flow, about, ms, text) {

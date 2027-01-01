@@ -49,6 +49,8 @@ class RoutFlow {
     from := Rout.Ticks()
     next := this.start.space.%link%(this)
     RoutLive.Did(this, next, Rout.Ticks() - from)
+    if next != ""
+      RoutLive.Pace(this)
     return next
   }
 

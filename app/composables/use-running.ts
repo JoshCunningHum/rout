@@ -1,6 +1,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { NOTHING_RUNS, reasonOf, type RunningStatus } from '~/lib/running'
+import { DEFAULT_SLOW_MODE, type SlowMode } from '~/lib/slow-mode'
 import { liveScript, scriptOf } from '~/lib/translators/space-script'
 
 // Turning spaces on and off. routd runs them, and says how they are doing. See docs/design/running.md.
@@ -40,6 +41,27 @@ export const useRunning = createSharedComposable(() => {
     return liveScript(script.translation)
   }
 
+  // By space. The script reads it from a file, so a change counts right away.
+  const slowModes = useLocalStorage<Record<string, SlowMode>>('rout:slow-modes', {})
+  const slowModeOf = (id: string) => slowModes.value[id] ?? DEFAULT_SLOW_MODE
+
+  function applySlowMode(id: string) {
+    const { isOn, delay } = slowModeOf(id)
+    return invoke('set_slow', { id, delay: isOn ? delay : null })
+  }
+  // Dragging the slider gives many values.
+  const applySoon = useDebounceFn(async (id: string) => {
+    try {
+      await applySlowMode(id)
+    } catch (error) {
+      toast.add({ title: 'Slow mode didn\'t change', description: messageOf(error), color: 'error' })
+    }
+  }, 150)
+  function setSlowMode(id: string, mode: SlowMode) {
+    slowModes.value = { ...slowModes.value, [id]: mode }
+    if (isAvailable) void applySoon(id)
+  }
+
   // Also puts a changed script in the place of the one that runs.
   const start = (id: string) => doing(id, 'The space didn\'t start', async () => {
     const page = openSpace.value
@@ -47,6 +69,7 @@ export const useRunning = createSharedComposable(() => {
     const script = await load(id)
     if (!library.value.spaces.find(space => space.id === id)?.enabled) await change(store => store.setEnabled(id, true))
     await invoke('watch_spaces')
+    await applySlowMode(id)
     await invoke('start_space', { id, ...script })
   })
 
@@ -66,6 +89,7 @@ export const useRunning = createSharedComposable(() => {
   // Before a space is deleted.
   async function forget(id: string) {
     if (isAvailable) await invoke('forget_space', { id })
+    slowModes.value = Object.fromEntries(Object.entries(slowModes.value).filter(([other]) => other !== id))
   }
 
   // The spaces that were on when rout or routd was closed. One that runs already is left alone.
@@ -91,5 +115,5 @@ export const useRunning = createSharedComposable(() => {
     begin().catch(error => toast.add({ title: 'Spaces can\'t run', description: messageOf(error), color: 'error', duration: 0 }))
   }
 
-  return { isAvailable, status, byId, busy, start, stop, resume, forget }
+  return { isAvailable, status, byId, busy, start, stop, resume, forget, slowModeOf, setSlowMode }
 })

@@ -683,7 +683,7 @@ function openProgram() {
 
 // Running
 
-const { isAvailable: canRun, status: running, byId: statuses, busy: runningBusy, start: startSpace, stop: stopSpace, resume } = useRunning()
+const { isAvailable: canRun, status: running, byId: statuses, busy: runningBusy, start: startSpace, stop: stopSpace, resume, slowModeOf, setSlowMode } = useRunning()
 const runStatus = computed(() => statuses.value.get(props.spaceId))
 const isRunning = computed(() => !!runStatus.value && runStatus.value.state !== 'failed')
 
@@ -1379,6 +1379,7 @@ function minimapColor(node: { data: Record<string, unknown> }) {
 
       <CanvasToolbar
         v-model:variables-open="variablesOpen"
+        :slow-mode="slowModeOf(spaceId)"
         class="absolute bottom-4 left-1/2 z-10 -translate-x-1/2"
         :can-undo="editor.canUndo"
         :can-redo="editor.canRedo"
@@ -1388,6 +1389,7 @@ function minimapColor(node: { data: Record<string, unknown> }) {
         :is-running="isRunning"
         :is-run-busy="runningBusy.has(spaceId)"
         @run="toggleRunning"
+        @update:slow-mode="setSlowMode(spaceId, $event)"
         @add="openAddMenuInMiddle"
         @undo="editor.undo()"
         @redo="editor.redo()"

@@ -97,6 +97,22 @@ pub fn stop_space(id: String) -> Result<()> {
     ask(&["stop".into(), id.into()]).map(drop)
 }
 
+/// Slow mode: how long a script waits after each node, or nothing to turn it off. The script reads this while it runs.
+#[tauri::command(async)]
+pub fn set_slow(app: AppHandle, id: String, delay: Option<u32>) -> Result<()> {
+    let folder = folder_of(&app, &id)?;
+    // Next to the versions, so it stays when one replaces another.
+    let file = folder.join("slow");
+    if let Some(delay) = delay {
+        fs::create_dir_all(&folder).map_err(text)?;
+        return fs::write(file, delay.to_string()).map_err(text);
+    }
+    match fs::remove_file(file) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(text(error)),
+        _ => Ok(()),
+    }
+}
+
 /// Stops a space that is about to be deleted, and deletes its scripts.
 #[tauri::command(async)]
 pub fn forget_space(app: AppHandle, id: String) -> Result<()> {

@@ -56,6 +56,7 @@ pub fn run() {
             recording::stop_recording,
             running::start_space,
             running::stop_space,
+            running::set_slow,
             running::forget_space,
             running::resume_spaces,
             running::watch_spaces,
