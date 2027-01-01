@@ -305,6 +305,17 @@ describe('scripts', () => {
     expect(hidden).toEqual([])
   })
 
+  // AHK only takes the first one, and runs the others every time.
+  it('has braces around several lines after an if or a loop in the runtime', () => {
+    const lines = RUNTIME.split('\n').filter(line => line.trim() && !line.trim().startsWith(';'))
+    const depth = (index: number) => lines[index] === undefined ? -1 : lines[index].search(/\S/)
+    const loose = lines.filter((line, index) =>
+      /^\s*(\} )?(if|else|loop|for|while|try|catch|finally)\b/.test(line) && !line.endsWith('{')
+      && depth(index + 1) > depth(index) && depth(index + 2) === depth(index + 1)
+      && !/^\s*(else|catch|finally|until|[.,?:|&+*/-]|and |or )/.test(lines[index + 2]!))
+    expect(loose).toEqual([])
+  })
+
   it('uses no word of AHK as a name in the runtime', () => {
     const words = ['as', 'and', 'contains', 'false', 'in', 'is', 'isset', 'not', 'or', 'super', 'true', 'unset', 'break', 'case', 'catch', 'continue', 'else', 'finally', 'for', 'global', 'goto', 'if', 'local', 'loop', 'return', 'switch', 'throw', 'try', 'until', 'while']
     const names = [...RUNTIME.matchAll(/(?<![.\w])(\w+) :=/g)].map(match => match[1]!.toLowerCase())
