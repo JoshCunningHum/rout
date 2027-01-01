@@ -46,7 +46,7 @@ describe('fields', () => {
     ['setVariable', 'value', draft('\'a\''), 'This gives text, not a number', { variableId: 'health' }],
     ['log', 'message', draft('$nothing'), 'There is no variable $nothing'],
     ['detectImage', 'savePositionTo', 'variable1', 'This needs a variable that holds a position, but $variable1 holds text'],
-    ['detectImage', 'savePositionTo', 'gone', 'This variable was deleted'],
+    ['detectImage', 'savePositionTo', 'gone', 'This variable was deleted, or belongs to another function'],
     ['detectImage', 'savePositionTo', 'my var', 'Rename $my var, so formulas can use it'],
     ['wait', 'ms', draft('-1'), 'Use 0 or more'],
     ['detectImage', 'waitTimeoutMS', 1.5, 'Use a whole number'],

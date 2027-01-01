@@ -67,6 +67,11 @@ describe('variables on a screenshot', () => {
     expect(found.map(({ id, value }) => [id, value])).toEqual([['a', '(1, 2)'], ['r', undefined]])
     expect(new Set(found.map(({ color }) => color)).size).toBe(2)
   })
+
+  it('have the starting value of a parameter', () => {
+    const parameter = { ...position('a'), initial: { x: 10, y: 20, origin: { kind: 'window' as const } }, isParameter: true }
+    expect(placeVariables(shot, [parameter], {})[0]).toMatchObject({ value: '(10, 20)', isStarting: true, place: { box: { left: 110, top: 70, right: 110, bottom: 70 } } })
+  })
 })
 
 describe('the pattern of a text', () => {
@@ -112,6 +117,8 @@ describe('testing', () => {
 
     expect(usedValues(node, variables, null)).toEqual(['With starting values, since the space isn\'t running: $pos is (100, 50), $close is 20'])
     expect(usedValues(node, variables, current)).toEqual(['With the values it has now: $pos is (1020, 30)', 'With starting values, until the space restarts: $close is 20'])
+    expect(usedValues(node, variables.map(variable => ({ ...variable, isParameter: variable.id === 'n' })), current))
+      .toEqual(['With the values it has now: $pos is (1020, 30)', 'With the starting values of parameters: $close is 20'])
     expect(usedValues(text({}), variables, null)).toEqual([])
     expect(regionOf(text({ region: draft('$area') }), variables, { a: { type: 'region', numbers: [1, 2, 3, 4], from: 'window' } })).toEqual({ box: { left: 1, top: 2, right: 3, bottom: 4 }, from: '' })
   })

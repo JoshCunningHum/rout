@@ -126,8 +126,6 @@ describe('the forms', () => {
     const names = (id: string) => suggest('$', 1, detailsState(editor, id).readable)?.items.map(({ label }) => label) ?? []
     expect(names(inside)).toEqual(['$target'])
     expect(names(outside)).toEqual([])
-    // What saves something only takes variables. Set variable takes both, from `readable`.
-    expect(detailsState(editor, inside).variables).toEqual([])
   })
 
   it('have a field of its type on a call, which shows what it starts with', () => {
@@ -216,15 +214,11 @@ describe('setting a parameter', () => {
     editor.connect({ source: set, sourceHandle: 'out', target: last, targetHandle: 'in' })
   })
 
-  it('works in its function only, and not for what nodes save', () => {
+  it('works in its function only, with its own type', () => {
     expect(errors()).toEqual([])
     applyEdit(editor, { type: 'field', id: set, path: 'value', value: draft('\'a\'') })
     expect(errors()).toEqual(['Value: This gives text, not a number'])
     applyEdit(editor, { type: 'field', id: set, path: 'value', value: draft('1') })
-    const read = editor.add('readFile', { x: 100, y: 900 }, undefined, undefined, fn)
-    applyEdit(editor, { type: 'field', id: read, path: 'saveTo', value: id })
-    expect(errors().join()).toContain('only Set variable can change')
-    editor.remove([read])
     editor.leaveGroup([set])
     expect(errors().join()).toContain('belongs to another function')
   })
@@ -247,6 +241,44 @@ describe('setting a parameter', () => {
     setMessage(inside, '1')
     applyEdit(editor, { type: 'field', id: set, path: 'value', value: draft('5') })
     expect(translation().code).toContain('{ p_count: 1 }')
+  })
+
+  it('works for what nodes save', () => {
+    const text = addParameter({ name: 'text' })
+    const last = editor.add('log', { x: 1000, y: 560 }, undefined, undefined, fn)
+    const read = editor.add('readFile', { x: 100, y: 900 }, undefined, undefined, fn)
+    applyEdit(editor, { type: 'fields', id: read, values: [{ path: 'path', value: draft('\'a.txt\'') }, { path: 'saveTo', value: id }] })
+    editor.connect({ source: inside, sourceHandle: 'out', target: read, targetHandle: 'in' })
+    editor.connect({ source: read, sourceHandle: 'out', target: last, targetHandle: 'in' })
+    setMessage(last, '$text')
+    expect(errors().join()).toContain('This needs a variable that holds text, but $count holds a number')
+
+    applyEdit(editor, { type: 'field', id: read, path: 'saveTo', value: text })
+    expect(errors()).toEqual([])
+    const { program } = analyze(graph())
+    expect(optimize(program!).steps.find(({ id }) => id === last)!.action).toMatchObject({ message: { kind: 'variable', variableId: text } })
+    expect(translation().code).toContain('flow.parameters.p_text := RoutFile')
+
+    const failed = editor.add('log', { x: 1000, y: 900 }, undefined, undefined, fn)
+    editor.connect({ source: read, sourceHandle: 'failed', target: failed, targetHandle: 'in' })
+    setMessage(failed, '\'no\'')
+    expect(translation().code).toContain('flow.parameters.p_text := flow.result')
+  })
+
+  it('works for what is found on the screen', () => {
+    const [text, place] = [addParameter({ name: 'text' }), addParameter({ name: 'place', type: 'position', initial: { x: 1, y: 2, origin: { kind: 'window' } } })]
+    const find = editor.add('detectText', { x: 100, y: 900 }, undefined, undefined, fn)
+    applyEdit(editor, { type: 'fields', id: find, values: [{ path: 'saveTextTo', value: text }, { path: 'savePositionTo', value: place }] })
+    editor.connect({ source: inside, sourceHandle: 'out', target: find, targetHandle: 'in' })
+    const { code } = translation()
+    expect(code).toContain('flow.parameters.p_text := found.text')
+    expect(code).toContain('flow.parameters.p_place := found.at')
+
+    const before = new Set(editor.nodes.keys())
+    editor.duplicate([fn], { x: 0, y: 900 })
+    const added = [...editor.nodes.values()].filter(node => !before.has(node.id))
+    const [, copiedText, copiedPlace] = added.find(node => node.kind === 'function')!.parameters!
+    expect(added.find(node => node.kind === 'detectText')).toMatchObject({ saveTextTo: copiedText!.id, savePositionTo: copiedPlace!.id })
   })
 
   it('follows a copy of the function', () => {
