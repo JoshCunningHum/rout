@@ -140,7 +140,7 @@ every edit.
 | Functions, steps and variables nothing uses | Left out |
 | `2 * 500` | `1000`. Only plain numbers, text, and true or false |
 | A variable that nothing sets | Its first value |
-| A parameter that gets the same plain value from every call | That value |
+| A parameter that gets the same plain value from every call, and that nothing sets | That value |
 | End | A step that nothing comes after |
 | A branch that can never match, such as `1 > 2` | Left out. An If with one way left becomes a link |
 | A trigger behind a guard that never holds | Left out |
