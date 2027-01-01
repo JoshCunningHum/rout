@@ -115,6 +115,8 @@ Two safety settings often depend on the app being automated, so a space can repl
 They are in the space's own settings, along with the apps it works in ([`onlyIn`](./node-structure.md#space)), its [overlay](./running.md#overlay), and whether its
 [log](./running.md#logs) is cleared after every flow and [exported](./storage.md#space-files). The gear on the canvas opens them.
 
+**Screen capture** sets how pictures are taken for images, text and pixels, each on its own. See [Capturing](./detection.md#capturing).
+
 ::: warning Ahead of the code
 The settings of every space, behind the gear in the sidebar, only have the ones for the canvas so far. Any other that a space
 doesn't set is off.

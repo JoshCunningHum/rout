@@ -186,6 +186,7 @@ one clears the search and goes to its place in the log, instead of to its node. 
 | --- | --- |
 | Running, restarting, stopped, panic key | Info, or a warning for the panic key |
 | A flow that starts or ends | Info, or an error when it ended by a mistake |
+| Desktop Duplication that can't be used | Warning, once for each reason |
 | Every step, with its result and how long it took | Info, or a warning when it failed or was skipped |
 | [Log](./actions.md#data) nodes | The one set in the node |
 
@@ -198,7 +199,7 @@ Hovering a line shows everything about it next to the log. The log holds still u
 
 | Line | What it shows |
 | --- | --- |
-| Find image, Find text | The picture of where it looked, with the match outlined, and which one it was when there are several. When no image is found, the closest one and the tolerance that would find it |
+| Find image, Find text, Find pixel | The picture of where it looked, with the match outlined, and which one it was when there are several. When no image is found, the closest one and the tolerance that would find it. How the picture was [captured](./detection.md#capturing), and how long that took |
 | Click, move, drag, scroll | The screen around the mouse right before it, with the place marked |
 | If, Switch, while | Each condition that was checked, what its values were, and whether it held |
 | Set variable | The value before and after |

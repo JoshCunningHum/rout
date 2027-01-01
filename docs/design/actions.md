@@ -118,11 +118,13 @@ Use `pressKeys` for hotkeys and game keys, and `typeText` for writing.
 
 | Schedule | Example |
 | --- | --- |
-| `every` | Every 30 seconds |
+| `every` | Every 30 seconds, or every `$pause` ms |
 | `daily` | At 18:00, on chosen weekdays |
 | `once` | At one date and time |
 
 - It starts a flow, and guards work in front of it: "every 30 seconds, only in the game".
+- The amount of `every` is a formula. It's worked out once for each interval, so a change counts from the next one.
+- Anything under 10 ms counts as 10. Windows' timers can be up to 16 ms late, so short intervals aren't exact.
 - In the middle of a flow, it waits for the next matching time.
 - If its own flow is still running, that turn is skipped.
 - For "only between 18:00 and 22:00", use `hour()` in an If.
@@ -132,10 +134,10 @@ Use `pressKeys` for hotkeys and game keys, and `typeText` for writing.
 | Kind | Parameters | Priority |
 | --- | --- | --- |
 | `detectImage` | `images`, `region?`, `waitTimeoutMS`, `savePositionTo?` | First |
-| `detectPixel` | `at`, `color`, `tolerance`, `waitTimeoutMS`, `savePositionTo?` | First |
+| `detectPixel` | `pixels`, `where`, `at`, `region?`, `waitTimeoutMS`, `savePositionTo?` | First |
 | `detectText` | `texts`, `screenshotId?`, `target?`, `region?`, `matchCase`, `saveTextTo?`, `waitTimeoutMS`, `savePositionTo?` | First |
 
-Their outputs are `found` and `notFound`, or one for each image or text and `notFound`. [Detection](./detection.md) has the details. `detectText`
+Their outputs are `found` and `notFound`, or one for each image, text or pixel and `notFound`. In front of a trigger, they look [in the background](./detection.md#in-the-background). [Detection](./detection.md) has the details. `detectText`
 needs a [text recognition engine](./detection.md#text-recognition).
 
 Always set a `region` when possible. Searching a whole 4K screen for an image is slow.

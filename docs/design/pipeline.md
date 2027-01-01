@@ -44,7 +44,7 @@ fine if a reachable Go to targets it. A Go to that isn't reachable itself doesn'
 
 Every output counts, including `failed` and `notFound`.
 
-An If or Switch with no input is reachable when it guards a trigger, directly or through others. Otherwise it gets the "not
+An If, Switch or Find node with no input is reachable when it guards a trigger, directly or through others. Otherwise it gets the "not
 reachable" warning, like any other node.
 
 A Go to counts as a wire, also for [what starts a flow](./node-structure.md#triggers). A trigger that a flow jumps back to is
@@ -93,7 +93,7 @@ space's settings. The editor marks the nodes, red for errors and amber for warni
 | Warning | The node sends a blocked key |
 | Warning | A trigger waits `0` ms for a sequence, which can't be held down |
 | Warning | A key or button goes down and never comes up |
-| Warning | An image search covers a whole screen, which is slow |
+| Warning | An image search covers a whole screen, which is slow. In the background, so does one for text |
 | Warning | An image was captured at another resolution |
 | Warning | `runCommand` contains a variable |
 | Warning | A script node can bypass blocked keys or the click region |
@@ -169,8 +169,14 @@ classDiagram
   class Entry {
     nodeIds
     trigger
+    output?
     guard?
     first
+  }
+  class Watch {
+    nodeId
+    node
+    every
   }
   class Step {
     id
@@ -194,6 +200,7 @@ classDiagram
   Analysis *-- "0..1" Program
   Analysis *-- "*" Problem
   Program *-- "1..*" Entry
+  Program *-- "*" Watch
   Program *-- "*" Step
   Program *-- "*" ProgramFunction
 ```
@@ -206,6 +213,9 @@ to change every translator. Each step keeps the ids of the nodes it came from, f
 - **A call** is a step too, also for a function box that runs in place. It names the function and the input.
 - **The value of a Switch** is worked out once and shared by its branches, so `random()` gives all of them the same number.
 - **A guard** is one condition. A lower output of an If also needs the rows above it to fail.
+- **A watch** is a Find node in front of a trigger, or an On screen trigger. A guard asks for what it sees with a condition of the kind `onScreen`. That trigger has an entry
+  for each output.
+- **What a watch saves** is a step of its own (`seen`) before the first one.
 
 There is no program when there are errors, or when nothing is reachable.
 
@@ -250,7 +260,7 @@ works out the numbers. AHK has no such type, so its translator adds small helper
 | Triggers | Keys and mouse | Keys and mouse buttons |
 | Guards | [`HotIf`](https://www.autohotkey.com/docs/v2/lib/HotIf.htm) | App conditions only |
 | Actions | All | Key presses, and little else |
-| Detection | Pixels in AHK, images and text through [`routd`](./tools.md) | To verify |
+| Detection | Through [`routd`](./tools.md) | To verify |
 | Loops, variables | Yes | No |
 
 The Karabiner column is a first estimate to check that the design fits. Building it is out of scope for now.
@@ -292,7 +302,7 @@ class Space_b12564a1 {
   (`T50`), so a flow can also wait for the key it was started with.
 - **Formulas** use AHK's own operators only where both types are known and AHK does the same. Everything else goes through
   `RoutValue`, for [the same results everywhere](./values.md#functions).
-- **Image and text detection** call [`routd`](./tools.md) without a window, and the panic key ends that too.
+- **Detection** calls [`routd`](./tools.md) without a window, and the panic key ends that too.
 - **Moving the mouse** sends real mouse input, since some games ignore a cursor that is only put somewhere, and then makes sure that it's
   on the exact pixel. Glides and recorded paths follow the clock with a high-resolution timer, because AHK's `Sleep` takes at least 10 ms.
 - **Dragging** with a jump moves a few pixels first. Many programs only see a drag then.

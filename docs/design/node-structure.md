@@ -154,6 +154,7 @@ classDiagram
   Trigger <|-- TriggerKey
   Trigger <|-- TriggerMouse
   Trigger <|-- TriggerTime
+  Trigger <|-- TriggerScreen
   CanvasNode <|-- Action
   CanvasNode <|-- Detection
   Detection <|-- DetectImage
@@ -180,10 +181,11 @@ classDiagram
 | `triggerKey` | `in` (optional) | `out` | first | `keys`, `waitTimeoutMS` |
 | `triggerMouse` | `in` (optional) | `out` | first | `button`, `modifiers`, `where`, `range?`, `waitTimeoutMS` |
 | `triggerTime` | `in` (optional) | `out` | first | `schedule`, `waitTimeoutMS` |
+| `triggerScreen` | `in` (optional) | one for each image, text or pixel | first | `look`, `every`, and the fields of the Find node for it |
 | [Actions](./actions.md) | `in` | `out`, and `failed` if they can fail | without `failed` | [listed here](./actions.md) |
 | `detectImage` | `in` | one for each image, `notFound` | yes | `images`, `region?` |
 | `detectText` | `in` | one for each text, `notFound` | yes | `texts`, `screenshotId?`, `target?`, `region?`, `matchCase`, `saveTextTo?` |
-| `detectPixel` | `in` | `found`, `notFound` | yes | `at`, `color`, `tolerance` |
+| `detectPixel` | `in` | one for each pixel, `notFound` | yes | `pixels`, `where`, `at`, `region?`, `screenshotId?` |
 | `if` | `in` | one per branch, `else` | yes | `branches` |
 | `switch` | `in` | one per case, `else` | yes | `value`, `cases` |
 | `loop` | `in` | `body`, `done` | first | `repeat` (count, forever, while) |
@@ -260,7 +262,7 @@ What leads into a trigger decides what it does:
 | Before the trigger | What it does |
 | --- | --- |
 | Nothing | Starts a flow |
-| Only If or Switch nodes, with nothing before them | Starts a flow, but only when the conditions pass. These nodes are **guards** |
+| Only If, Switch or Find nodes, with nothing before them | Starts a flow, but only when they pass. These nodes are **guards** |
 | Any other part of a flow | The flow pauses there until the trigger happens, then continues |
 
 A space can have as many triggers as needed. The editor lists every trigger that starts a flow, and picking one moves the
@@ -282,6 +284,7 @@ flowchart LR
 - Any number of them can be chained, and all of them must pass.
 - Every output works. A trigger on `else` fires everywhere except where the conditions hold.
 - If several guards connect to the same trigger, passing one of them is enough.
+- A Find node looks [in the background](./detection.md#in-the-background), so a press never waits for it. Each of its outputs works, also **Not found**.
 - Conditions are checked on every press. When they don't pass, the key works as usual in the active app.
 
 An If **after** a trigger is different: `trigger → if → flow` always catches the key, then decides what to do.
@@ -351,6 +354,10 @@ Sequences use AHK's default behavior, with no option to change it for now:
 ### Time
 
 `triggerTime` fires on a schedule: every so often, daily, or once. See [Actions](./actions.md#time).
+
+### On the screen
+
+`triggerScreen` fires when an image, text or pixel appears. See [In the background](./detection.md#in-the-background).
 
 ## Functions
 

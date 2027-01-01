@@ -1,17 +1,18 @@
 # Detection
 
-Detection nodes look at the screen and say whether something is there. A pixel leaves through `found` or `notFound`. An image or text node can look for
-[several things](#several-at-once), with an output for each and then `notFound`.
+Detection nodes look at the screen for images, text or pixels, and say whether they are there. Each can look for [several things](#several-at-once), with
+an output for each and then `notFound`. They look when a flow gets to them, or all the time [in the background](#in-the-background).
 
 | Field | Used by | Meaning |
 | --- | --- | --- |
 | `images` | image | What to find. Each has an `id`, `label?`, `screenshotId`, `target` and `tolerance` |
 | `texts` | text | What to find. Each has an `id`, `label?` and `text?` |
-| `screenshotId` | image, text | The screenshot the boxes were drawn on. Each image has its own, and a text node one, which is optional |
-| `region?` | image, text | Where to look. Without it, the whole screen |
+| `pixels` | pixel | What to find. Each has an `id`, `label?`, `color` and `tolerance` |
+| `screenshotId` | all | The screenshot it was set up on. Each image has its own. The other nodes have one, which is optional |
+| `region?` | all | Where to look. Without it, the whole screen. A pixel in an area needs one |
 | `target` | image, text | What to find: a smaller box inside `region`, in pixels of the screenshot. Optional for text |
 | `text?` | text | The text to find, as a [regular expression](./values.md#regular-expressions). Without it, any text counts as found |
-| `at`, `color` | pixel | The point to check and its color |
+| `where`, `at` | pixel | Whether it's at one `point`, which is `at`, or anywhere in the `area` of `region` |
 | `tolerance` | image, pixel | How different a match may be, from 0 (exact) to 100 |
 | `matchCase` | text | Off by default |
 | `saveTextTo?` | text | A text variable that receives what was read |
@@ -25,14 +26,41 @@ One node can tell states apart, such as a blue and a yellow button, and a panel 
 - **Every look checks all of them on the same picture of the screen.** When none is there, it looks again until the wait is over.
 - **Images:** the first one in the list that matches continues, also when a later one matches better.
 - **Texts:** the highest one in the list that was read continues. One without a text stands for any text, so at the end it catches everything else.
-- **Shared:** where to look, the wait, and what is saved. Only images have a tolerance, each its own.
-- **Outputs** are named after the label. Without one, an image has its number, such as `Image 2`, and a text what it looks for. A single one is called `Found`.
+- **Pixels:** the first one in the list that is there continues. In an area, its topmost place counts, then the leftmost.
+- **Shared:** where to look, the wait, and what is saved. Images and pixels have a tolerance, each its own.
+- **Outputs** are named after the label. Without one, an image has its number, such as `Image 2`, and a text or pixel what it looks for. A single one without a label is called `Found`.
 - **Add an image** copies the tolerance of the last one and starts on its screenshot, with nothing drawn yet. Taking a screenshot again only changes that image.
 - The output has the `id` of its image or text, so its wire stays when the order changes. Removing one removes its wires.
 
+## In the background
+
+Looking takes time. When it only starts with a key press, the app waits for its key until the search is over. These two look all the time
+instead, so the answer is there already:
+
+- **A Find node in front of a trigger** decides whether that trigger works, like an If. It's a [guard](./node-structure.md#guards). When it doesn't hold, the app gets
+  the key as usual, and nothing was captured for it.
+- **On screen** (`triggerScreen`) starts a flow when one of its images, texts or pixels appears, also when it's there from the start. It can start again once that was gone. In the middle
+  of a flow, it waits for that like other triggers.
+
+| | In front of a trigger | On screen |
+| --- | --- | --- |
+| How often it looks | Every 100 ms | `every`, a formula in ms. At least 10 |
+| `waitTimeoutMS` | Not used | Only in the middle of a flow |
+| `savePositionTo`, `saveTextTo` | Filled right before the first step of the flow | The same |
+| While its flow runs | | What appears is skipped |
+
+- **Only while needed:** nothing is captured while the space is stopped or its apps aren't in front.
+- **The answer can be as old as one look.** Until the first one is done, nothing holds, not even `notFound`.
+- **A slow look rests longer**, just like a [search that waits](./tools.md#keeping-it-fast). Text takes longer than images.
+- **Variables** in the region, a color or a tolerance are checked five times a second, and a change starts a new search.
+- Nodes that look for the same thing share one search.
+
+`runtime/watch.ahk` keeps a [pipe](./tools.md#the-pipe) open for each of them, and `routd` only writes to it when something changed. The check of a key reads what is
+in there, and never waits.
+
 ## Setting one up
 
-Image and text nodes are set up from a screenshot:
+Detection nodes are set up from a screenshot:
 
 ```mermaid
 flowchart LR
@@ -77,8 +105,10 @@ flowchart LR
 4. **Draw where to look**, which becomes `region`.
 5. **Draw what to find** inside it, which becomes `target`. Zoom in with the buttons or Ctrl and the mouse wheel, and drag with
    Space held down to move around.
-6. **Choose another one** in the list at the top to draw that, when there are several.
+6. **Choose another one** in the list at the top to draw that, when there are several. Its name is below the list.
 7. **Take it again** as often as needed. This keeps `target` when the new screenshot has the same size.
+
+For a pixel, clicking takes its color from the screenshot, and for a point also the place.
 
 The form of an image node shows what it looks for. Clicking that opens the dialog too.
 
@@ -105,7 +135,8 @@ reads the live screen inside `region`.
 closely, and how long it took. A close miss therefore shows which tolerance would have worked. Changing the tolerance or
 a box and testing again takes a moment, with no need to start the flow.
 
-It looks once, while rout's windows are hidden. With several images or texts, it says which one was found, or which image came closest.
+It looks once, while rout's windows are hidden. Every image, text and pixel is listed with how it did: the score of its best place in percent, or the text that was read. Those within their
+tolerance are marked, and the one that the flow would continue with stands out. The others say which tolerance would find them.
 
 Where to look and the tolerance can be any formula. The app works it out first (`app/lib/formula/evaluate.ts`), with:
 
@@ -138,6 +169,23 @@ fast (`src-tauri/crates/detect/src/image.rs`):
 - The image is split into tiles of 8 × 8 pixels, and the **worst tile** decides the score. With an average, one changed
   digit on a large button would hardly count.
 - The best position wins. If several are equally good, it's the topmost one, then the leftmost.
+
+## Finding a pixel
+
+The difference of two colors is the sum of their three parts, out of 765. A tolerance of 10 allows 76 of that (`src-tauri/crates/detect/src/pixel.rs`).
+
+## Capturing
+
+Each type has its own way to take pictures of the screen, under **Screen capture** in the space's settings (`overrides.capture`). Nodes, guards, triggers and **Test now** all follow it.
+
+| Way | How |
+| --- | --- |
+| **Standard** | GDI copies the region from the screen |
+| **Desktop Duplication** | Windows keeps the latest picture of each screen on the graphics card, and only the region is copied from there |
+
+- Which one is lighter on a game isn't measured yet. Hovering a search in the [log](./running.md#logs) says which way was used and how long the picture took.
+- When Windows doesn't allow Desktop Duplication, such as on a rotated screen, the standard way is used and the log says so once.
+- `routd` has one duplication for each screen, whatever number of searches use it, and closes it after five unused seconds (`src-tauri/crates/screen/src/duplication.rs`).
 
 ## Text recognition
 
@@ -174,4 +222,7 @@ Run `bench_image` and `bench_text` in `src-tauri/crates/detect/examples` to meas
 
 - Capturing games in exclusive full screen, which can come out black. The same goes for searching them.
 - Whether the capture key works while a game has focus.
+- Desktop Duplication on several screens and graphics cards, and after a game changes the resolution.
+- How long a picture takes each way, and whether games stutter.
+- That a key behind a Find node is as fast as without rout.
 - Whether HDR changes the colors of a screenshot compared with what the script sees.
