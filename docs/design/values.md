@@ -65,6 +65,8 @@ $area + [-5, -5, 5, 5]
 - `*` and `/` apply one number to all of them.
 - In a calculation, `[ ]` takes over what the other side is measured from. On its own, it's measured from the focused
   window, like `position(x, y)`.
+- What a list variable starts with has one item per line, written as here: `true`, `5`, `'text'`, `[1, 2]` or `position(40, 80)`. Text needs quotes, and
+  nothing in it is calculated.
 - The same text is a list where nothing asks for a position or region, such as in `length([1, 2, 3])`.
 - The wrong number of values, or a value that isn't a number, is a mistake.
 
