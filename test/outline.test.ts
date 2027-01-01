@@ -20,6 +20,7 @@ describe('formulas as text', () => {
   it.each([
     '1 + 2 * 3', '(1 + 2) * 3', '1 - (2 - 3)', '1 - 2 - 3', '-(1 + 2)', '!($health < 3 && true)', '($health > 1) == true',
     '$items[1 + 2]', '($items)[0]', '\'it"s\' + "it\'s"', 'slice(\'abc\', 1)', '$spot + [1, 2] / 2', 'length([1, \'a\'])', 'position(1, 2, \'main\')',
+    '$spot + [...$spot]', '[1, ...$items, ...($spot + [1, 2])]',
     '\'abc\' contains \'b\' || $health >= 2'
   ])('%s means the same', (text) => {
     const value = toValue(text, variables)

@@ -125,6 +125,40 @@ describe('numbers in [ ] as positions and regions', () => {
   })
 })
 
+describe('spreading with ...', () => {
+  const all = [...variables, { name: 'area', type: 'region' as const }]
+  const check = (text: string, wanted: 'region' | 'position' | 'list' = 'region') => checkFormula(text, all, wanted)
+
+  it.each([
+    '[...$pos, ...$pos]',
+    '[...($pos - [$health, $health]), ...($pos + [$health, $health])]',
+    '[...$pos, 100, 50]',
+    '[0, ...$pos, 50]',
+    '[...$area]',
+    '$area + [...$pos, 1, 1]',
+    'area_around_point($pos, $health)',
+    'area_around_point([1, 2], 200, 50)'
+  ])('%s is a region', text => expect(check(text)).toEqual({ type: 'region' }))
+
+  it('works in a position and a list too', () => {
+    expect(check('[...$pos]', 'position')).toEqual({ type: 'position' })
+    expect(check('[...$items, 5, ...$pos, ...$area]', 'list')).toEqual({ type: 'list' })
+  })
+
+  it.each(['[...$pos]', '[...$pos, 1]', '[...$area, 1]', '[...$items]', '[...$health, 1, 2, 3]'])('%s is not a region', (text) => {
+    expect(check(text).error).toBeDefined()
+  })
+  it('only works in [ ]', () => {
+    expect(check('...$pos').error?.message).toContain('only works in [ ]')
+    expect(check('region(...$pos, 1, 2)').error?.message).toContain('only works in [ ]')
+    expect(check('[...$health]', 'list').error).toBeDefined()
+  })
+
+  it('has the color of an operator', () => {
+    expect(highlight('[...$pos]').map(({ color }) => color)).toEqual(['plain', 'operator', 'variable', 'plain'])
+  })
+})
+
 describe('suggestions', () => {
   it('lists variables after $, and functions after letters', () => {
     expect(suggest('$he', 3, variables)).toMatchObject({ start: 0, end: 3, items: [{ insert: '$health' }] })

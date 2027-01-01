@@ -84,6 +84,12 @@ export const FORMULA_CASES: [formula: string, gives: string][] = [
   ['center(region(0, 0, 11, 20, \'desktop\'))', '(5.5, 10)'],
   ['width($area) - height($area)', '100'],
   ['contains_point($area, $spot)', 'true'],
+  ['area_around_point($spot, 50)', '(50, 150, 150, 250)'],
+  ['area_around_point($spot, 50, 10)', '(50, 190, 150, 210)'],
+  ['$area + [...($spot - [50, 50]), ...($spot + [50, 50])]', '(50, 150, 550, 550)'],
+  ['center([...$spot, ...($spot + [100, 20])])', '(150, 210)'],
+  ['$spot + [...$spot]', '(200, 400)'],
+  ['contains_point([0, 0, ...$spot], position(99, 199, \'desktop\'))', 'true'],
   ['contains_point($area, position(400, 0, \'desktop\'))', 'false'],
   ['contains_point($area, random_point($area))', 'true'],
   // Colors
@@ -96,6 +102,8 @@ export const FORMULA_CASES: [formula: string, gives: string][] = [
   ['to_text($items[2])', 'true'],
   ['$items[0] + 1', '2'],
   ['$items[3][0] * 2', '6'],
+  ['[0, ...$spot, ...[1, \'a\'], ...$items[3]]', '[0, 100, 200, 1, a, 3, false]'],
+  ['length([...$items, ...$area])', '8'],
   ['length(push($items, 5)) + length($items)', '9'],
   ['set_at([1, 2], 0, 5)', '[5, 2]'],
   ['remove_at([1, 2], 0)', '[2]'],
@@ -113,4 +121,4 @@ export const FORMULA_CASES: [formula: string, gives: string][] = [
 ]
 
 // These end the flow with an error.
-export const FORMULA_ERRORS = ['$health / 0', '$health % 0', '$items[9]', '$items[1] * 2', 'to_number(\'abc\')', 'distance([0, 0], position(0, 0, \'No such screen\'))']
+export const FORMULA_ERRORS = ['$health / 0', '$health % 0', '$items[9]', '$items[1] * 2', 'to_number(\'abc\')', '[...$items[1]]', 'distance([0, 0], position(0, 0, \'No such screen\'))']
