@@ -164,6 +164,22 @@ build: models ahk
     bun scripts/build-routd.ts --release
     bun tauri build --config src-tauri/tauri.bundle.conf.json --config src-tauri/tauri.bundle.windows.conf.json
 
+# Write the next release with Claude, and push it as a draft (stops when the last commit is released already)
+[group('release')]
+release:
+    @bun scripts/release.ts
+
+# Build the newest release on Windows, upload the files and publish it. `--try` only builds what is checked out
+[group('release')]
+release-build *args:
+    @bun scripts/release-build.ts {{args}}
+
+# Install the rout that was built last and check it with AutoHotkey (takes over the mouse and keyboard, asks first)
+[group('release')]
+[windows]
+check-windows:
+    @powershell.exe -NoLogo -NoProfile -ExecutionPolicy RemoteSigned -File scripts/check-windows.ps1
+
 # Remove build output (Nuxt and the Rust target folder)
 [group('build')]
 [unix]

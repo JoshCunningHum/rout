@@ -1,6 +1,6 @@
 ; Added to Tauri's installer. See docs/design/tools.md.
 
-; routd is built with this version, 14.52, and needs at least the same one to run. The Windows build checks both.
+; routd is built with this version, 14.52, and needs at least the same one to run. scripts/check-dlls.ps1 checks both.
 !define VC_RUNTIME_MINOR 52
 !define VC_RUNTIME_URL "https://aka.ms/vc14/vc_redist.x64.exe"
 
