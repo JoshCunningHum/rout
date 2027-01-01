@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { SCRIPT_SETTINGS } from '~/constants/script-settings'
 import { createNode } from '~/lib/nodes/registry'
 import { draft } from '~/lib/nodes/values'
-import { addBatch, describe as describeLine, durationOf, resultOf, tookOf, visibleRows, type LoggedPart, type LogLine } from '~/lib/run-log'
+import { addBatch, callsAround, describe as describeLine, durationOf, resultOf, searchRows, tookOf, visibleRows, type LoggedPart, type LogLine } from '~/lib/run-log'
 import { emptyGraph } from '~/lib/spaces/store'
 import { ahk } from '~/lib/translators/ahk'
 import { liveScript, scriptOf, standaloneScript } from '~/lib/translators/space-script'
@@ -27,6 +27,26 @@ describe('the list', () => {
     expect(resultOf(line(1, { kind: 'end' }))).toBe('The flow ended')
     expect(resultOf(line(1, { kind: 'end', level: 'error', text: 'Oh no' }))).toBe('Oh no')
     expect(describeLine({ line: line(1, { level: 'warning', flow: 7, ms: 1500 }) }, 'Look')).toMatch(/^\d\d:00:00\.000 {2}1\.50s {3}#7 {2}WARNING {2}Look {2}Found$/)
+  })
+})
+
+describe('searching', () => {
+  const lines = [
+    line(1, { kind: 'start', text: '' }), line(2, { kind: 'call', node: 'call', text: '' }), line(3, { depth: 1, kind: 'call', node: 'call', text: '' }),
+    line(4, { flow: 2, kind: 'call', node: 'call', text: '' }), line(5, { depth: 2, text: 'Not found' }), line(6, { depth: 1 }), line(7, { node: 'gone', text: '' })
+  ]
+  const search = (text: string) => searchRows(lines, text, id => ({ n: 'Find image', call: 'Heal' })[id]).map(({ line }) => line.number)
+
+  it('looks at the names of nodes and at the results', () => {
+    expect(search(' FOUND ')).toEqual([5, 6])
+    expect(search('heal')).toEqual([2, 3, 4])
+    expect(search('image not')).toEqual([5])
+    expect(search('started')).toEqual([1])
+    expect(search('nothing')).toEqual([])
+  })
+
+  it('knows the calls around a line', () => {
+    expect([5, 6, 7, 2, 99].map(number => callsAround(lines, number))).toEqual([[3, 2], [2], [], [], []])
   })
 })
 
