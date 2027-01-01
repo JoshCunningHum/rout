@@ -9,8 +9,9 @@ const root = join(import.meta.dirname, '../src-tauri')
 const exe = process.platform === 'win32' ? '.exe' : ''
 const built = join(root, 'target', release ? 'release' : 'debug', `routd${exe}`)
 
-// Windows can't replace a program that is running.
-if (existsSync(built)) spawnSync(built, ['quit'], { stdio: 'ignore' })
+// Windows can't replace a program that is running. The one for an installer isn't run from there, and there is only one
+// `routd` for each user, so quitting it would stop the spaces of the installed rout.
+if (!release && existsSync(built)) spawnSync(built, ['quit'], { stdio: 'ignore' })
 
 const { status } = spawnSync('cargo', ['build', '-p', 'routd', ...(release ? ['--release'] : [])], { cwd: root, stdio: 'inherit' })
 if (status !== 0) process.exit(status ?? 1)
