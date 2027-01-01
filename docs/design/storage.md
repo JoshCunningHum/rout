@@ -82,11 +82,12 @@ The file is JSON (`app/lib/spaces/file-schema.ts`):
 | --- | --- |
 | `format`, `formatVersion` | `rout/space` and `1` |
 | `space` | `id`, `name`, `versions` and `graph` |
-| `pictures` | The part of a screenshot that each detection node uses, as base64 PNG |
+| `pictures` | As base64 PNG: the part of a screenshot that each detection node uses, and the apps that positions were picked on |
 | `paths` | The [mouse paths](#mouse-paths) that nodes use |
 
-- **Not in it:** the folder, whether the space is on, logs, whole screenshots, and the windows that were on them.
-- **In it:** everything typed into nodes, also file paths, window titles and texts.
+- **Not in it:** the folder, whether the space is on, logs, the rest of the screenshots that detection uses, and the windows that were on them.
+- **In it:** everything typed into nodes, also file paths, window titles and texts. Also the whole window of an app that a position
+  was picked on, which rout says after exporting.
 - After importing, a picture is all there is of its screenshot. Looking for another part needs a new screenshot.
 
 ### Versions
@@ -118,14 +119,15 @@ A number alone can't tell two files apart that were both made from version 3. Th
 
 ## Screenshots
 
-The [screenshots](./detection.md) behind detection nodes are files in the app data folder, and the table only describes
+The [screenshots](./detection.md) behind detection nodes, and those of apps that [positions were picked on](./windows-and-screens.md#picking), are files in the app data folder, and the table only describes
 them. That keeps graphs small, along with saves and the [undo history](./undo-redo.md).
 
 - `captured_at` is where the screen and the windows on it were at the time. It tells where a `region` is on the
   screenshot, and can be used to warn when the size [no longer matches](./windows-and-screens.md#changing-resolution).
 - `source` is the screen or application it was taken from.
-- The part inside a node's `target` is cut out when the script is built, for `routd` to search with. Exports contain only those parts, never whole
-  screenshots, which can show private things.
+- The part inside a node's `target` is cut out when the script is built, for `routd` to search with. Exports contain only those parts,
+  since a whole screenshot can show private things.
+- A node has the ids of its positions' pictures in `pictures`, by field. They are only to look at, and exports have all of each.
 - Taking a screenshot again adds a new one, so undo can bring the old one back. Unused ones are deleted when the space
   closes. Deleting a space deletes its screenshots too.
 
