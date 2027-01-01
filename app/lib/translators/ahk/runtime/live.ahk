@@ -118,9 +118,10 @@ class RoutLive {
       return
     }
     note := flow.note
-    if note = "" && about.HasOwnProp("saves")
+    if note = "" && about.HasOwnProp("saves") {
       owner := about.HasOwnProp("isParameter") ? flow.parameters : space
       note := about.saves (about.HasOwnProp("value") ? " = " RoutValue.Text(owner.%about.value%) : " changed")
+    }
     if note = "" && about.HasOwnProp("ways")
       note := about.ways.Get(next, "")
     RoutLive.Log(about.HasOwnProp("isCall") ? "call" : "step", flow.hasFailed ? "warning" : "info", flow, about, ms, note, RoutLive.More(flow, about))
