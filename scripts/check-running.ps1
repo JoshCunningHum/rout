@@ -1,5 +1,5 @@
 # Checks that an installed routd runs spaces with the real AutoHotkey: `check-running.ps1 <folder of routd.exe>`.
-# Only for the Windows build. It ends every script and routd of whoever runs it.
+# Part of `just check-windows`. It ends every script and routd of whoever runs it.
 param([Parameter(Mandatory)][string] $Folder)
 $ErrorActionPreference = 'Stop'
 
@@ -29,7 +29,7 @@ function Invoke-Routd {
   if ($LASTEXITCODE -ne 0) { throw "routd $args ended with $LASTEXITCODE" }
 }
 
-$code = Get-Content "$live\space.ahk" -Raw
+$code = Get-Content "$live\space.ahk" -Raw -Encoding UTF8
 # Each one right before it runs, like the app does, since routd deletes the ones that don't run.
 Add-Version 1 $code
 Invoke-Routd run $space 1
@@ -93,3 +93,4 @@ Wait-For 'Nothing is left without routd' { (Get-Ahk).Count -eq 0 }
 Invoke-Routd run $space 2
 Invoke-Routd quit
 Wait-For 'Nothing is left after quitting' { (Get-Ahk).Count -eq 0 -and -not (Get-Process routd -ErrorAction Ignore) }
+Remove-Item -Recurse $scripts
