@@ -17,7 +17,7 @@ An action has one input, and one output called `out`. Actions marked **✗** can
 
 - `failed` also covers running out of time.
 - If nothing is connected to `failed`, the flow ends and the error is logged.
-- Only actions without `failed` can be put in a [stack](./node-structure.md#stacks).
+- All of them can be put in a [stack](./node-structure.md#stacks).
 - An action without `failed` that still goes wrong, such as clicking on an unplugged screen, ends the flow and logs it.
 
 ## Mouse

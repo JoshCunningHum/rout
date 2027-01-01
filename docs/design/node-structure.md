@@ -177,22 +177,22 @@ classDiagram
 
 | Kind | Inputs | Outputs | Stackable | Fields |
 | --- | --- | --- | --- | --- |
-| `triggerKey` | `in` (optional) | `out` | no | `keys`, `waitTimeoutMS` |
-| `triggerMouse` | `in` (optional) | `out` | no | `button`, `modifiers`, `where`, `range?`, `waitTimeoutMS` |
-| `triggerTime` | `in` (optional) | `out` | no | `schedule`, `waitTimeoutMS` |
+| `triggerKey` | `in` (optional) | `out` | first | `keys`, `waitTimeoutMS` |
+| `triggerMouse` | `in` (optional) | `out` | first | `button`, `modifiers`, `where`, `range?`, `waitTimeoutMS` |
+| `triggerTime` | `in` (optional) | `out` | first | `schedule`, `waitTimeoutMS` |
 | [Actions](./actions.md) | `in` | `out`, and `failed` if they can fail | without `failed` | [listed here](./actions.md) |
-| `detectImage` | `in` | `found`, `notFound` | no | `screenshotId`, `target`, `region?`, `tolerance` |
-| `detectText` | `in` | `found`, `notFound` | no | `screenshotId?`, `target?`, `text?`, `region?`, `matchCase`, `saveTextTo?` |
-| `detectPixel` | `in` | `found`, `notFound` | no | `at`, `color`, `tolerance` |
-| `if` | `in` | one per branch, `else` | no | `branches` |
-| `switch` | `in` | one per case, `else` | no | `value`, `cases` |
-| `loop` | `in` | `body`, `done` | no | `repeat` (count, forever, while) |
-| `end` | `in` | none | no | none |
-| `goTo` | `in` | none | no | `target?` (node and input) |
+| `detectImage` | `in` | `found`, `notFound` | yes | `screenshotId`, `target`, `region?`, `tolerance` |
+| `detectText` | `in` | `found`, `notFound` | yes | `screenshotId?`, `target?`, `text?`, `region?`, `matchCase`, `saveTextTo?` |
+| `detectPixel` | `in` | `found`, `notFound` | yes | `at`, `color`, `tolerance` |
+| `if` | `in` | one per branch, `else` | yes | `branches` |
+| `switch` | `in` | one per case, `else` | yes | `value`, `cases` |
+| `loop` | `in` | `body`, `done` | first | `repeat` (count, forever, while) |
+| `end` | `in` | none | last | none |
+| `goTo` | `in` | none | last | `target?` (node and input) |
 | `group` | none | none | no | `color?`, `size?` |
 | `comment` | none | none | no | `text`, `size` |
 | `function` | its `in` points | its `out` points | no | `color?`, `size?`, `points` |
-| `functionCall` | the function's `in` points | the function's `out` points | no | `functionId` |
+| `functionCall` | the function's `in` points | the function's `out` points | yes | `functionId` |
 
 Handles are worked out from the kind (or the function's points, or an If or Switch's rows), never stored. Later
 kinds, such as the triggers in the [backlog](../backlog.md), join the same union.
@@ -463,12 +463,16 @@ A stack is only a way to draw a chain: the nodes snap together and the wires bet
 still ordinary nodes and edges, so stacking never changes what a script does.
 
 - An edge with `stacked` on is drawn as two nodes snapped together. There is no stack node.
-- Nodes with one input and one output can be anywhere in a stack. Triggers can only be the first, and Go to and End only
-  the last. Nodes with several outputs can't be stacked, which leaves out actions with a `failed` output.
-- A function call can be stacked when its function has exactly one input and one output. When that changes, the stack splits above
-  and below the call, and the wires stay. Function boxes are never in a stack.
-- Only the first node shows its input and only the last its output, so no other wires go into the middle. To jump there,
-  use a Go to.
+- Every node with an input and an output can be anywhere in a stack. Triggers and Loop can only be the first, and Go to and
+  End only the last. The body of a Loop has to come back to its input, so that can't be hidden. Comments and function boxes are
+  never in a stack.
+- **Points:** the only input or output on a side is hidden where two nodes meet. With several on that side, all of them stay and
+  can be wired, also in the middle of a stack.
+- **Dashed line:** with several points on a side, a dashed line inside the node shows which one the stack uses. Dragging it picks
+  another one, and an output that had a wire already changes places with it. Dropped on a point of another node, it becomes a
+  normal wire and the stack splits there.
+- An input that is dragged to the top of its node is the one the stack uses from then on.
+- When the point that holds two nodes together goes away, such as a deleted branch, the stack splits there and both parts stay put.
 - The first node's `position` places the whole stack. The others are drawn below it, in order, and their own saved
   positions don't count.
 - Dragging any node moves the whole stack. A whole stack can be dropped onto another one.
@@ -476,7 +480,8 @@ still ordinary nodes and edges, so stacking never changes what a script does.
 - **Breaking a stack** removes the edge at the gap, with the × buttons that show on hover. The two parts end up
   unconnected, and the lower one moves down 20 px. Deleting a node in the middle also splits it, and both parts stay put.
 
-Dropping a node or a stack on another moves the target's wires to it:
+Dropping a node or a stack on another joins them at the first output and the first input. In between two nodes, those keep the
+points they use. It also moves the target's wires to it, but only the ones on the points that are joined:
 
 | Dropped | The target's wires | The dropped one's own wires |
 | --- | --- | --- |
