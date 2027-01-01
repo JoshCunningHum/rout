@@ -109,6 +109,15 @@ function Invoke-Pipe([string[]] $arguments) {
 }
 $answer = Invoke-Pipe $find
 if ($answer -notmatch '^code=[01]\nfound=[01]\n') { throw "The pipe answered: $answer" }
+# It has to look until the time is up, and not only once.
+$text = 'read-text', '--text', 'nobody has this on the screen', '--region', 'screen:main,0,0,600,200'
+foreach ($search in $find, $text) {
+  $watch = [Diagnostics.Stopwatch]::StartNew()
+  $answer = Invoke-Pipe ($search + '--wait', '1000')
+  if ($answer -notmatch '^code=1\n') { throw "This shouldn't be found: $answer" }
+  if ($watch.ElapsedMilliseconds -lt 950) { throw "$($search[0]) only waited $($watch.ElapsedMilliseconds) of 1000 ms" }
+}
+Write-Host 'OK  A search waits until the time is up'
 $null = & $routd @find
 $started = (Measure-Command { 1..20 | ForEach-Object { $null = & $routd @find } }).TotalMilliseconds / 20
 $asked = (Measure-Command { 1..20 | ForEach-Object { $null = Invoke-Pipe $find } }).TotalMilliseconds / 20
