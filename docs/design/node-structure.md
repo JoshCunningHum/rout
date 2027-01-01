@@ -465,6 +465,8 @@ still ordinary nodes and edges, so stacking never changes what a script does.
 - An edge with `stacked` on is drawn as two nodes snapped together. There is no stack node.
 - Nodes with one input and one output can be anywhere in a stack. Triggers can only be the first, and Go to and End only
   the last. Nodes with several outputs can't be stacked, which leaves out actions with a `failed` output.
+- A function call can be stacked when its function has exactly one input and one output. When that changes, the stack splits above
+  and below the call, and the wires stay. Function boxes are never in a stack.
 - Only the first node shows its input and only the last its output, so no other wires go into the middle. To jump there,
   use a Go to.
 - The first node's `position` places the whole stack. The others are drawn below it, in order, and their own saved
