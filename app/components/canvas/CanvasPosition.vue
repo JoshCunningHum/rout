@@ -1,27 +1,38 @@
 <script setup lang="ts">
 import type { Screenshot } from '~/lib/nodes/detection'
 import { measuredFrom, type Place } from '~/lib/nodes/places'
+import { clamp } from '~/lib/picker/geometry'
 
 // Where a position is: a dashed line down and one across, which cross there. On the app it was picked on, if there is a
-// picture of that.
+// picture of that, and otherwise on a box with the shape of this screen.
 const props = defineProps<{ place: Place, screenshot?: Screenshot }>()
 
-const SMALL = { width: 240, height: 160 }
+const SMALL = { width: 320, height: 220 }
 const LARGE = { width: 640, height: 420 }
 
 const { picture, failure } = useScreenshotPicture(() => props.screenshot?.id)
 const url = useObjectUrl(picture)
 
 const { width: windowWidth, height: windowHeight } = useWindowSize()
+// In real pixels, like positions. The size of a window isn't known without a picture, so it counts as filling the screen.
+const size = computed(() => props.screenshot?.shot ?? {
+  width: Math.round(window.screen.width * window.devicePixelRatio),
+  height: Math.round(window.screen.height * window.devicePixelRatio)
+})
 const view = computed(() => {
-  // In the middle, since the size of what it's on isn't known.
-  if (!props.screenshot) return { ...SMALL, x: SMALL.width / 2, y: SMALL.height / 2 }
-  const { width, height } = props.screenshot.shot
-  const scale = Math.min(1, Math.min(LARGE.width, windowWidth.value - 80) / width, Math.min(LARGE.height, windowHeight.value - 160) / height)
+  const { width, height } = size.value
+  const most = props.screenshot ? LARGE : SMALL
+  const scale = Math.min(1, Math.min(most.width, windowWidth.value - 80) / width, Math.min(most.height, windowHeight.value - 160) / height)
   // The middle of the pixel.
   return { width: width * scale, height: height * scale, x: (props.place.x + 0.5) * scale, y: (props.place.y + 0.5) * scale }
 })
 const isOutside = computed(() => view.value.x < 0 || view.value.y < 0 || view.value.x > view.value.width || view.value.y > view.value.height)
+// Without a picture, something outside is at the edge it's closest to.
+const lines = computed(() => ({
+  ...view.value,
+  x: clamp(view.value.x, 0, view.value.width),
+  y: clamp(view.value.y, 0, view.value.height)
+}))
 </script>
 
 <template>
@@ -40,13 +51,19 @@ const isOutside = computed(() => view.value.x < 0 || view.value.y < 0 || view.va
         class="size-full"
       >
       <CanvasPositionLines
-        v-if="!isOutside"
-        v-bind="view"
+        v-if="!screenshot || !isOutside"
+        v-bind="lines"
         :place="place"
       />
     </div>
     <p class="text-muted">
-      {{ isOutside ? `${place.x}, ${place.y} is outside of this picture, from` : 'From' }} the top left of {{ measuredFrom(place.from) }}
+      {{ isOutside ? `${place.x}, ${place.y} is outside of this ${screenshot ? 'picture' : 'screen'}, from` : 'From' }} the top left of {{ measuredFrom(place.from) }}
+    </p>
+    <p
+      v-if="!screenshot"
+      class="text-dimmed"
+    >
+      {{ place.from ? 'Drawn on the size of your screen' : 'Drawn as if the window fills your screen' }}, {{ size.width }} × {{ size.height }}
     </p>
     <p
       v-if="failure"

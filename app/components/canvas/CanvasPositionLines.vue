@@ -37,12 +37,12 @@ const isLow = computed(() => props.y > props.height - 24)
     </g>
   </svg>
   <span
-    class="absolute top-1 rounded-sm bg-default/85 px-1 font-mono text-[11px] text-default"
+    class="absolute top-1 whitespace-nowrap rounded-sm bg-default/85 px-1 font-mono text-[11px] text-default"
     :class="{ '-translate-x-full': isRight }"
     :style="{ left: `${x + (isRight ? -6 : 6)}px` }"
   >x {{ place.x }}</span>
   <span
-    class="absolute left-1 rounded-sm bg-default/85 px-1 font-mono text-[11px] text-default"
+    class="absolute left-1 whitespace-nowrap rounded-sm bg-default/85 px-1 font-mono text-[11px] text-default"
     :class="{ '-translate-y-full': isLow }"
     :style="{ top: `${y + (isLow ? -5 : 5)}px` }"
   >y {{ place.y }}</span>
