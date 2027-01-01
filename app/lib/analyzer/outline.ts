@@ -3,7 +3,7 @@ import { definitionOf, nodeOutputs, nodeTitle, type SummaryContext } from '~/lib
 import { conditionLabel, draft, emptyCondition } from '~/lib/nodes/values'
 import type { CanvasNode, Condition, NodeKind, Value } from '~/types/space'
 import type { Link, Program, Shared, Step } from './program'
-import { mapInside } from './values'
+import { isSpread, mapInside } from './values'
 
 // A program to read: numbered lines for each trigger and function. See docs/design/pipeline.md, Reading it.
 
@@ -74,7 +74,8 @@ export function writtenValue(value: Value, nameOf: NameOf, shared: readonly Shar
       case 'variable': return `$${nameOf(inner.variableId) ?? '?'}`
       case 'call': {
         const args = inner.args.map(arg => write(arg)).join(', ')
-        const isList = inner.function === 'list' || (inner.function === 'position' && inner.args.length === 2) || (inner.function === 'region' && inner.args.length === 4)
+        if (isSpread(inner)) return `...${args}`
+        const isList = inner.args.some(isSpread) || inner.function === 'list' || (inner.function === 'position' && inner.args.length === 2) || (inner.function === 'region' && inner.args.length === 4)
         return isList ? `[${args}]` : `${inner.function}(${args})`
       }
       case 'operation': {

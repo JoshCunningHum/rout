@@ -44,15 +44,23 @@ type Vectors = Map<Expression, VectorType>
 function typeOf(expression: Expression, variables: Map<string, FormulaType>, vectors: Vectors, wanted: FormulaType = 'any'): FormulaType {
   const visit = (inner: Expression) => typeOf(inner, variables, vectors)
 
+  // How many numbers an item adds to a position or region.
+  function sizeOf(item: Expression): number {
+    if (item.kind !== 'spread') return 1
+    const type = need(item.value, VECTOR_TYPES, '... in a position or region')
+    if (!isVector(type)) throw new FormulaError('It isn\'t known how many numbers this has', item)
+    return VECTORS[type].size
+  }
+
   // Numbers in [ ], where one of these types is needed.
   function vector(list: Expression & { kind: 'list' }, wanted: VectorType[]): VectorType {
-    const type = wanted.find(one => VECTORS[one].size === list.items.length)
+    const count = list.items.reduce((sum, item) => sum + sizeOf(item), 0)
+    const type = wanted.find(one => VECTORS[one].size === count)
     if (!type) {
       const forms = wanted.map(one => `${TYPE_NAMES[one]} is ${VECTORS[one].text}`).join(', and ')
-      const count = list.items.length
       throw new FormulaError(`${forms[0]!.toUpperCase()}${forms.slice(1)}, not ${count} ${count === 1 ? 'value' : 'values'}`, list)
     }
-    list.items.forEach(item => need(item, ['number'], VECTORS[type].text))
+    for (const item of list.items) if (item.kind !== 'spread') need(item, ['number'], VECTORS[type].text)
     vectors.set(list, type)
     return type
   }
@@ -79,8 +87,15 @@ function typeOf(expression: Expression, variables: Map<string, FormulaType>, vec
 
     case 'list':
       if (isVector(wanted)) return vector(expression, [wanted])
-      expression.items.forEach(visit)
+      for (const item of expression.items) {
+        if (item.kind === 'spread') need(item.value, ['list', ...VECTOR_TYPES], '...')
+        else visit(item)
+      }
       return 'list'
+
+    // Only in a list, which looks at what is in it.
+    case 'spread':
+      return visit(expression.value)
 
     case 'variable': {
       const type = variables.get(expression.name)

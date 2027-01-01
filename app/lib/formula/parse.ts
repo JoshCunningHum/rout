@@ -8,6 +8,8 @@ export interface Span {
 export type Expression = Span & (
   | { kind: 'literal', type: 'text' | 'number' | 'boolean' | 'color', value: string | number | boolean }
   | { kind: 'list', items: Expression[] }
+  // `...value`, only directly in a list.
+  | { kind: 'spread', value: Expression }
   | { kind: 'variable', name: string }
   | { kind: 'call', name: string, args: Expression[] }
   | { kind: 'unary', operator: string, operand: Expression }
@@ -35,7 +37,7 @@ const TOKENS: [TokenKind, RegExp][] = [
   ['color', /#[\da-f]{6}\b/iy],
   ['variable', /\$[a-z_]\w*/iy],
   ['word', /[a-z_]\w*/iy],
-  ['symbol', /&&|\|\||==|!=|<=|>=|[-+*/%<>!()[\],]/y]
+  ['symbol', /\.\.\.|&&|\|\||==|!=|<=|>=|[-+*/%<>!()[\],]/y]
 ]
 
 // What people type out of habit, and what it should be.
@@ -163,10 +165,17 @@ export function parseFormula(text: string): Expression {
     return value
   }
 
-  function listUntil(symbol: string) {
+  function item(): Expression {
+    if (peek().kind !== 'symbol' || peek().text !== '...') return binary(0)
+    const { start } = next()
+    const value = binary(0)
+    return { kind: 'spread', value, start, end: value.end }
+  }
+
+  function listUntil(symbol: string, read: () => Expression) {
     const items: Expression[] = []
     if (peek().text !== symbol) {
-      do items.push(binary(0))
+      do items.push(read())
       while (peek().kind === 'symbol' && peek().text === ',' && next())
     }
     return { items, end: expect(symbol, `A ${symbol} is missing`).end }
@@ -186,7 +195,7 @@ export function parseFormula(text: string): Expression {
         }
         if (peek().text === '(' && peek().kind === 'symbol') {
           next()
-          const { items, end } = listUntil(')')
+          const { items, end } = listUntil(')', () => binary(0))
           return { kind: 'call', name: token.text, args: items, start, end }
         }
         throw new FormulaError(`Use $${token.text} for a variable, or '${token.text}' for text`, token)
@@ -198,11 +207,12 @@ export function parseFormula(text: string): Expression {
           return { ...inner, start, end }
         }
         if (token.text === '[') {
-          const { items, end } = listUntil(']')
+          const { items, end } = listUntil(']', item)
           return { kind: 'list', items, start, end }
         }
     }
     position--
+    if (token.text === '...') throw new FormulaError('... only works in [ ], such as [...$pos, 100, 50]', token)
     throw new FormulaError(token.kind === 'end' ? 'Something is missing at the end' : `Something is missing before ${token.text}`, token)
   }
 

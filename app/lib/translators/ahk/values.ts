@@ -1,4 +1,5 @@
 import type { Shared } from '~/lib/analyzer/program'
+import { isSpread } from '~/lib/analyzer/values'
 import { FUNCTIONS, type FormulaType } from '~/lib/formula/functions'
 import { splitKeys } from '~/lib/keys'
 import { fromOrigin } from '~/lib/nodes/coordinates'
@@ -108,7 +109,7 @@ export function createWriter(variables: readonly Variable[], names: ReadonlyMap<
           const one = local.get(value.variableId)
           return one ? typeOf(one.value) : types.get(value.variableId) ?? 'any'
         }
-        case 'call': return value.function === 'list' ? 'list' : FUNCTIONS[value.function]!.result
+        case 'call': return value.function === 'list' ? 'list' : FUNCTIONS[value.function]?.result ?? 'any'
         case 'operation': return typeOfOperation(value.operator, value.operands.map(typeOf))
         default: return 'any'
       }
@@ -158,6 +159,7 @@ export function createWriter(variables: readonly Variable[], names: ReadonlyMap<
         const keys = String(first.value)
         if (splitKeys(keys).length === 1 && !unknownKeys(keys).length) return whole(`RoutInput.IsHeld(${quoted(hotkeyOf(splitKeys(keys)[0]!))})`)
       }
+      if (args.some(isSpread)) return spreadCode(name, args)
       const params = FUNCTIONS[name]?.params
       const texts = args.map((arg, index) => {
         const wanted = params?.[index]!.types ?? ['any']
@@ -165,6 +167,18 @@ export function createWriter(variables: readonly Variable[], names: ReadonlyMap<
       })
       const own = CALLS[name]
       return whole(own ? own(name.startsWith('get_') ? [`(${texts[0]})`] : texts) : `${inRuntime(name)}(${texts.join(', ')})`)
+    }
+
+    // `[1, 2, ...$pos]`: what is between two of them is a list of its own.
+    function spreadCode(name: string, args: Value[]): Code {
+      const parts: (string | string[])[] = []
+      for (const arg of args) {
+        const last = parts.at(-1)
+        if (arg.kind === 'call' && isSpread(arg)) parts.push(write(arg.args[0]!).text)
+        else if (Array.isArray(last)) last.push(write(arg, name === 'list' ? 'any' : 'number').text)
+        else parts.push([write(arg, name === 'list' ? 'any' : 'number').text])
+      }
+      return whole(`RoutValue.Spread(${[quoted(name), ...parts.map(part => Array.isArray(part) ? `[${part.join(', ')}]` : part)].join(', ')})`)
     }
 
     function binary(operator: string, level: Level, left: Code, right: Code, isChain = true): Code {

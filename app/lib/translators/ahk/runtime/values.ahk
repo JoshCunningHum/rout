@@ -173,6 +173,32 @@ class RoutValue {
     return vector is RoutPosition ? RoutPosition(numbers*) : RoutRegion(numbers*)
   }
 
+  ; `[1, 2, ...$pos]` as a list, position or region. Each part is a list, or a position or region with its numbers.
+  ; The result is measured from what those are, or from the desktop when they differ.
+  static Spread(type, parts*) {
+    from := "", isMixed := false
+    for part in parts {
+      if !(part is Array || part is RoutPosition || part is RoutRegion)
+        throw TypeError("... can't be used with a " RoutValue.TypeOf(part))
+      if part is Array || part.from = ""
+        continue
+      isMixed := isMixed || from != "" && from != part.from
+      from := part.from
+    }
+    isMixed := isMixed && type != "list"
+    result := []
+    for part in parts {
+      if isMixed && !(part is Array)
+        part := RoutScreen.OnDesktop(part)
+      for item in part is Array ? part : part.numbers
+        result.Push(item)
+    }
+    if type = "list"
+      return result
+    result.Push(isMixed ? "desktop" : from)
+    return type = "position" ? RoutPosition(result*) : RoutRegion(result*)
+  }
+
   ; What a variable keeps is measured from the focused window when nothing else was said.
   static Settled(vector) => vector.from = "" ? RoutValue.Rebuilt(vector, (number, *) => number, "window") : vector
 
@@ -207,6 +233,10 @@ class RoutValue {
   static Distance(a, b) {
     a := RoutScreen.OnDesktop(a), b := RoutScreen.OnDesktop(b)
     return Sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2)
+  }
+  static AreaAroundPoint(position, radius, radiusY := "") {
+    high := radiusY = "" ? radius : radiusY
+    return RoutRegion(position.x - radius, position.y - high, position.x + radius, position.y + high, position.from)
   }
   static Center(region) => RoutPosition((region.left + region.right) / 2, (region.top + region.bottom) / 2, region.from)
   static Width(region) => region.right - region.left

@@ -11,6 +11,9 @@ type Variables = readonly Variable[]
 export const literal = (type: Extract<Value, { kind: 'literal' }>['type'], value: string | number | boolean): Value => ({ kind: 'literal', type, value })
 export const operation = (operator: string, ...operands: Value[]): Value => ({ kind: 'operation', operator, operands })
 
+// `...value` in a list, position or region.
+export const isSpread = (value: Value) => value.kind === 'call' && value.function === 'spread'
+
 // Throws a FormulaError when there is a mistake in it. The analyzer only gets here without any.
 export function toValue(text: string, variables: Variables, wanted: FormulaType = 'any'): Value {
   const { expression, vectors } = readFormula(text, variables, wanted)
@@ -23,6 +26,7 @@ export function toValue(text: string, variables: Variables, wanted: FormulaType 
       case 'call': return { kind: 'call', function: inner.name, args: inner.args.map(visit) }
       // `[40, 80]` is a position where one is needed, so translators never have to guess.
       case 'list': return { kind: 'call', function: vectors.get(inner) ?? 'list', args: inner.items.map(visit) }
+      case 'spread': return { kind: 'call', function: 'spread', args: [visit(inner.value)] }
       case 'index': return operation('[]', visit(inner.list), visit(inner.index))
       case 'unary': return operation(inner.operator, visit(inner.operand))
       case 'binary': return operation(inner.operator, visit(inner.left), visit(inner.right))

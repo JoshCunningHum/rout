@@ -87,6 +87,7 @@ export const FUNCTION_GROUPS: { title: string, functions: Record<string, Formula
     title: 'Region',
     functions: {
       region: define({ left: 'number', top: 'number', right: 'number', bottom: 'number', from: 'text?' }, 'region', `A rectangle on the screen, by its four sides. ${FROM}`, 'region(0, 0, 400, 300, \'main\')'),
+      area_around_point: define({ pos: 'position', radius: 'number', radius_y: 'number?' }, 'region', 'The region around a position, `radius` to each side of it. With `radius_y`, that is how far it goes up and down.', 'area_around_point(mouse_position(), 200, 50)'),
       center: define(region, 'position', 'The middle of a region.', 'center([0, 0, 400, 300])'),
       width: define(region, 'number', 'How wide a region is.', 'width([0, 0, 400, 300])'),
       height: define(region, 'number', 'How high a region is.', 'height([0, 0, 400, 300])'),
