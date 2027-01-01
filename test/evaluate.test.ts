@@ -14,10 +14,18 @@ describe('formulas in the app', () => {
   })
 
   it.each(FORMULA_CASES.filter(([formula]) => isLive(formula)))('%s is only known while it runs', (formula) => {
-    expect(() => give(formula)).toThrow('is only known while the space runs')
+    expect(() => give(formula)).toThrow('Only a running flow knows')
   })
 
   it.each(FORMULA_ERRORS)('%s is a mistake', formula => expect(() => give(formula)).toThrow(EvaluateError))
+
+  it('takes the current values, unless they don\'t fit the variable anymore', () => {
+    const idOf = (name: string) => CASE_VARIABLES.find(variable => variable.name === name)!.id
+    const before = give('$health') as number
+    expect(evaluate('$health + 1', CASE_VARIABLES, 'number', { [idOf('health')]: 7 })).toBe(8)
+    expect(evaluate('$health + 1', CASE_VARIABLES, 'number', { [idOf('health')]: 'x', other: 5 })).toBe(before + 1)
+    expect(textOf(evaluate('area_around_point($spot, 1)', CASE_VARIABLES, 'region', { [idOf('spot')]: { type: 'position', numbers: [5, 5], from: 'main' } }))).toBe('(4, 4, 6, 6)')
+  })
 
   it('keeps what a position is measured from', () => {
     expect(give('area_around_point($spot, 10)')).toMatchObject({ type: 'region', from: 'desktop' })

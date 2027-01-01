@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { useSpaceEditor } from '~/composables/use-space-editor'
 import { applyEdit, detailsState } from '~/lib/details'
-import { escapePattern, regionFrom, regionOn, testOf, toleranceFor, type Screenshot } from '~/lib/nodes/detection'
+import { readRegion } from '~/lib/nodes/coordinates'
+import { escapePattern, regionFrom, regionOf, regionOn, testOf, toleranceFor, usedValues, type Screenshot } from '~/lib/nodes/detection'
 import { createNode } from '~/lib/nodes/registry'
 import { draft } from '~/lib/nodes/values'
 import type { Shot } from '~/lib/picker/geometry'
 import { emptyGraph } from '~/lib/spaces/store'
-import type { NodeOf } from '~/types/space'
+import type { NodeOf, Variable } from '~/types/space'
 
 const at = { x: 0, y: 0 }
 const target = { left: 20, top: 30, right: 60, bottom: 50 }
@@ -23,13 +24,13 @@ describe('where to look', () => {
     ['region(1110, 70, 1210, 170, \'desktop\')'],
     ['region(10, 20, 110, 120)']
   ])('keeps what %s is measured from', (text) => {
-    expect(regionOn(shot, text)).toEqual(box)
+    expect(regionOn(shot, readRegion(text))).toEqual(box)
     expect(regionFrom(shot, box, text)).toBe(text)
   })
 
   it('is measured from the screenshot when there is nothing to keep', () => {
     for (const before of ['', '$area', 'region(0, 0, 5, 5, \'other\')']) {
-      expect(regionOn(shot, before)).toBeNull()
+      expect(regionOn(shot, readRegion(before))).toBeNull()
       expect(regionFrom(shot, box, before)).toBe('region(110, 70, 210, 170, \'side\')')
     }
     const app: Shot = { ...shot, name: '', left: 0, windows: [{ left: 0, top: 0, width: 800, height: 600 }] }
@@ -49,17 +50,39 @@ describe('testing', () => {
   const image = (values: Partial<NodeOf<'detectImage'>>) => ({ ...createNode('detectImage', at), ...values }) as NodeOf<'detectImage'>
   const text = (values: Partial<NodeOf<'detectText'>>) => ({ ...createNode('detectText', at), ...values }) as NodeOf<'detectText'>
 
+  const variables: Variable[] = [
+    { id: 'a', name: 'area', type: 'region', initial: { left: 0, top: 0, right: 0, bottom: 0, origin: { kind: 'window' } } },
+    { id: 'p', name: 'pos', type: 'position', initial: { x: 100, y: 50, origin: { kind: 'desktop' } } },
+    { id: 'n', name: 'close', type: 'number', initial: 20 }
+  ]
+
   it('says what to run', () => {
-    expect(testOf(image({ screenshotId: 'a', target, region: draft('region(1, 2, 3, 4, \'desktop\')') }))).toEqual({
+    expect(testOf(image({ screenshotId: 'a', target, region: draft('region(1, 2, 3, 4, \'desktop\')') }), [])).toEqual({
       kind: 'detectImage', screenshotId: 'a', target, tolerance: 10, region: { box: { left: 1, top: 2, right: 3, bottom: 4 }, from: 'desktop' }
     })
-    expect(testOf(text({}))).toEqual({ kind: 'detectText', pattern: '', matchCase: false, region: null })
+    expect(testOf(text({}), [])).toEqual({ kind: 'detectText', pattern: '', matchCase: false, region: null })
   })
 
   it('says why it can\'t', () => {
-    expect(testOf(image({}))).toBe('Draw what to find first')
-    expect(testOf(image({ screenshotId: 'a', target, tolerance: draft('$x') }))).toContain('tolerance')
-    expect(testOf(text({ region: draft('$area') }))).toContain('region')
+    const why = (node: Parameters<typeof testOf>[0]) => () => testOf(node, variables)
+    expect(why(image({}))).toThrow('Draw what to find first')
+    expect(why(image({ screenshotId: 'a', target, tolerance: draft('$x') }))).toThrow('Tolerance: There is no variable $x')
+    expect(why(image({ screenshotId: 'a', target, tolerance: draft('$close * 6') }))).toThrow('from 0 to 100, and $close * 6 is 120')
+    expect(why(text({ region: draft('$area') }))).toThrow('Where to look is empty: $area is (0, 0, 0, 0)')
+    expect(why(text({ region: draft('area_around_point($pos, 10 / 0)') }))).toThrow('Where to look: This divides by zero')
+    expect(why(text({ region: draft('area_around_point(mouse_position(), 10)') }))).toThrow('Only a running flow knows mouse_position()')
+  })
+
+  it('works out formulas with the current values, or else the starting ones', () => {
+    const node = image({ screenshotId: 'a', target, tolerance: draft('$close / 2'), region: draft('[...($pos - [10.4, 10]), ...($pos + [10, 10])]') })
+    expect(testOf(node, variables)).toMatchObject({ tolerance: 10, region: { box: { left: 90, top: 40, right: 110, bottom: 60 }, from: 'desktop' } })
+    const current = { p: { type: 'position' as const, numbers: [1020, 30], from: 'side' } }
+    expect(testOf(node, variables, current)).toMatchObject({ tolerance: 10, region: { box: { left: 1010, top: 20, right: 1030, bottom: 40 }, from: 'side' } })
+
+    expect(usedValues(node, variables, null)).toEqual(['With starting values, since the space isn\'t running: $pos is (100, 50), $close is 20'])
+    expect(usedValues(node, variables, current)).toEqual(['With the values it has now: $pos is (1020, 30)', 'With starting values, until the space restarts: $close is 20'])
+    expect(usedValues(text({}), variables, null)).toEqual([])
+    expect(regionOf(text({ region: draft('$area') }), variables, { a: { type: 'region', numbers: [1, 2, 3, 4], from: 'window' } })).toEqual({ box: { left: 1, top: 2, right: 3, bottom: 4 }, from: '' })
   })
 
   it('suggests a tolerance that is enough', () => {
