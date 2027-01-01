@@ -249,6 +249,7 @@ pub fn send(stream: &mut Stream, answer: &Answer, plain: bool) -> Result<()> {
 
 /// Whether the command that asked was closed. It sends nothing more, so there is only something to read when
 /// the pipe ends.
+#[cfg(unix)]
 pub fn is_closed(stream: &mut Stream) -> bool {
     if stream.set_nonblocking(true).is_err() {
         return true;
@@ -256,4 +257,50 @@ pub fn is_closed(stream: &mut Stream) -> bool {
     let read = stream.read(&mut [0]);
     let is_open = matches!(&read, Err(error) if error.kind() == ErrorKind::WouldBlock);
     stream.set_nonblocking(false).is_err() || !is_open
+}
+
+/// The same. Reading without blocking can't tell on Windows: a pipe with nothing in it gives the same error as one
+/// that is closing. Looking into it only fails when the other end is closed.
+#[cfg(windows)]
+pub fn is_closed(stream: &mut Stream) -> bool {
+    use std::{
+        os::windows::io::{AsHandle, AsRawHandle},
+        ptr::null_mut,
+    };
+    use windows_sys::Win32::System::Pipes::PeekNamedPipe;
+
+    let Stream::NamedPipe(pipe) = stream;
+    let handle = pipe.as_handle().as_raw_handle();
+    // SAFETY: The handle is open for as long as the stream is borrowed, and nothing is written to the empty pointers.
+    unsafe { PeekNamedPipe(handle, null_mut(), 0, null_mut(), null_mut(), null_mut()) == 0 }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use interprocess::local_socket::GenericNamespaced;
+
+    #[test]
+    fn notices_when_the_other_end_closes() {
+        let name = || {
+            format!("routd-test-{}", std::process::id())
+                .to_ns_name::<GenericNamespaced>()
+                .unwrap()
+        };
+        let options = only_for_this_user(ListenerOptions::new().name(name())).unwrap();
+        let listener = options.create_sync().unwrap();
+        let mut asker = Stream::connect(name()).unwrap();
+        let mut stream = listener.accept().unwrap();
+        asker.write_all(b"{\"arguments\":[\"status\"]}\n").unwrap();
+        read_request(&mut stream).unwrap();
+        for _ in 0..3 {
+            assert!(!is_closed(&mut stream), "the other end still waits");
+        }
+        drop(asker);
+        let start = Instant::now();
+        while !is_closed(&mut stream) {
+            assert!(start.elapsed() < START_TIME, "it didn't notice");
+            sleep(Duration::from_millis(10));
+        }
+    }
 }
