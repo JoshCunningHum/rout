@@ -96,18 +96,18 @@ Where to look and the tolerance can be any formula. The app works it out first (
 - **the values that the variables have now**, while the space runs. `routd values` asks the script for them, and flows go on.
 - **the starting values** otherwise, and for a variable that the running script doesn't have yet.
 
+The result says which values were used and where it looked. That region is also drawn on the screenshot, but what to find can be drawn
+outside of it, since it can be somewhere else later.
+
+It can't be tested when the result isn't usable: an empty region, another type, a mistake such as dividing by zero, or something that only
+a running flow knows, such as `mouse_position()`.
+
 ### Variables on the screenshot
 
 The list under the form has every position and region variable of the space. The ticked ones are drawn on the screenshot, each
 with its name and its own color, and only to look at. They show what the running script has right now, asked again every
 second, so they can only be ticked while the space runs. One that is measured from the focused window is drawn from the
 window that had the focus on the screenshot.
-
-The result says which values were used and where it looked. That region is also drawn on the screenshot, but what to find can be drawn
-outside of it, since it can be somewhere else later.
-
-It can't be tested when the result isn't usable: an empty region, another type, a mistake such as dividing by zero, or something that only
-a running flow knows, such as `mouse_position()`.
 
 ## Finding an image
 

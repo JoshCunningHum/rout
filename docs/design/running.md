@@ -158,7 +158,7 @@ and the triggers come back. Flows start fresh; nothing continues halfway.
 ## Logs
 
 A sidebar at the right of the canvas shows what a space does. The newest line is at the bottom, and it stays there unless
-you scroll up. Clicking a line goes to its node. Its width can be dragged at the left edge.
+you scroll up. **L** opens and closes it. Clicking a line goes to its node. Its width can be dragged at the left edge.
 
 Each line starts with the time and how long it took, such as ` 12ms`, `1.50s` or `12.3m`. For a function call, that is
 everything inside of it so far.
@@ -174,13 +174,39 @@ flow is always there.
 | Every step, with its result and how long it took | Info, or a warning when it failed or was skipped |
 | [Log](./actions.md#data) nodes | The one set in the node |
 
-What a flow types and the text it reads from the screen are never logged, since they can contain passwords. A text variable
-only logs that it changed. The exception is a Log node that you point at such a value. An error can have the path of a
-file or the title of a window in it.
+### Hovering a line
+
+Hovering a line shows everything about it next to the log. The log holds still until the mouse leaves.
+
+| Line | What it shows |
+| --- | --- |
+| Find image, Find text | The picture of where it looked, with the match outlined. For an image that isn't found, the closest place and the tolerance that would find it |
+| Click, move, drag, scroll | The screen around the mouse right before it, with the place marked |
+| If, Switch, while | Each condition that was checked, what its values were, and whether it held |
+| Set variable | The value before and after |
+| Other steps | What each formula gave |
+| A function call, the end of a flow | How many steps, the slowest three, and what went wrong |
+
+All steps also have the program and title of the active window.
+
+**This can contain passwords.** A line itself never has what a flow types, the text it reads from the screen, or the value
+of a text variable, except for a Log node that you point at one. An error can have the path of a file or the title of a
+window in it. The details have all of it, and so do the pictures. They are only in the memory of `routd`, never on disk, and any program
+of the same Windows user can ask for them. Clearing the log or closing `routd` forgets them.
+
+### How it works
 
 - **A line of a script** is `log KIND LEVEL FLOW DEPTH NODE MS TEXT`, where the depth is how many calls it's in. It's written when a step ends, so a long wait shows up after it.
 - **Only live scripts log.** What they need for it is in `about`, next to the class of the space. Exported scripts don't have that.
-- **In memory:** `routd` keeps the latest 50,000 lines of each space, and at most 16 MB of text. They stay when a space stops, and
+- **Details** are a line `more JSON` right before it. In a live script, every formula goes through `flow.Show`, which notes what it gave and
+  passes it on, so nothing is worked out twice (`ahk/details.ts`). Exported scripts don't have that. The app asks for the details of a line with `routd more`
+  when it's hovered, so they don't make the log slower.
+- **Pictures of a search** are the ones `routd` already looked at. The script only adds [`--keep`](./tools.md#commands). They are compressed after the answer, so the flow
+  doesn't wait.
+- **Pictures of the mouse** come from a line `look FLOW X Y`, right before the mouse does something. The script doesn't wait here either, so a fast program can already
+  have changed on it. When too many come at once, some are left out.
+- **Limit of the pictures:** 64 MB for each space, and the oldest go first. A screen that stays the same is only kept once.
+- **In memory:** `routd` keeps the latest 50,000 lines of each space, and at most 32 MB of text and details. They stay when a space stops, and
   are gone when `routd` ends or the space is deleted. Without a running space or an open rout, that is after 10 minutes.
 - **Reading:** the app runs `routd log` for the open space, only while the sidebar is open. It gets at most ten parts in a second.
 - **Virtualized:** only the rows in view are on the page, and all have the same height, so the length of a log doesn't matter.

@@ -47,6 +47,7 @@ routd find-image --image base.png --region screen:main,330,130,630,340 --toleran
 | `--match-case` | text | Uppercase and lowercase are different |
 | `--region` | both | `window:`, `desktop:` or `screen:NAME:`, then left, top, right and bottom. The main screen when missing |
 | `--wait` | both | In ms. `-1` is forever, and `0` when missing looks once |
+| `--keep` | both | `SPACE:FLOW`. Keep the picture for the [log](./running.md#logs) of a running space |
 | `--in` | both | Look in this picture instead of on the screen, with a `picture:` region. For the editor |
 
 `--wait` is the node's `waitTimeoutMS`. `routd` does the repeated checking itself, so a script makes one call and gets one
@@ -85,7 +86,7 @@ ms=3
 
 - A command starts `routd serve` when it isn't running, and the models stay loaded after the first use. Without a running
   space or the app, it stops by itself after 10 unused minutes.
-- Only the region is captured, not the whole screen. Pictures are never written to disk or logged.
+- Only the region is captured, not the whole screen. Pictures are never written to disk. Only `--keep` keeps one, in memory.
 - While waiting, a picture that is the same as the last one isn't searched again, and only the lines of text that changed
   are read again.
 - Starting `routd` for each command costs some time as well. Every script calls it through one small helper function, so
