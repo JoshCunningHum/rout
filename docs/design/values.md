@@ -23,7 +23,7 @@ Formulas look like JavaScript, with `$` in front of variables.
 | `position` | `[100, 200]`, `position(100, 200)` | Knows [what it's measured from](./windows-and-screens.md#positions) |
 | `region` | `[0, 0, 400, 300]`, `region(0, 0, 400, 300)` | Left, top, right, bottom, measured like a position |
 | `color` | `#ff8800` | |
-| `list` | `[1, 2, 3]` | Can hold any type, including other lists |
+| `list` | `{1, 'two', true}` | Can hold any type, including other lists |
 
 A variable has one type, chosen when it's created.
 
@@ -65,24 +65,25 @@ $area + [-5, -5, 5, 5]
 - `*` and `/` apply one number to all of them.
 - In a calculation, `[ ]` takes over what the other side is measured from. On its own, it's measured from the focused
   window, like `position(x, y)`.
-- What a list variable starts with has one item per line, written as here: `true`, `5`, `'text'`, `[1, 2]` or `position(40, 80)`. Text needs quotes, and
+- What a list variable starts with has one item per line, written as here: `true`, `5`, `'text'`, `{1, 2}` or `position(40, 80)`. Text needs quotes, and
   nothing in it is calculated.
-- The same text is a list where nothing asks for a position or region, such as in `length([1, 2, 3])`.
+- `{ }` is always a list, and never a position or region. `[1, 2, 3]` is also read as a list where nothing asks for a position or region, which
+  older spaces use.
 - The wrong number of values, or a value that isn't a number, is a mistake.
 
 ### Spreading
 
-`...` in `[ ]` puts in everything that a value has: 2 numbers for a position, 4 for a region, and the items of a list.
+`...` in `[ ]` or `{ }` puts in everything that a value has: 2 numbers for a position, 4 for a region, and the items of a list.
 
 ```txt
 [...($target - [50, 50]), ...($target + [50, 50])]
 [...$pos, 1920, 1080]
-[...$list, 'one more']
+{...$list, 'one more'}
 ```
 
 - The result is measured from the same point as the positions and regions in it. When those differ, it's measured from the desktop.
 - A list can't be used like this for a position or region, since it isn't known how long it is.
-- It only works directly in `[ ]`, and not for what goes into a function.
+- It only works directly in `[ ]` and `{ }`, and not for what goes into a function.
 
 ## Functions
 
@@ -169,7 +170,7 @@ flowchart TD
 - Renaming a variable changes `$old` to `$new` in every formula of the space, in the same undo step. That happens when you
   leave the name field, and not with a name that is taken or can't be used. `'$old'` in quotes stays.
 - In the tree, variables have their id instead of their name.
-- `[40, 80]` is a call to `position` where one is needed, and to `list` elsewhere. `...$pos` in it is a call to `spread`.
+- `[40, 80]` is a call to `position` where one is needed, and to `list` elsewhere. `{40, 80}` is always one to `list`. `...$pos` in it is a call to `spread`.
 - Each [translator](./pipeline.md#translators) writes the tree in its own language, so nothing depends on AHK's syntax.
 - Text that isn't a valid formula yet is saved too, and the node counts as having an error.
 
