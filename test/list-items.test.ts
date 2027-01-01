@@ -20,8 +20,14 @@ describe('the items of a list', () => {
   })
 
   it('say what is wrong, and where', () => {
-    expect(readItems('1\nhello there')).toEqual({ problem: 'Line 2: Put text in quotes, as \'hello there\'' })
-    for (const text of ['$a', '1 + 2', 'random(1, 2)', 'now()', '{...{1}}']) expect(readItems(text)).toEqual({ problem: 'Line 1: Only plain values, such as true, 5, \'text\' or {1, 2}' })
+    const problem = (text: string) => {
+      const read = readItems(text)
+      return 'problem' in read ? [read.problem.message, text.split('\n')[read.problem.mistake.line]!.slice(read.problem.mistake.start, read.problem.mistake.end)] : []
+    }
+    expect(problem('1\n hello there ')).toEqual(['Line 2: Put text in quotes, as \'hello there\'', 'hello there'])
+    expect(problem('1\n {1, oops}')[1]).toBe('oops')
+    expect(problem('{1,')[1]).toBe(',')
+    for (const text of ['$a', '1 + 2', 'random(1, 2)', 'now()', '{...{1}}']) expect(problem(text)).toEqual(['Line 1: Only plain values, such as true, 5, \'text\' or {1, 2}', text])
     for (const text of ['{1,', '\'a', 'position(1)']) expect(readItems(text)).toHaveProperty('problem')
   })
 })
