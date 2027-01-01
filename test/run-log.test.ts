@@ -26,7 +26,9 @@ describe('the list', () => {
   it('says what happened', () => {
     expect(resultOf(line(1, { kind: 'end' }))).toBe('The flow ended')
     expect(resultOf(line(1, { kind: 'end', level: 'error', text: 'Oh no' }))).toBe('Oh no')
-    expect(describeLine({ line: line(1, { level: 'warning', flow: 7, ms: 1500 }) }, 'Look')).toMatch(/^\d\d:00:00\.000 {2}1\.50s {3}#7 {2}WARNING {2}Look {2}Found$/)
+    // In the time zone of this computer, as the log shows it.
+    const at = new Date(2027, 0, 1, 9, 5, 7, 42).getTime()
+    expect(describeLine({ line: line(1, { at, level: 'warning', flow: 7, ms: 1500 }) }, 'Look')).toBe('09:05:07.042  1.50s   #7  WARNING  Look  Found')
   })
 })
 
