@@ -167,6 +167,9 @@ What ran inside of a function call is indented, with a line down from the call. 
 the top does that for all calls. A closed call has the color of the worst thing inside, and the line with the error that ended a
 flow is always there.
 
+**Searching** lists only the lines with that text in the name of their node or in what they say, also from inside of closed calls. Clicking
+one clears the search and goes to its place in the log, instead of to its node. **Esc** goes back to where the log was.
+
 | Logged | Level |
 | --- | --- |
 | Running, restarting, stopped, panic key | Info, or a warning for the panic key |
