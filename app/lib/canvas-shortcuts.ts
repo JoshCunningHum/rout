@@ -38,6 +38,7 @@ export const CANVAS_SHORTCUTS: { title: string, items: { label: string, keys: st
     items: [
       { label: 'Pan', keys: [['Space', 'Drag'], ['Scroll']] },
       { label: 'Zoom', keys: [['meta', 'Scroll'], ['Pinch']] },
+      { label: 'Find a node', keys: [['meta', 'F']] },
       { label: 'Go to a trigger', keys: [['T']] },
       { label: 'Problems', keys: [['P']] },
       { label: 'Variables, at the cursor', keys: [['V']] },

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { getPath } from '~/lib/editor/paths'
+import { rangesIn } from '~/lib/editor/search'
 import { picturesOf } from '~/lib/nodes/pictures'
 import { placeOf } from '~/lib/nodes/places'
 import type { SummaryPart } from '~/lib/nodes/registry'
@@ -13,11 +14,16 @@ const canvas = useCanvas()
 
 const shown = computed(() => {
   const readable = canvas.readableIn(props.node.id)
+  const found = canvas.foundIn(props.node.id, 'summary') ?? []
+  // The line is the parts with a space between them.
+  let start = 0
   return props.parts.map(({ text, path }) => {
+    const ranges = rangesIn(found, start, text.length)
+    start += text.length + 1
     const place = path && placeOf(formulaText(getPath(props.node, path) as Value | undefined), readable)
     // The picture is of one window, so other places aren't on it.
     const pictureId = place && !place.from ? picturesOf(props.node)[path as keyof PositionPictures] : undefined
-    return { text: place && place.isFixed ? '' : text, isFormula: !!path, place: place || undefined, screenshot: canvas.screenshotOf(pictureId ?? '') }
+    return { text: place && place.isFixed ? '' : text, ranges, isFormula: !!path, place: place || undefined, screenshot: canvas.screenshotOf(pictureId ?? '') }
   })
 })
 </script>
@@ -25,15 +31,17 @@ const shown = computed(() => {
 <template>
   <span class="flex min-w-0 items-center gap-[1ch]">
     <template
-      v-for="({ text, isFormula, place, screenshot }, index) in shown"
+      v-for="({ text, ranges, isFormula, place, screenshot }, index) in shown"
       :key="index"
     >
-      <span
+      <CanvasMatchedText
         v-if="text"
         class="bg-(--node-bg)"
+        :text="text"
+        :ranges="ranges"
         :class="text.length > 4 ? 'min-w-[3ch] truncate' : 'shrink-0'"
         :title="isFormula ? text : undefined"
-      >{{ text }}</span>
+      />
       <UTooltip
         v-if="place"
         :delay-duration="0"
@@ -42,7 +50,7 @@ const shown = computed(() => {
       >
         <span
           class="grid size-5 shrink-0 place-items-center bg-(--node-bg)"
-          :class="screenshot ? 'text-(--node-trigger)' : 'text-(--node-color)'"
+          :class="[screenshot ? 'text-(--node-trigger)' : 'text-(--node-color)', { 'glowing rounded-full': !text && ranges.length }]"
           role="img"
           :aria-label="`${place.x}, ${place.y}`"
           data-place

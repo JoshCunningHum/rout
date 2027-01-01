@@ -17,7 +17,7 @@ const editing = computed(() => canvas.editingId.value === node.value.id)
     class="size-full overflow-hidden rounded-lg border border-dashed bg-muted/80 p-3 text-sm text-muted"
     :class="[
       selected ? 'border-primary' : 'border-accented',
-      { 'opacity-35': !canvas.isOn(node.id), 'rounded-br-none': side === 'right', 'rounded-bl-none': side === 'left' }
+      { 'glowing': canvas.glows(node.id), 'opacity-35': !canvas.isOn(node.id), 'rounded-br-none': side === 'right', 'rounded-bl-none': side === 'left' }
     ]"
   >
     <InlineEdit
@@ -33,7 +33,10 @@ const editing = computed(() => canvas.editingId.value === node.value.id)
       class="whitespace-pre-wrap wrap-break-word"
       :class="{ 'text-dimmed': !text }"
     >
-      {{ text || 'Double-click to write a note' }}
+      <CanvasMatchedText
+        :text="text || 'Double-click to write a note'"
+        :ranges="canvas.foundIn(node.id, 'summary')"
+      />
     </p>
   </div>
   <CanvasNodeActions

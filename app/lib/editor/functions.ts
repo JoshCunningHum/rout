@@ -26,6 +26,10 @@ export function functionFor(group: string | undefined, nodes: Nodes): string | u
   return group && (functionOf(group, nodes) ? group : functionAround(group, nodes))
 }
 
+export function callsOf(functionId: string, nodes: Nodes): string[] {
+  return [...nodes.values()].flatMap(node => node.kind === 'functionCall' && node.functionId === functionId ? node.id : [])
+}
+
 // Parameters
 
 export const parametersOf = (node: CanvasNode | undefined): ReadVariable[] =>

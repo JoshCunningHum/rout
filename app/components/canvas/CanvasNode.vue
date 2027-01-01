@@ -28,7 +28,7 @@ const problems = computed(() => canvas.problemsOf(node.value.id).filter(({ code 
 const hasError = computed(() => problems.value.some(({ severity }) => severity === 'error'))
 const messages = computed(() => problems.value.map(({ message }) => message))
 const on = computed(() => canvas.isOn(node.value.id))
-const isTarget = computed(() => canvas.targetId.value === node.value.id)
+const found = (place: string) => canvas.foundIn(node.value.id, place)
 const edges = computed(() => canvas.stackEdges(node.value.id))
 const side = computed(() => props.dragging ? null : canvas.actionsSide(node.value.id))
 const editing = computed(() => canvas.editingId.value === node.value.id)
@@ -66,12 +66,11 @@ const breaks = computed(() => props.dragging
     :class="[
       'bg-(--node-bg)',
       selected ? 'ring-primary shadow-lg shadow-black/50' : isCall ? 'ring-(--node-color)' : 'ring-default hover:ring-accented',
-      { 'rounded-t-none': edges.above, 'rounded-b-none': edges.below, 'rounded-br-none': side === 'right', 'rounded-bl-none': side === 'left' }
+      { 'glowing': canvas.glows(node.id), 'rounded-t-none': edges.above, 'rounded-b-none': edges.below, 'rounded-br-none': side === 'right', 'rounded-bl-none': side === 'left' }
     ]"
     :style="{
       '--node-color': color,
-      '--node-bg': hasError ? 'var(--node-error-bg)' : isCall ? 'color-mix(in oklab, var(--node-color) 12%, var(--ui-bg-elevated))' : 'var(--ui-bg-elevated)',
-      'boxShadow': isTarget ? '0 0 0 2px var(--node-flow), 0 0 28px 4px color-mix(in oklab, var(--node-flow) 55%, transparent)' : undefined
+      '--node-bg': hasError ? 'var(--node-error-bg)' : isCall ? 'color-mix(in oklab, var(--node-color) 12%, var(--ui-bg-elevated))' : 'var(--ui-bg-elevated)'
     }"
   >
     <CanvasStackLine
@@ -96,12 +95,14 @@ const breaks = computed(() => props.dragging
           class="text-sm font-medium text-highlighted"
           @done="canvas.finishEdit(node.id, $event)"
         />
-        <span
+        <CanvasMatchedText
           v-else
           class="truncate bg-(--node-bg) text-sm font-medium"
           :class="isCall ? 'text-(--node-color)' : 'text-highlighted'"
+          :text="nodeTitle(node, canvas.summaryContext)"
+          :ranges="found('title')"
           data-title
-        >{{ nodeTitle(node, canvas.summaryContext) }}</span>
+        />
         <UIcon
           v-if="!node.enabled"
           name="i-lucide-power-off"
@@ -133,10 +134,12 @@ const breaks = computed(() => props.dragging
           :node="node"
           :parts="parts"
         />
-        <span
+        <CanvasMatchedText
           v-else
           class="bg-(--node-bg)"
-        >{{ summary }}</span>
+          :text="summary"
+          :ranges="found('summary')"
+        />
       </p>
     </div>
 
@@ -155,14 +158,18 @@ const breaks = computed(() => props.dragging
       class="pointer-events-none relative flex h-5 justify-between gap-2 px-3 text-xs/5 *:pointer-events-auto"
       :class="isCall ? 'text-(--node-color)' : 'text-muted'"
     >
-      <span
+      <CanvasMatchedText
         class="truncate bg-(--node-bg)"
         :class="{ 'opacity-35': !on }"
-      >{{ input?.label }}</span>
-      <span
+        :text="input?.label ?? ''"
+        :ranges="input && found(`in.${input.id}`)"
+      />
+      <CanvasMatchedText
         class="truncate bg-(--node-bg)"
         :class="{ 'opacity-35': !on }"
-      >{{ output?.label }}</span>
+        :text="output?.label ?? ''"
+        :ranges="output && found(`out.${output.id}`)"
+      />
       <!-- A new one for each point, since it only reads its id once, and drags would start from the point that was here before. -->
       <Handle
         v-if="input && !edges.hidden.input"

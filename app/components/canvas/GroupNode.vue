@@ -22,7 +22,7 @@ const smallest = computed(() => canvas.smallestGroup(node.value.id))
       isTarget
         ? 'border-(--group-color) bg-(--group-color)/16'
         : ['bg-(--group-color)/6', selected ? 'border-(--group-color)/90' : 'border-(--group-color)/45'],
-      { 'rounded-br-none': side === 'right', 'rounded-bl-none': side === 'left' }
+      { 'glowing': canvas.glows(node.id), 'rounded-br-none': side === 'right', 'rounded-bl-none': side === 'left' }
     ]"
     :style="{ '--group-color': color }"
     :data-joining="isTarget || undefined"
@@ -42,11 +42,13 @@ const smallest = computed(() => canvas.smallestGroup(node.value.id))
         :placeholder="definitionOf(node.kind).label"
         @done="canvas.finishEdit(node.id, $event)"
       />
-      <span
+      <CanvasMatchedText
         v-else
         class="truncate"
+        :text="nodeTitle(node)"
+        :ranges="canvas.foundIn(node.id, 'title')"
         data-title
-      >{{ nodeTitle(node) }}</span>
+      />
       <UIcon
         v-if="!node.enabled"
         name="i-lucide-power-off"

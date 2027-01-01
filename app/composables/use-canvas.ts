@@ -1,5 +1,6 @@
 import type { Node } from '@xyflow/vue'
 import type { InjectionKey, Ref } from 'vue'
+import type { Range } from '~/lib/editor/search'
 import type { Box } from '~/lib/editor/stacks'
 import type { Problem } from '~/lib/analyzer/problems'
 import type { Screenshot } from '~/lib/nodes/detection'
@@ -23,8 +24,11 @@ export interface CanvasContext {
   editingId: Readonly<Ref<string | null>>
   // Null leaves it as it was.
   finishEdit: (id: string, text: string | null) => void
-  // The node the selected Go to continues at.
-  targetId: Readonly<Ref<string | null>>
+  // Whether it's what the search found, or belongs to what is selected: the target of a Go to, the function of a call, or a
+  // call of the function.
+  glows: (id: string) => boolean
+  // Which letters the search found, by the `place` of a text in lib/editor/search.ts.
+  foundIn: (id: string, place: string) => readonly Range[] | undefined
   // The side the buttons below a node are on, which is where its form opens. Null while they're hidden.
   actionsSide: (id: string) => 'left' | 'right' | null
   actionsOf: (id: string) => NodeAction[]

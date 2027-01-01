@@ -22,7 +22,8 @@ import type { Connection, SpaceEditor, WireEnd } from '~/composables/use-space-e
 import { applyEdit, detailsState, goToTargets, type DetailsEdit } from '~/lib/details'
 import { FORM_GAP, FORM_MARGIN, GRID, NODE_SIZE } from '~/constants/nodes'
 import { edgePointer } from '~/lib/editor/offscreen'
-import { callable, canBeFunction, canJoin, functionFor, functionOf, parametersAround, pointTops, scopeOf } from '~/lib/editor/functions'
+import { findNodes } from '~/lib/editor/search'
+import { callable, callsOf, canBeFunction, canJoin, functionFor, functionOf, parametersAround, pointTops, scopeOf } from '~/lib/editor/functions'
 import { groupAt, groupBoxes, groupsAround, isBox, isOn, isWithin, outermost, withContents } from '~/lib/editor/groups'
 import { around, level, levelGuide, snap, type Ends, type Guide } from '~/lib/editor/snapping'
 import { findSeam, hiddenPoints, nodeHeight, pointOn, stackOf, type Box, type Point, type Seam } from '~/lib/editor/stacks'
@@ -740,37 +741,98 @@ function renameSelected() {
   if (selectedNodes.value.length === 1) editingId.value = selectedNodes.value[0]!
 }
 
-// Go to: its target glows while it's selected, and an arrow points there when it's off the canvas.
+// What belongs to the selected node glows, and an arrow points there when it's off the canvas: the target of a Go to, the
+// function of a call, and the calls of a function when it or something in it is selected.
 
 const goTo = computed(() => {
   const node = selectedNodes.value.length === 1 ? props.editor.nodes.get(selectedNodes.value[0]!) : undefined
   return node?.kind === 'goTo' ? node : null
 })
-const targetId = computed(() => goTo.value?.target?.nodeId ?? null)
 
-const targetPointer = computed(() => {
-  const target = props.editor.nodes.get(targetId.value ?? '')
-  if (!target) return null
-  const position = props.editor.positions.get(target.id)!
-  const { x, y, zoom } = flow.viewport.value
-  const { width: nodeWidth = 200, height: nodeHeight = 40 } = flow.getNode(target.id)?.measured ?? {}
-  const pointer = edgePointer({
-    x: x + position.x * zoom,
-    y: y + position.y * zoom,
-    width: nodeWidth * zoom,
-    height: nodeHeight * zoom
-  }, { width: width.value, height: height.value }, 28)
-  return pointer && {
-    ...pointer,
-    title: nodeTitle(target, props.editor.summaryContext)
-  }
-})
+function relatedTo(id: string): string[] {
+  const { nodes } = props.editor
+  const node = nodes.get(id)
+  if (node?.kind === 'goTo') return node.target ? [node.target.nodeId] : []
+  if (node?.kind === 'functionCall') return [node.functionId]
+  const around = functionFor(id, nodes)
+  return around ? callsOf(around, nodes) : []
+}
 
-// Moves the canvas, so the node is in the middle of it.
+// Searching
+
+const searchAt = shallowRef<{ x: number, y: number } | null>(null)
+const searchText = ref('')
+const matches = computed(() => searchAt.value ? findNodes(props.editor.nodes.values(), searchText.value, props.editor.summaryContext) : [])
+const matchesById = computed(() => new Map(matches.value.map(match => [match.node.id, match])))
+
+// At the mouse, inside the canvas element.
+function menuPlace() {
+  const at = cursor()
+  const box = wrapper.value!.getBoundingClientRect()
+  return { x: at.x - box.x, y: at.y - box.y }
+}
+
+const searchBox = () => wrapper.value?.querySelector('[data-search]')
+
+async function openSearch() {
+  if (!searchAt.value) searchText.value = ''
+  searchAt.value = menuPlace()
+  await nextTick()
+  const field = searchBox()?.querySelector('input')
+  field?.focus()
+  field?.select()
+}
+
+// The window of the app has a find of its own, which only sees what is drawn. Opens while typing in a field too.
+const { macOS } = useKbd()
+useEventListener(window, 'keydown', (event) => {
+  const isMeta = macOS.value ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey
+  if (!isMeta || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'f') return
+  event.preventDefault()
+  if (!anyMenuOpen.value && !document.querySelector('[role=dialog], [role=menu]')) void openSearch()
+}, { capture: true })
+
+// Panning, and going somewhere with an arrow, which closes it afterwards.
+const keepsSearch = (press: PointerEvent) =>
+  press.button === 1 || isSpaceDown.value || !!(press.target as Element).closest('[data-pointer]')
+
+function groupTitle(id: string) {
+  const group = props.editor.nodes.get(props.editor.nodes.get(id)?.parentId ?? '')
+  return group && nodeTitle(group, props.editor.summaryContext)
+}
+
+const glowing = computed(() => searchAt.value
+  ? new Set(matchesById.value.keys())
+  : new Set(activeId.value ? relatedTo(activeId.value).filter(id => props.editor.nodes.has(id)) : []))
+
+const pointers = computed(() => [...glowing.value].flatMap((id) => {
+  const box = boxOf(id)
+  const pointer = box && edgePointer(box, { width: width.value, height: height.value }, 28)
+  return pointer ? [{ id, ...pointer, title: nodeTitle(props.editor.nodes.get(id)!, props.editor.summaryContext) }] : []
+}))
+
+function onPointer(id: string) {
+  if (!searchAt.value) return showNode(id)
+  searchAt.value = null
+  goToNode(id)
+}
+
+// Less than this next to the popup isn't enough for a node.
+const SHOWN_WIDTH = NODE_SIZE.width + 40
+
+// Moves the canvas, so the node is in the middle of it, or of what the search leaves free.
 function showNode(id: string) {
   const { x, y } = props.editor.positions.get(id)!
   const { width: nodeWidth = NODE_SIZE.width, height: nodeHeight = NODE_SIZE.title } = flow.getNode(id)?.measured ?? {}
-  void flow.setCenter(x + nodeWidth / 2, y + nodeHeight / 2, { zoom: flow.viewport.value.zoom, duration: 300 })
+  const { zoom } = flow.viewport.value
+  let aside = 0
+  const popup = searchBox()?.getBoundingClientRect()
+  if (popup && searchAt.value) {
+    const left = popup.x - wrapper.value!.getBoundingClientRect().x
+    const right = width.value - left - popup.width
+    if (Math.max(left, right) >= SHOWN_WIDTH) aside = left > right ? (left - width.value) / 2 : (left + popup.width) / 2
+  }
+  void flow.setCenter(x + nodeWidth / 2 - aside / zoom, y + nodeHeight / 2, { zoom, duration: 300 })
 }
 
 // Picking the target: the next click on a node chooses it instead of selecting it.
@@ -808,7 +870,7 @@ async function pickTarget(id: string) {
 
 // The triggers that start a flow
 
-const triggerMenuOpen = ref(false)
+const triggerMenu = shallowRef<{ x: number, y: number } | null>(null)
 
 const triggers = computed(() => {
   const { nodes, edges, positions } = props.editor
@@ -817,7 +879,7 @@ const triggers = computed(() => {
 })
 
 function goToNode(id: string) {
-  triggerMenuOpen.value = false
+  triggerMenu.value = null
   problemMenuOpen.value = false
   programOpen.value = false
   select([id])
@@ -1013,7 +1075,8 @@ provide(CanvasKey, {
   editingId,
   actionsSide,
   actionsOf,
-  targetId,
+  glows: id => glowing.value.has(id),
+  foundIn: (id, place) => matchesById.value.get(id)?.found.find(text => text.place === place)?.ranges,
   finishEdit(id, text) {
     if (editingId.value === id) editingId.value = null
     if (text === null) return
@@ -1389,7 +1452,8 @@ useEventListener(window, 'keydown', () => {
   overlayOpen.value = !!document.querySelector('[role=dialog], [role=menu], [role=listbox]')
 }, { capture: true })
 
-const paused = computed(() => overlayOpen.value || focusInList.value || helpOpen.value || recordOpen.value || menuOpen.value || !!addMenu.value || !!functionMenu.value || !!appMenu.value || !!shownPath.value || triggerMenuOpen.value || problemMenuOpen.value || programOpen.value || settingsOpen.value)
+const anyMenuOpen = computed(() => helpOpen.value || recordOpen.value || menuOpen.value || !!addMenu.value || !!functionMenu.value || !!appMenu.value || !!shownPath.value || !!triggerMenu.value || problemMenuOpen.value || programOpen.value || settingsOpen.value)
+const paused = computed(() => overlayOpen.value || focusInList.value || anyMenuOpen.value || !!searchAt.value)
 
 function onEscape() {
   if (pickingFor.value) pickingFor.value = null
@@ -1418,7 +1482,7 @@ const shortcuts = {
   'e': () => props.editor.toggleEnabled(selectedNodes.value),
   'v': () => openVariables(cursor()),
   'l': () => emit('toggleLog'),
-  't': () => triggerMenuOpen.value = true,
+  't': () => triggerMenu.value = menuPlace(),
   'p': () => problemMenuOpen.value = true,
   'meta_,': () => settingsOpen.value = true,
   'meta_0': () => void flow.zoomTo(1, animated),
@@ -1565,21 +1629,12 @@ function minimapColor(node: { data: Record<string, unknown> }) {
         Double-click anywhere to add a node
       </p>
 
-      <button
-        v-if="targetPointer"
-        type="button"
-        class="absolute z-10 grid size-9 -translate-1/2 cursor-pointer place-items-center rounded-full bg-elevated text-(--node-flow) shadow-lg ring-2 shadow-black/50 ring-(--node-flow) hover:bg-accented"
-        :style="{ left: `${targetPointer.x}px`, top: `${targetPointer.y}px` }"
-        :title="`Go to ${targetPointer.title}`"
-        :aria-label="`Go to ${targetPointer.title}`"
-        @click="showNode(targetId!)"
-      >
-        <UIcon
-          name="i-lucide-arrow-right"
-          class="size-5"
-          :style="{ rotate: `${targetPointer.angle}deg` }"
-        />
-      </button>
+      <CanvasPointer
+        v-for="{ id, ...pointer } in pointers"
+        :key="id"
+        v-bind="pointer"
+        @click="onPointer(id)"
+      />
 
       <div
         v-if="pickingFor"
@@ -1648,7 +1703,7 @@ function minimapColor(node: { data: Record<string, unknown> }) {
         @undo="editor.undo()"
         @redo="editor.redo()"
         @fit="fitAll"
-        @triggers="triggerMenuOpen = true"
+        @triggers="triggerMenu = { x: width / 2 - 140, y: height / 4 }"
         @problems="problemMenuOpen = true"
         @program="openProgram"
         @settings="settingsOpen = true"
@@ -1703,14 +1758,28 @@ function minimapColor(node: { data: Record<string, unknown> }) {
       />
 
       <CanvasTriggerMenu
-        v-if="triggerMenuOpen"
-        :x="width / 2 - 140"
-        :y="height / 4"
+        v-if="triggerMenu"
+        :x="triggerMenu.x"
+        :y="triggerMenu.y"
         :bounds="{ width, height }"
         :triggers="triggers"
         :context="editor.summaryContext"
         @pick="goToNode"
-        @close="triggerMenuOpen = false"
+        @close="triggerMenu = null"
+      />
+
+      <CanvasSearchMenu
+        v-if="searchAt"
+        v-model:search="searchText"
+        :x="searchAt.x"
+        :y="searchAt.y"
+        :bounds="{ width, height }"
+        :matches="matches"
+        :context="editor.summaryContext"
+        :group-of="groupTitle"
+        :keeps-open="keepsSearch"
+        @pick="goToNode"
+        @close="searchAt = null"
       />
 
       <CanvasProblemMenu

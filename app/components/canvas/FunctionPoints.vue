@@ -107,10 +107,12 @@ function finish(point: FunctionPoint, text: string | null) {
         class="text-xs/5 text-highlighted"
         @done="finish(point, $event)"
       />
-      <span
+      <CanvasMatchedText
         v-else
         class="truncate"
-      >{{ point.label }}</span>
+        :text="point.label"
+        :ranges="canvas.foundIn(node.id, `point.${point.id}`)"
+      />
     </div>
   </template>
 </template>
