@@ -9,7 +9,7 @@ const props = defineProps<{
   kind: 'position' | 'region'
   // The area to start from.
   current?: PickGoal['current']
-  // Saves the picture of an app that it's picked on.
+  // Saves the picture of the window that it's picked on.
   keepsPicture?: boolean
 }>()
 const emit = defineEmits<{ pick: [picked: Picked, screenshot?: Screenshot] }>()

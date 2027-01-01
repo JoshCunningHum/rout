@@ -146,7 +146,9 @@ function setSide(side: Side, value: number | undefined) {
 function pickPoint() {
   if (!cursor.value || !measured.value || !origin.value) return
   const color = colorAt(cursor.value)
-  finish(kind.value === 'color' ? { kind: 'color', color } : { kind: 'position', ...measured.value, from: origin.value.from, color })
+  if (kind.value === 'color') return finish({ kind: 'color', color })
+  const on = outlined.value && { screen: props.screen, window: shot.value!.windows.indexOf(outlined.value) }
+  finish({ kind: 'position', ...measured.value, from: origin.value.from, color, on })
 }
 
 function pickBox() {

@@ -21,7 +21,10 @@ use tauri::{
     ipc::Response,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
-use xcap::{Monitor, Window, image::RgbaImage};
+use xcap::{
+    Monitor, Window,
+    image::{Rgba, RgbaImage, imageops::replace},
+};
 
 /// Also in `capabilities/picker.json`.
 pub const LABEL: &str = "picker-";
@@ -53,7 +56,7 @@ pub enum Source {
 pub struct Request {
     source: Source,
     window_id: Option<u32>,
-    /// The id of a new screenshot, to keep the picture of the window.
+    /// The id of a new screenshot, to keep the picture of the window that was picked on.
     keep: Option<String>,
     /// What to pick, which only the picker reads.
     goal: Value,
@@ -272,8 +275,6 @@ fn run(app: &AppHandle, window: &WebviewWindow, request: Request) -> Result<Answ
     let (mut restore, events) = Restore::start(app, window)?;
 
     let monitors = Monitor::all().map_err(text)?;
-    // Only of a window, since a whole screen can show anything.
-    let keep = request.keep.filter(|_| request.source == Source::Window);
     let (setup, pictures, places) = if request.source == Source::Window {
         let id = request.window_id.ok_or("No window was chosen")?;
         let monitor = monitor_of(window, &monitors)?;
@@ -316,9 +317,10 @@ fn run(app: &AppHandle, window: &WebviewWindow, request: Request) -> Result<Answ
         .map(|(index, monitor)| Ok((open_picker(app, index, monitor)?, bounds_of(monitor)?)))
         .collect::<Result<Vec<_>>>()?;
     let picked = wait_for_pick(app, &events, &windows)?;
-    let kept = keep
+    let kept = request
+        .keep
         .filter(|_| !picked.is_null())
-        .and_then(|id| Some((id, take_first(app)?)));
+        .and_then(|id| Some((id, take_window(app, request.source, &picked)?)));
     // Saving takes a while, and nothing has to stay open for it.
     drop(restore);
     let mut answer = Answer {
@@ -334,14 +336,37 @@ fn run(app: &AppHandle, window: &WebviewWindow, request: Request) -> Result<Answ
     Ok(answer)
 }
 
-/// The first picture of the pick, which doesn't need it anymore.
-fn take_first(app: &AppHandle) -> Option<(Shot, RgbaImage)> {
+/// The picture of the window that was picked on. Nothing when it's measured from something else, since a whole screen can
+/// show anything.
+fn take_window(app: &AppHandle, source: Source, picked: &Value) -> Option<(Shot, RgbaImage)> {
     let picker = app.state::<Picker>();
     let mut session = picker.0.lock().unwrap();
     let session = session.as_mut()?;
-    let shot = session.setup.as_ref()?.shots.first()?.clone();
-    let picture = session.pictures.drain(..).next()?;
-    Some((shot, picture))
+    let shots = &session.setup.as_ref()?.shots;
+    if source == Source::Window {
+        let shot = shots.first()?.clone();
+        // The pick doesn't need it anymore.
+        return Some((shot, session.pictures.drain(..).next()?));
+    }
+    let index = |name: &str| usize::try_from(picked["on"][name].as_u64()?).ok();
+    let screen = index("screen")?;
+    let area = shots.get(screen)?.windows.get(index("window")?)?;
+    let picture = cut_window(session.pictures.get(screen)?, area)?;
+    Some((window_shot(picture.dimensions()), picture))
+}
+
+/// In the full size of the window, so places on it stay right. What is off the screen is black.
+fn cut_window(screen: &RgbaImage, area: &Area) -> Option<RgbaImage> {
+    let size = |units: i32| u32::try_from(units).ok().filter(|size| *size > 0);
+    let mut picture =
+        RgbaImage::from_pixel(size(area.width)?, size(area.height)?, Rgba([0, 0, 0, 255]));
+    replace(
+        &mut picture,
+        screen,
+        -i64::from(area.left),
+        -i64::from(area.top),
+    );
+    Some(picture)
 }
 
 fn start_session(app: &AppHandle) -> Result<Receiver<Event>> {
@@ -640,11 +665,15 @@ pub fn capture_window(id: u32) -> Result<(Shot, RgbaImage)> {
         .find(|window| window.id().is_ok_and(|found| found == id))
         .ok_or("That window isn't open anymore")?;
     let mut picture = picture_of(&window)?;
-    let (width, height) = picture.dimensions();
     if !make_opaque(&mut picture) {
         return Err("That window can't be captured".to_string());
     }
-    let shot = Shot {
+    Ok((window_shot(picture.dimensions()), picture))
+}
+
+/// Of a picture with only one window.
+fn window_shot((width, height): (u32, u32)) -> Shot {
+    Shot {
         name: String::new(),
         left: 0,
         top: 0,
@@ -656,8 +685,7 @@ pub fn capture_window(id: u32) -> Result<(Shot, RgbaImage)> {
             width: width as i32,
             height: height as i32,
         }],
-    };
-    Ok((shot, picture))
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -763,6 +791,29 @@ mod tests {
 
         assert!(!make_opaque(&mut RgbaImage::new(2, 2)));
         assert!(!make_opaque(&mut RgbaImage::new(0, 0)));
+    }
+
+    #[test]
+    fn cuts_a_window_out_of_its_screen() {
+        let screen = RgbaImage::from_fn(4, 3, |x, y| Rgba([x as u8, y as u8, 9, 255]));
+        let area = |left, top, width, height| Area {
+            left,
+            top,
+            width,
+            height,
+        };
+        let inside = cut_window(&screen, &area(1, 1, 2, 2)).unwrap();
+        assert_eq!(inside.dimensions(), (2, 2));
+        assert_eq!(inside.get_pixel(1, 1).0, [2, 2, 9, 255]);
+
+        // Partly off the screen.
+        let outside = cut_window(&screen, &area(-1, 2, 6, 3)).unwrap();
+        assert_eq!(outside.dimensions(), (6, 3));
+        assert_eq!(outside.get_pixel(0, 0).0, [0, 0, 0, 255]);
+        assert_eq!(outside.get_pixel(1, 0).0, [0, 2, 9, 255]);
+        assert_eq!(outside.get_pixel(1, 1).0, [0, 0, 0, 255]);
+
+        assert!(cut_window(&screen, &area(0, 0, 0, 5)).is_none());
     }
 
     #[test]

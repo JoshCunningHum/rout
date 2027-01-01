@@ -31,18 +31,19 @@ export function useScreenPicker() {
     }
   }
 
-  // Null when it was canceled or didn't work. With `keeps`, the picture of an app is saved as a screenshot.
+  // Null when it was canceled or didn't work. With `keeps`, the picture of the window it was picked on is saved as a
+  // screenshot.
   async function pick(goal: PickGoal, source: PickSource = { source: 'screens' }, keeps = false): Promise<Picked & { screenshot?: Screenshot } | null> {
     if (!isTauri()) {
       toast.add({ id: 'pick', title: 'Picking only works in the app', description: 'You can type it here.' })
       return null
     }
     try {
-      const app = source.source === 'window' ? windows.value.find(({ id }) => id === source.windowId)?.app ?? '' : undefined
-      const keep = keeps && app !== undefined ? crypto.randomUUID() : undefined
+      const app = source.source === 'window' ? windows.value.find(({ id }) => id === source.windowId)?.app : undefined
+      const keep = keeps ? crypto.randomUUID() : undefined
       const { picked, shot, problem } = await invoke<PickAnswer>('pick', { request: { goal, keep, ...source } })
       if (problem) toast.add({ id: 'pick', title: 'The picture of the app wasn\'t saved', description: problem, color: 'warning' })
-      return picked && { ...picked, screenshot: keep && shot ? { id: keep, shot, source: app! } : undefined }
+      return picked && { ...picked, screenshot: keep && shot ? { id: keep, shot, source: app ?? '' } : undefined }
     } catch (error) {
       toast.add({ id: 'pick', title: 'Picking didn\'t work', description: String(error), color: 'error' })
       return null

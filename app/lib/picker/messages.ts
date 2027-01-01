@@ -1,6 +1,6 @@
 import type { PickBox, Shot } from './geometry'
 
-// What a field asks the picker for, and what comes back. Rust passes both on without reading them.
+// What a field asks the picker for, and what comes back. Rust passes both on, and only reads `on`.
 
 export interface PickGoal {
   kind: 'position' | 'region' | 'color'
@@ -8,9 +8,10 @@ export interface PickGoal {
   current?: { box: PickBox, from: string }
 }
 
-// `from` is as in lib/picker/geometry.ts, MeasuredFrom.
+// `from` is as in lib/picker/geometry.ts, MeasuredFrom. `on` is which screen, and which of its windows, a position is measured
+// from, by their place in the setup.
 export type Picked
-  = | { kind: 'position', x: number, y: number, from: string, color: string }
+  = | { kind: 'position', x: number, y: number, from: string, color: string, on?: { screen: number, window: number } }
     | { kind: 'region', box: PickBox, from: string }
     | { kind: 'color', color: string }
 
