@@ -3,6 +3,7 @@ import { useSpaceEditor } from '~/composables/use-space-editor'
 import { SCRIPT_SETTINGS } from '~/constants/script-settings'
 import { analyze } from '~/lib/analyzer/analyze'
 import { optimize } from '~/lib/analyzer/optimize'
+import type { Program } from '~/lib/analyzer/program'
 import { outlineOf } from '~/lib/analyzer/outline'
 import { applyEdit, detailsState } from '~/lib/details'
 import { suggest } from '~/lib/formula/suggest'
@@ -13,6 +14,7 @@ import { emptyGraph } from '~/lib/spaces/store'
 import { ahk } from '~/lib/translators/ahk'
 import { scriptOf } from '~/lib/translators/space-script'
 import type { NodeOf, Variable } from '~/types/space'
+import { runEntry } from './run-program'
 
 // Values that calls give to a function.
 
@@ -33,6 +35,11 @@ function addParameter(change: Partial<Variable> = {}, functionId = fn): string {
 }
 const graph = () => ({ ...emptyGraph(), nodes: [...editor.nodes.values()], edges: [...editor.edges.values()], variables: [...editor.variables.values()] })
 const errors = () => analyze(graph()).problems.filter(({ severity }) => severity === 'error').map(({ message }) => message)
+const translation = () => {
+  const script = scriptOf({ space: { id: 'a', name: 'A' }, graph: graph(), paths: [] })
+  if (!script.translation) throw new Error(script.errors.map(({ message }) => message).join())
+  return script.translation
+}
 
 // key > call, and in > inside in the function.
 beforeEach(() => {
@@ -119,7 +126,7 @@ describe('the forms', () => {
     const names = (id: string) => suggest('$', 1, detailsState(editor, id).readable)?.items.map(({ label }) => label) ?? []
     expect(names(inside)).toEqual(['$target'])
     expect(names(outside)).toEqual([])
-    // Nodes can only save to variables.
+    // What saves something only takes variables. Set variable takes both, from `readable`.
     expect(detailsState(editor, inside).variables).toEqual([])
   })
 
@@ -141,13 +148,6 @@ describe('mistakes', () => {
     expect(errors()[0]).toMatch(/^count: /)
   })
 
-  it('are a parameter that something is saved to', () => {
-    const id = addParameter({ name: 'count', type: 'number', initial: 1 })
-    const set = editor.add('setVariable', { x: 120, y: 700 }, undefined, undefined, fn)
-    applyEdit(editor, { type: 'fields', id: set, values: [{ path: 'variableId', value: id }, { path: 'value', value: draft('2') }] })
-    expect(errors()).toContain('Variable: $count is a parameter, which can only be read')
-  })
-
   it('stop the space only when the function is used', () => {
     addParameter({ name: 'not valid' })
     expect(analyze(graph()).program).toBeUndefined()
@@ -157,12 +157,6 @@ describe('mistakes', () => {
 })
 
 describe('the script', () => {
-  const translation = () => {
-    const script = scriptOf({ space: { id: 'a', name: 'A' }, graph: graph(), paths: [] })
-    if (!script.translation) throw new Error(script.errors.map(({ message }) => message).join())
-    return script.translation
-  }
-
   it('hands a position over with the call, measured from the window', () => {
     const id = addParameter({ name: 'target', type: 'position', initial: { x: 1, y: 2, origin: { kind: 'window' } } })
     setMessage(inside, '$target')
@@ -201,6 +195,68 @@ describe('the script', () => {
     addParameter({ name: 'other', type: 'position', initial: { x: 1, y: 2, origin: { kind: 'window' } } })
     const lines = outlineOf(analyze(graph()).program!, editor.nodes, editor.summaryContext).flatMap(({ lines }) => lines)
     expect(lines.map(({ text }) => text)).toContain('$target: [3, 4], $other: position(1, 2)')
+  })
+})
+
+describe('setting a parameter', () => {
+  let id: string, set: string
+  const setNode = (node = set) => editor.nodes.get(node) as NodeOf<'setVariable'>
+  const logged = (program: Program) => runEntry(program, 0, { randoms: [0], app: '' }).filter(line => line.startsWith('log'))
+
+  // in > inside > set > last, and the call again after itself.
+  beforeEach(() => {
+    id = addParameter({ name: 'count', type: 'number', initial: 1 })
+    set = editor.add('setVariable', { x: 400, y: 560 }, undefined, undefined, fn)
+    const last = editor.add('log', { x: 700, y: 560 }, undefined, undefined, fn)
+    applyEdit(editor, { type: 'field', id: set, path: 'variableId', value: id })
+    applyEdit(editor, { type: 'field', id: set, path: 'value', value: draft('$count + 1') })
+    setMessage(inside, '$count')
+    setMessage(last, '$count')
+    editor.connect({ source: inside, sourceHandle: 'out', target: set, targetHandle: 'in' })
+    editor.connect({ source: set, sourceHandle: 'out', target: last, targetHandle: 'in' })
+  })
+
+  it('works in its function only, and not for what nodes save', () => {
+    expect(errors()).toEqual([])
+    applyEdit(editor, { type: 'field', id: set, path: 'value', value: draft('\'a\'') })
+    expect(errors()).toEqual(['Value: This gives text, not a number'])
+    applyEdit(editor, { type: 'field', id: set, path: 'value', value: draft('1') })
+    const read = editor.add('readFile', { x: 100, y: 900 }, undefined, undefined, fn)
+    applyEdit(editor, { type: 'field', id: read, path: 'saveTo', value: id })
+    expect(errors().join()).toContain('only Set variable can change')
+    editor.remove([read])
+    editor.leaveGroup([set])
+    expect(errors().join()).toContain('belongs to another function')
+  })
+
+  it('changes it, also after optimizing', () => {
+    const { program } = analyze(graph())
+    expect(logged(program!)).toEqual(['log 1', 'log 2'])
+    expect(logged(optimize(program!))).toEqual(['log 1', 'log 2'])
+  })
+
+  it('sets it for this call in the script', () => {
+    const { code, liveCode, about } = translation()
+    expect(code).toContain('{ p_count: 1 }')
+    expect(code).toContain('flow.parameters.p_count := flow.parameters.p_count + 1')
+    expect(liveCode).toContain('flow.parameters.p_count := ')
+    expect(about.join('\n')).toContain('saves: "count", value: "p_count", isParameter: true')
+  })
+
+  it('is given by calls even when it is only set', () => {
+    setMessage(inside, '1')
+    applyEdit(editor, { type: 'field', id: set, path: 'value', value: draft('5') })
+    expect(translation().code).toContain('{ p_count: 1 }')
+  })
+
+  it('follows a copy of the function', () => {
+    const before = new Set(editor.nodes.keys())
+    editor.duplicate([fn], { x: 0, y: 900 })
+    const added = [...editor.nodes.values()].filter(node => !before.has(node.id))
+    const copy = added.find(node => node.kind === 'function')!
+    const copied = added.find(node => node.kind === 'setVariable')!
+    expect(copied.variableId).toBe(copy.parameters![0]!.id)
+    expect(setNode().variableId).toBe(id)
   })
 })
 

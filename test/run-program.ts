@@ -111,9 +111,12 @@ export function runEntry(program: Program, index: number, { randoms, app, most =
       return step.next[again ? 'body' : 'done']
     }
     if (action.kind === 'end') return
-    if (action.kind === 'wait') waited += valueOf(action.ms, new Map()) as number
+    if (action.kind === 'setVariable') {
+      const { parameters } = calls.at(-1)!
+      const owner = parameters?.has(action.variableId!) ? parameters : values
+      owner.set(action.variableId!, valueOf(action.value, new Map()))
+    } else if (action.kind === 'wait') waited += valueOf(action.ms, new Map()) as number
     else if (action.kind === 'log') say(`log ${text(valueOf(action.message, new Map()))}`)
-    else if (action.kind === 'setVariable') values.set(action.variableId!, valueOf(action.value, new Map()))
     else say(action.kind)
     return step.next.out
   }
