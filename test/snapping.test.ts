@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { around, snap } from '~/lib/editor/snapping'
+import { pointOn } from '~/lib/editor/stacks'
+import { createNode } from '~/lib/nodes/registry'
+import { draft } from '~/lib/nodes/values'
+import type { CanvasNode } from '~/types/space'
 
 const box = (x: number, y: number, width = 200, height = 60) => ({ x, y, width, height })
 const both = { grid: true, lineUp: true, reach: 6 }
@@ -28,6 +32,31 @@ describe('snapping', () => {
 
   it('leaves alone what is too far away', () => {
     expect(snap(box(107, 307), [box(100, 0)], { ...both, grid: false })).toEqual({ x: 0, y: 0, guides: [] })
+  })
+
+  it('makes the wire straight that needs the smallest move, before anything else', () => {
+    const ends = [
+      { mine: { x: 200, y: 104 }, theirs: { x: 400, y: 109 } },
+      { mine: { x: 200, y: 124 }, theirs: { x: 300, y: 121 } },
+      { mine: { x: 0, y: 104 }, theirs: { x: -50, y: 300 } }
+    ]
+    const { x, y, guides } = snap(box(3, 84), [box(0, 85)], both, ends)
+    expect([x, y]).toEqual([-3, -3])
+    expect(guides).toContainEqual({ axis: 'y', at: 121, from: 197, to: 300 })
+    expect(guides.filter(({ axis }) => axis === 'y')).toHaveLength(1)
+    expect(snap(box(3, 84), [], { grid: false, lineUp: false, reach: 2 }, ends)).toEqual({ x: 0, y: 0, guides: [] })
+  })
+
+  it('knows where the points of a node are', () => {
+    const at = { x: 0, y: 0 }
+    const context = { variableName: () => undefined, nodeTitle: () => undefined, functionOf: () => undefined }
+    const yOf = (node: CanvasNode, type: 'source' | 'target', id: string) => pointOn(node, type, id, context)?.y
+    const find = createNode('detectText', at)
+    expect([yOf(find, 'target', 'in'), yOf(find, 'source', 'found'), yOf(find, 'source', 'notFound')]).toEqual([20, 50, 70])
+    // Below its summary.
+    expect(yOf({ ...createNode('detectImage', at), region: draft('[1, 2, 3, 4]') } as CanvasNode, 'source', 'found')).toBe(70)
+    expect(yOf(createNode('wait', at), 'source', 'out')).toBe(20)
+    expect(yOf(find, 'source', 'gone')).toBeUndefined()
   })
 
   it('moves several as one box', () => {

@@ -149,6 +149,13 @@ mod running {
         );
         spaces.logs.clear("a6");
         assert_eq!(texts(), "");
+
+        // A script can do that itself.
+        let clears = format!("echo log step info 1 0 n 5 Found\necho clear\n{WAITS}");
+        write("a6", "4", &clears);
+        spaces.run("a6", "4").unwrap();
+        spaces.stop("a6");
+        assert_eq!(texts(), "Running, Stopped");
     }
 
     #[test]

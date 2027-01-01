@@ -157,13 +157,13 @@ writeFileSync(join(folder, 'rout-selftest.ahk'), script)
 console.log(`Wrote ${join(folder, 'rout-selftest.ahk')}`)
 
 // A space as routd runs it, for scripts/check-running.ps1. Its flow calls a function, moves the mouse to where it is, reads
-// what is around it, and ends by a mistake.
+// what is around it, and ends by a mistake. It also has the overlay, and one that can't be made is a second mistake.
 const mistake = translate(programOf(
   [key('start', '<F19>'), ['f', 'function', { points: [{ id: 'in', label: 'in', direction: 'in', offset: 50 }, { id: 'done', label: 'done', direction: 'out', offset: 50 }] }],
     ['inside', 'log', { message: draft('\'Inside\''), parentId: 'f' }], ['call', 'functionCall', { functionId: 'f' }],
-    ['move', 'moveMouse', { to: draft('mouse_position()') }], ['read', 'detectText', { region: draft('area_around_point(mouse_position(), 60)') }],
+    ['move', 'moveMouse', { to: draft('mouse_position()') }], ['read', 'detectText', { region: draft('area_around_point(mouse_position(), 60)'), texts: [{ id: 'found', text: { kind: 'literal', type: 'text', value: 'nothing like this' } }, { id: 'any' }] }],
     log('hello', '\'Hello\n\' + $n'), ['fail', 'setVariable', { variableId: 'n', value: draft('1 / $n') }]],
-  ['start > call', 'f.in > inside', 'inside > f.done', 'call.done > move', 'move > read', 'read.found > hello', 'read.notFound > hello', 'hello > fail'], { variables: [
+  ['start > call', 'f.in > inside', 'inside > f.done', 'call.done > move', 'move > read', 'read.found > hello', 'read.any > hello', 'read.notFound > hello', 'hello > fail'], { overrides: { overlay: 'topRight' }, variables: [
     N, { id: 'text', name: 'text', type: 'text', initial: 'a "b" \\\n\tc' }, { id: 'on', name: 'on', type: 'boolean', initial: true },
     { id: 'spot', name: 'spot', type: 'position', initial: position }, { id: 'items', name: 'items', type: 'list', initial: [1, 'two', false] },
     { id: 'stats', name: 'stats', type: 'dictionary', initial: { kind: 'draft', text: '\'a\': 1\n1: true' } }

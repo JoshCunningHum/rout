@@ -22,7 +22,7 @@ const FILLED: Partial<Record<NodeKind, object>> = {
   if: { branches: [{ id: 'a', condition: emptyCondition('$health < 30') }] },
   pressKeys: { keys: 'w' },
   runCommand: { command: draft('\'dir\'') },
-  detectImage: { screenshotId: 's', target: { left: 0, top: 0, right: 9, bottom: 9 }, region: draft('region(0, 0, 9, 9)') },
+  detectImage: { images: [{ id: 'found', screenshotId: 's', target: { left: 0, top: 0, right: 9, bottom: 9 }, tolerance: draft('10') }], region: draft('region(0, 0, 9, 9)') },
   function: { points: [{ id: 'in', label: 'in', direction: 'in', offset: 50 }, { id: 'out', label: 'out', direction: 'out', offset: 50 }] }
 }
 

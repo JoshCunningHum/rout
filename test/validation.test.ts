@@ -16,11 +16,18 @@ function problem(kind: NodeKind, path: string, value: unknown, others: object = 
   return fieldProblem(make(kind, { ...others, [path]: value }), field, variables)
 }
 
+const textProblems = (pattern: string) =>
+  nodeProblems(make('detectText', { texts: [{ id: 'a', text: { kind: 'literal', type: 'text', value: pattern } }] }), variables)
+
 describe('fields', () => {
   it('find image needs something to find', () => {
     expect(nodeProblems(make('detectImage', {}), variables)).toEqual(['Draw what to find on a screenshot'])
     const target = { left: 0, top: 0, right: 5, bottom: 5 }
-    expect(nodeProblems(make('detectImage', { screenshotId: 'a', target }), variables)).toEqual([])
+    expect(nodeProblems(make('detectImage', { images: [{ id: 'a', screenshotId: 'a', target, tolerance: draft('10') }] }), variables)).toEqual([])
+    const images = [{ id: 'a', screenshotId: 'a', target, tolerance: draft('200') }, { id: 'b', label: 'Blue', tolerance: draft('10') }, { id: 'c', tolerance: draft('10') }]
+    expect(nodeProblems(make('detectImage', { images }), variables)).toEqual([
+      'Blue: Draw what to find on a screenshot', 'Image 3: Draw what to find on a screenshot', 'Image 1: Tolerance (0 to 100): Use 100 or less'
+    ])
   })
 
   it('closing and deleting need to know what', () => {
@@ -37,7 +44,7 @@ describe('fields', () => {
     ['click', 'count', draft('0'), 'Use 1 or more'],
     ['click', 'count', draft('$variable1'), 'This gives text, not a number'],
     ['detectImage', 'region', draft('$pos'), 'This gives a position, not a region'],
-    ['detectImage', 'tolerance', draft('200'), 'Use 100 or less'],
+    ['detectPixel', 'tolerance', draft('200'), 'Use 100 or less'],
     ['detectPixel', 'color', draft('5'), 'This gives a number, not a color'],
     ['typeText', 'text', draft('5'), 'This gives a number, not text'],
     ['openProgram', 'path', draft('5'), 'This gives a number, not text'],
@@ -58,7 +65,7 @@ describe('fields', () => {
     expect(problem('click', 'count', draft('$health * -1'))).toBeUndefined()
     expect(problem('log', 'message', draft('$pos'))).toBeUndefined()
     expect(problem('detectImage', 'savePositionTo', 'pos')).toBeUndefined()
-    expect(problem('detectText', 'text', { kind: 'literal', type: 'text', value: 'HP: \\d+' })).toBeUndefined()
+    expect(textProblems('HP: \\d+')).toEqual([])
   })
 
   it('only opens web pages', () => {
@@ -102,7 +109,7 @@ describe('fields', () => {
   })
 
   it('checks patterns, and the shape of the rest', () => {
-    expect(problem('detectText', 'text', { kind: 'literal', type: 'text', value: '(' })).toBeTruthy()
+    expect(textProblems('(')).toHaveLength(1)
     expect(problem('click', 'mode', 'sideways')).toBeTruthy()
     expect(problem('click', 'modifiers', ['ctrl', 'x'])).toBeTruthy()
     expect(problem('detectText', 'matchCase', 'yes')).toBeTruthy()

@@ -40,7 +40,7 @@ function spaceOf(change: Partial<SpaceToExport> = {}): SpaceToExport {
     name: 'Farm',
     versions: [B],
     graph: graphOf([
-      node('detectImage', 'find', { screenshotId: 'shot', target }),
+      node('detectImage', 'find', { images: [{ id: 'found', screenshotId: 'shot', target, tolerance: draft('10') }] }),
       node('detectText', 'read', { screenshotId: 'shot', target }),
       node('moveMouse', 'move', { motion: 'path', pathId: 'path' })
     ]),
@@ -61,7 +61,7 @@ describe('writing a file', () => {
     const { pictures, space } = await toFile(spaceOf(), cut)
     expect(cut.mock.calls).toEqual([['shot', target]])
     expect(pictures).toEqual([{ id: 'picture-1', png: PNG, source: 'main', name: 'main', left: 110, top: 70, width: 30, height: 40 }])
-    expect(space.graph.nodes[0]).toMatchObject({ screenshotId: 'picture-1', target: { left: 0, top: 0, right: 30, bottom: 40 } })
+    expect(space.graph.nodes[0]).toMatchObject({ images: [{ screenshotId: 'picture-1', target: { left: 0, top: 0, right: 30, bottom: 40 } }] })
   })
 
   it('leaves out screenshots without a part, and unused paths', async () => {
@@ -79,8 +79,8 @@ describe('the log', () => {
   })
 
   it('stays turned off in the file', async () => {
-    const file = await fileOf({ graph: graphOf([], { overrides: { leaveOutLog: true } }) })
-    expect(again(file).space.graph.overrides).toEqual({ leaveOutLog: true })
+    const file = await fileOf({ graph: graphOf([], { overrides: { leaveOutLog: true, clearLog: true, overlay: 'topLeft' } }) })
+    expect(again(file).space.graph.overrides).toEqual({ leaveOutLog: true, clearLog: true, overlay: 'topLeft' })
   })
 })
 
@@ -239,7 +239,7 @@ describe('the database', () => {
     const [shot] = await store.loadScreenshots(A)
     const [path] = await store.loadPaths(A)
     expect(shot!.shot).toEqual({ name: 'main', left: 110, top: 70, width: 30, height: 40, windows: [] })
-    expect((await store.loadGraph(A)).nodes).toMatchObject([{ screenshotId: shot!.id }, { screenshotId: shot!.id }, { pathId: path!.id }])
+    expect((await store.loadGraph(A)).nodes).toMatchObject([{ images: [{ screenshotId: shot!.id }] }, { screenshotId: shot!.id }, { pathId: path!.id }])
     expect(invoke.mock.calls).toEqual([['add_screenshot', { id: shot!.id, png: PNG, size: [30, 40] }]])
     expect(await rows()).toMatchObject({ pictures: { length: 1 }, paths: { length: 1 } })
   })

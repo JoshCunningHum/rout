@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { useSpaceEditor } from '~/composables/use-space-editor'
 import { applyEdit, detailsState } from '~/lib/details'
 import { readRegion } from '~/lib/nodes/coordinates'
-import { escapePattern, placeVariables, regionFrom, regionOf, regionOn, testOf, toleranceFor, usedValues, type Screenshot } from '~/lib/nodes/detection'
+import { escapePattern, newImage, placeVariables, regionFrom, regionOf, regionOn, testOf, toleranceFor, usedValues, type Screenshot } from '~/lib/nodes/detection'
 import { createNode } from '~/lib/nodes/registry'
 import { draft } from '~/lib/nodes/values'
 import type { Shot } from '~/lib/picker/geometry'
@@ -92,28 +92,32 @@ describe('testing', () => {
     { id: 'n', name: 'close', type: 'number', initial: 20 }
   ]
 
+  const images = (change: object = {}) => [{ id: 'found', screenshotId: 'a', target, tolerance: draft('10'), ...change }]
+
   it('says what to run', () => {
-    expect(testOf(image({ screenshotId: 'a', target, region: draft('region(1, 2, 3, 4, \'desktop\')') }), [])).toEqual({
-      kind: 'detectImage', screenshotId: 'a', target, tolerance: 10, region: { box: { left: 1, top: 2, right: 3, bottom: 4 }, from: 'desktop' }
+    expect(testOf(image({ images: images(), region: draft('region(1, 2, 3, 4, \'desktop\')') }), [])).toEqual({
+      kind: 'detectImage', images: [{ screenshotId: 'a', target, tolerance: 10 }], region: { box: { left: 1, top: 2, right: 3, bottom: 4 }, from: 'desktop' }
     })
-    expect(testOf(text({}), [])).toEqual({ kind: 'detectText', pattern: '', matchCase: false, region: null })
+    expect(testOf(text({}), [])).toEqual({ kind: 'detectText', patterns: [''], matchCase: false, region: null })
+    const texts = [{ id: 'a', text: { kind: 'literal' as const, type: 'text' as const, value: 'EXP' } }, { id: 'b' }]
+    expect(testOf(text({ texts }), [])).toMatchObject({ patterns: ['EXP', ''] })
   })
 
   it('says why it can\'t', () => {
     const why = (node: Parameters<typeof testOf>[0]) => () => testOf(node, variables)
     expect(why(image({}))).toThrow('Draw what to find first')
-    expect(why(image({ screenshotId: 'a', target, tolerance: draft('$x') }))).toThrow('Tolerance: There is no variable $x')
-    expect(why(image({ screenshotId: 'a', target, tolerance: draft('$close * 6') }))).toThrow('from 0 to 100, and $close * 6 is 120')
+    expect(why(image({ images: images({ tolerance: draft('$x') }) }))).toThrow('Tolerance: There is no variable $x')
+    expect(why(image({ images: images({ tolerance: draft('$close * 6') }) }))).toThrow('from 0 to 100, and $close * 6 is 120')
     expect(why(text({ region: draft('$area') }))).toThrow('Where to look is empty: $area is (0, 0, 0, 0)')
     expect(why(text({ region: draft('area_around_point($pos, 10 / 0)') }))).toThrow('Where to look: This divides by zero')
     expect(why(text({ region: draft('area_around_point(mouse_position(), 10)') }))).toThrow('Only a running flow knows mouse_position()')
   })
 
   it('works out formulas with the current values, or else the starting ones', () => {
-    const node = image({ screenshotId: 'a', target, tolerance: draft('$close / 2'), region: draft('[...($pos - [10.4, 10]), ...($pos + [10, 10])]') })
-    expect(testOf(node, variables)).toMatchObject({ tolerance: 10, region: { box: { left: 90, top: 40, right: 110, bottom: 60 }, from: 'desktop' } })
+    const node = image({ images: images({ tolerance: draft('$close / 2') }), region: draft('[...($pos - [10.4, 10]), ...($pos + [10, 10])]') })
+    expect(testOf(node, variables)).toMatchObject({ images: [{ tolerance: 10 }], region: { box: { left: 90, top: 40, right: 110, bottom: 60 }, from: 'desktop' } })
     const current = { p: { type: 'position' as const, numbers: [1020, 30], from: 'side' } }
-    expect(testOf(node, variables, current)).toMatchObject({ tolerance: 10, region: { box: { left: 1010, top: 20, right: 1030, bottom: 40 }, from: 'side' } })
+    expect(testOf(node, variables, current)).toMatchObject({ images: [{ tolerance: 10 }], region: { box: { left: 1010, top: 20, right: 1030, bottom: 40 }, from: 'side' } })
 
     expect(usedValues(node, variables, null)).toEqual(['With starting values, since the space isn\'t running: $pos is (100, 50), $close is 20'])
     expect(usedValues(node, variables, current)).toEqual(['With the values it has now: $pos is (1020, 30)', 'With starting values, until the space restarts: $close is 20'])
@@ -136,8 +140,8 @@ describe('screenshots', () => {
     const editor = useSpaceEditor(emptyGraph(), { save, screenshots, saveScreenshot, deleteScreenshots })
     const id = editor.add('detectImage', at)
     const node = () => editor.nodes.get(id) as NodeOf<'detectImage'>
-    const take = (taken: Screenshot) => applyEdit(editor, { type: 'addScreenshot', id, screenshot: taken })
-    const draw = () => applyEdit(editor, { type: 'fields', id, values: [{ path: 'target', value: target }] })
+    const take = (taken: Screenshot, index = 0) => applyEdit(editor, { type: 'addScreenshot', id, screenshot: taken, index })
+    const draw = (index = 0) => applyEdit(editor, { type: 'fields', id, values: [{ path: `images.${index}.target`, value: target }] })
     return { editor, id, node, take, draw, save, saveScreenshot, deleteScreenshots }
   }
 
@@ -146,14 +150,32 @@ describe('screenshots', () => {
     take(screenshot('a'))
     draw()
     take(screenshot('b'))
-    expect(node()).toMatchObject({ screenshotId: 'b', target })
+    expect(node().images).toMatchObject([{ screenshotId: 'b', target }])
     take(screenshot('c', { width: 500 }))
-    expect(node().target).toBeUndefined()
+    expect(node().images[0]!.target).toBeUndefined()
 
     editor.undo()
     editor.undo()
-    expect(node()).toMatchObject({ screenshotId: 'a', target })
-    expect(detailsState(editor, id).screenshot?.id).toBe('a')
+    expect(node().images).toMatchObject([{ screenshotId: 'a', target }])
+    expect(detailsState(editor, id).screenshots.map(({ id }) => id)).toEqual(['a'])
+  })
+
+  it('has one for each image', async () => {
+    const { editor, id, node, take, draw, deleteScreenshots } = setup()
+    take(screenshot('a'))
+    draw()
+    applyEdit(editor, { type: 'field', id, path: 'images.0.tolerance', value: draft('25') })
+    applyEdit(editor, { type: 'field', id, path: 'images', value: [...node().images, newImage(node())] })
+    // It starts like the last one, with nothing drawn yet.
+    expect(node().images[1]).toEqual({ id: expect.any(String), screenshotId: 'a', tolerance: draft('25') })
+    expect(node().images[1]!.id).not.toBe('found')
+
+    take(screenshot('b'), 1)
+    draw(1)
+    expect(node().images).toMatchObject([{ screenshotId: 'a', target }, { screenshotId: 'b', target }])
+    expect(detailsState(editor, id).screenshots.map(({ id }) => id)).toEqual(['a', 'b'])
+    await editor.close()
+    expect(deleteScreenshots).not.toHaveBeenCalled()
   })
 
   it('saves each once, before the nodes', async () => {
@@ -196,12 +218,11 @@ describe('screenshots', () => {
     draw()
     const fragment = editor.copy([id])
     const [copy] = editor.paste(fragment, { x: 10, y: 10 })
-    expect(editor.nodes.get(copy!)).toMatchObject({ screenshotId: 'a', target })
+    expect(editor.nodes.get(copy!)).toMatchObject({ images: [{ screenshotId: 'a', target }] })
 
     const other = setup().editor
     const [pasted] = other.paste(fragment, at)
-    expect(other.nodes.get(pasted!)).not.toHaveProperty('screenshotId')
-    expect(other.nodes.get(pasted!)).not.toHaveProperty('target')
+    expect(other.nodes.get(pasted!)).toHaveProperty('images', [{ id: 'found', tolerance: draft('10') }])
   })
 })
 

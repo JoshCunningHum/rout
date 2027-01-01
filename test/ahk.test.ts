@@ -144,8 +144,8 @@ describe('steps', () => {
       ['return flow.WaitForTime({ every: 120000 }, 500) ? "" : ""']],
     ['triggerMouse', { button: 'left', modifiers: [], where: 'outside', range: draft('[0, 0, 5, 5]'), waitTimeoutMS: -1 },
       ['return flow.WaitFor("LButton", -1, RoutRegion(0, 0, 5, 5), false) ? "" : ""']],
-    ['detectText', { text: draft('HP: "\\d+"'), matchCase: true, waitTimeoutMS: 100 },
-      ['found := RoutTool.ReadText(flow, "HP: `"\\d+`"", true, "", 100)', 'if !found', '  return ""', 'return ""']],
+    ['detectText', { texts: [{ id: 'found', text: draft('HP: "\\d+"') }], matchCase: true, waitTimeoutMS: 100 },
+      ['found := RoutTool.ReadText(flow, ["HP: `"\\d+`""], true, "", 100)', 'if !found', '  return ""', 'return ""']],
     ['detectPixel', { at: draft('[1, 2]'), color: draft('#ff8800'), tolerance: draft('5'), waitTimeoutMS: 0 },
       ['found := RoutScreen.FindPixel(flow, RoutPosition(1, 2), "#ff8800", 5, 0)', 'if !found', '  return ""', 'return ""']],
     ['focusWindow', { find: [{ exe: { compare: 'equals', text: 'game.exe', matchCase: false } }], waitTimeoutMS: 500 },
@@ -202,10 +202,26 @@ describe('steps', () => {
   })
 
   it('cuts out a picture once', () => {
-    const find = { screenshotId: 'shot', target: { left: 0, top: 0, right: 5, bottom: 5 }, region: draft('[0, 0, 9, 9]') }
+    const image = { screenshotId: 'shot', target: { left: 0, top: 0, right: 5, bottom: 5 }, tolerance: draft('10') }
+    const find = { images: [{ ...image, id: 'found' }], region: draft('[0, 0, 9, 9]') }
     const { pictures, needsRoutd } = translated([key, ['x', 'detectImage', find], ['y', 'detectImage', find]], ['k > x', 'x.found > y'])
-    expect(pictures).toEqual([{ file: 'a_1-1.png', screenshotId: 'shot', target: find.target }])
+    expect(pictures).toEqual([{ file: 'a_1-1.png', screenshotId: 'shot', target: image.target }])
     expect(needsRoutd).toBe(true)
+  })
+
+  it('goes on at the output of what it found', () => {
+    const image = { screenshotId: 'shot', target: { left: 0, top: 0, right: 5, bottom: 5 }, tolerance: draft('10') }
+    const images = [{ ...image, id: 'found', label: 'Blue' }, { ...image, id: 'b', target: { ...image.target, right: 9 }, tolerance: draft('$n') }]
+    const specs: Spec[] = [key, ['x', 'detectImage', { images, region: draft('[0, 0, 9, 9]'), waitTimeoutMS: 100 }], log('a'), log('c')]
+    const { code, pictures } = translated(specs, ['k > x', 'x.found > a', 'x.b > c'])
+    expect(pictures.map(({ file }) => file)).toEqual(['a_1-1.png', 'a_1-2.png'])
+    expect(code).toContain('RoutTool.FindImage(flow, [{ file: "a_1-1.png", tolerance: 10 }, { file: "a_1-2.png", tolerance: this.v_n }], RoutRegion(0, 0, 9, 9), 100, ["Blue", "Image 2"])')
+    expect(code).toMatch(/return \["s\d+", "s\d+"\]\[found\.which\]/)
+
+    const texts = [{ id: 'found', text: draft('EXP') }, { id: 'b' }]
+    const read = translated([key, ['x', 'detectText', { texts, region: draft('[0, 0, 9, 9]') }], log('a')], ['k > x', 'x.b > a']).code
+    expect(read).toContain('RoutTool.ReadText(flow, ["EXP", ""], false, RoutRegion(0, 0, 9, 9), 0, ["EXP", "Any text"])')
+    expect(read).toMatch(/return \["", "s\d+"\]\[found\.which\]/)
   })
 })
 
@@ -261,6 +277,16 @@ describe('scripts', () => {
     expect(code('deny')).toContain('static ClickRegion() => RoutRegion(0, 0, this.v_n, 5)')
     expect(code('deny')).toContain('static IsUnexpected(title) => RoutScreen.MatchesAny(title, [["contains", "Error", false]])')
     expect(code('allow')).toContain('static IsUnexpected(title) => !RoutScreen.MatchesAny(')
+  })
+
+  it('says when a flow is running, and clears the log after it, only when it\'s set', () => {
+    const live = (overrides?: SpaceGraph['overrides']) => {
+      const { code, about } = translated([key, log('\'a\'')], [], { overrides })
+      return [code.includes('static overlay := [0.5, 1]'), code.includes('clearsLog'), about.some(line => line.endsWith('.clearsLog := true'))]
+    }
+    expect(live()).toEqual([false, false, false])
+    // An exported script has no log.
+    expect(live({ overlay: 'bottom', clearLog: true })).toEqual([true, false, true])
   })
 
   it('has the code of a script node as it was typed', () => {
