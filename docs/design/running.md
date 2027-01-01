@@ -90,6 +90,17 @@ runs, a banner at the top of it says so:
 
 The app compares the version of the script it would write now with the one that runs. Moving a node, or undoing a change, shows no banner.
 
+## Slow mode
+
+The snail button in the canvas toolbar makes a space wait after each node, so you can follow what its flows do. Hovering it shows
+a slider for how long, from 100 to 5,000 ms. It can be set while slow mode is off too. Each space has its own.
+
+- **It counts right away**, also for a flow that is running. The app writes the delay to `scripts/<space>/slow`, and a live script reads that after
+  every node. Without the file there is no delay.
+- **Only between nodes.** What a node does itself, such as typing or moving the mouse, keeps its speed. A key that one node holds and a later one
+  lets go of is held for longer.
+- **Exported scripts** don't have it.
+
 ## Triggers while a flow is running
 
 rout keeps AHK's defaults:
