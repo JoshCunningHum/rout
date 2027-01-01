@@ -1,6 +1,11 @@
 //! The screens and what is on them. Everything is in real pixels. See docs/design/windows-and-screens.md.
 
-use xcap::{Monitor, Window, image::RgbaImage};
+#[cfg(windows)]
+mod windows;
+
+#[cfg(not(windows))]
+use xcap::Window;
+use xcap::{Monitor, image::RgbaImage};
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -155,8 +160,15 @@ pub fn unique_names(screens: &[(bool, String)]) -> Vec<String> {
 }
 
 /// The window that has the focus.
+#[cfg(windows)]
+pub fn active_window(_: &[Screen]) -> Result<Rect> {
+    windows::focused()
+}
+
+/// The window that has the focus.
+#[cfg(not(windows))]
 pub fn active_window(screens: &[Screen]) -> Result<Rect> {
-    let missing = || "No window is active".to_string();
+    let missing = || "No window has the focus".to_string();
     let window = Window::all()
         .map_err(text)?
         .into_iter()

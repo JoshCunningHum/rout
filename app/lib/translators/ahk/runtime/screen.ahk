@@ -31,14 +31,25 @@ class RoutScreen {
 
   ; Without the invisible border that Windows puts around a window. routd and the picker leave it out too.
   static WindowCorner() {
-    window := WinExist("A")
-    if !window
-      throw TargetError("No window is active")
+    window := RoutScreen.Focused()
     area := Buffer(16, 0)
-    if DllCall("dwmapi\DwmGetWindowAttribute", "Ptr", window, "UInt", 9, "Ptr", area, "UInt", 16) = 0
-      return [NumGet(area, 0, "Int"), NumGet(area, 4, "Int")]
-    WinGetPos &x, &y, , , window
-    return [x, y]
+    hasFrame := DllCall("dwmapi\DwmGetWindowAttribute", "Ptr", window, "UInt", 9, "Ptr", area, "UInt", 16) = 0
+    if !hasFrame && !DllCall("GetWindowRect", "Ptr", window, "Ptr", area)
+      throw TargetError("Windows doesn't say where the focused window of " RoutScreen.Program(window) " is")
+    return [NumGet(area, 0, "Int"), NumGet(area, 4, "Int")]
+  }
+
+  ; Asked from Windows itself, since `WinExist("A")` leaves out windows that it counts as hidden. While the focus moves from
+  ; one window to another, none has it for a moment. Nothing else runs in between, unlike with `Sleep`.
+  static Focused() {
+    start := A_TickCount
+    loop {
+      if window := DllCall("GetForegroundWindow", "Ptr")
+        return window
+      if A_TickCount - start >= 200
+        throw TargetError("No window has the focus")
+      DllCall("Sleep", "UInt", 10)
+    }
   }
 
   ; Named like in rout, see `unique_names` in its `screen` library.
