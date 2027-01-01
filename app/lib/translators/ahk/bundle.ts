@@ -7,6 +7,7 @@ import flow from './runtime/flow.ahk?raw'
 import input from './runtime/input.ahk?raw'
 import live from './runtime/live.ahk?raw'
 import motion from './runtime/motion.ahk?raw'
+import pipe from './runtime/pipe.ahk?raw'
 import process from './runtime/process.ahk?raw'
 import programs from './runtime/programs.ahk?raw'
 import rout from './runtime/rout.ahk?raw'
@@ -26,7 +27,7 @@ export const HEADER = `#Requires AutoHotkey v2.0
 // routd starts and stops these itself, and has the only icon.
 const LIVE_HEADER = HEADER.replace('#SingleInstance Force', '#SingleInstance Off\n#NoTrayIcon')
 
-export const RUNTIME = [rout, flow, sequence, clock, motion, input, values, vars, screen, windows, tools, process, programs, files, live].map(text => text.trim()).join('\n\n')
+export const RUNTIME = [rout, flow, sequence, clock, motion, input, values, vars, screen, windows, tools, pipe, process, programs, files, live].map(text => text.trim()).join('\n\n')
 
 export function bundle(translations: Translation[], { panicKey, sequenceGapMs }: ScriptSettings, { isLive = false } = {}): string {
   const names = translations.map(({ code }) => /^class (\w+)/m.exec(code)![1])

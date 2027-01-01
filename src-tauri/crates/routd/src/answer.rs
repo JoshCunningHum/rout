@@ -34,6 +34,11 @@ impl Answer {
         self
     }
 
+    /// For a script that asks through the pipe. The empty line is the end, since none of the others can be empty.
+    pub fn plain(&self) -> String {
+        format!("code={}\n{}\n", self.code, self.text())
+    }
+
     pub fn text(&self) -> String {
         self.values
             .iter()

@@ -78,11 +78,13 @@ pub fn run() -> Result<Answer> {
 }
 
 fn handle(mut stream: Stream, events: &Sender<Event>, tools: &Tools, spaces: &Arc<Spaces>) {
-    let command = pipe::read_request(&mut stream).and_then(|request| parse(&request.arguments));
+    let request = pipe::read_request(&mut stream);
+    let plain = request.as_ref().is_ok_and(|request| request.plain);
+    let command = request.and_then(|request| parse(&request.arguments));
     let answer = match command {
         Ok(Command::Quit) => {
             spaces.close();
-            let _ = pipe::send(&mut stream, &Answer::done());
+            let _ = pipe::send(&mut stream, &Answer::done(), plain);
             let _ = events.send(Event::Quit);
             return;
         }
@@ -114,7 +116,7 @@ fn handle(mut stream: Stream, events: &Sender<Event>, tools: &Tools, spaces: &Ar
         Err(error) => Err(error),
     };
     // It fails when nobody waits for it anymore.
-    let _ = pipe::send(&mut stream, &answer.unwrap_or_else(Answer::error));
+    let _ = pipe::send(&mut stream, &answer.unwrap_or_else(Answer::error), plain);
 }
 
 fn send_line(stream: &mut Stream, value: &impl Serialize) -> std::io::Result<()> {
@@ -203,4 +205,70 @@ fn find(
         spaces.logs.keep(space, *flow, taken);
     }
     Ok(answer)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::{
+        io::{BufRead, BufReader, Read},
+        os::unix::net::UnixStream,
+        time::Instant,
+    };
+
+    /// Asks like a script does, and gives the other end of the pipe.
+    fn ask(request: &str) -> (UnixStream, thread::JoinHandle<()>) {
+        let (mut asker, other) = UnixStream::pair().unwrap();
+        let (events, _received) = channel();
+        asker.write_all(format!("{request}\n").as_bytes()).unwrap();
+        let stream = Stream::UdSocket(other.into());
+        let handled =
+            thread::spawn(move || handle(stream, &events, &Tools::default(), &Arc::default()));
+        (asker, handled)
+    }
+
+    const TESTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests");
+
+    #[test]
+    fn answers_as_plain_lines_or_json() {
+        let find = format!(
+            r#""arguments":["find-image","--image","{TESTS}/button.png","--in","{TESTS}/game.png"]"#
+        );
+        let mut answer = String::new();
+        let (mut asker, _) = ask(&format!(r#"{{{find},"plain":true}}"#));
+        asker.read_to_string(&mut answer).unwrap();
+        assert!(
+            answer.starts_with("code=0\nfound=1\nx=260\ny=110\n"),
+            "{answer}"
+        );
+        assert!(answer.ends_with("\n\n"), "{answer}");
+
+        answer.clear();
+        let (asker, _) = ask(&format!("{{{find}}}"));
+        BufReader::new(asker).read_line(&mut answer).unwrap();
+        assert!(
+            answer.starts_with(r#"{"code":0,"values":[["found","1"]"#),
+            "{answer}"
+        );
+
+        answer.clear();
+        let (mut asker, _) = ask(r#"{"arguments":["dance"],"plain":true}"#);
+        asker.read_to_string(&mut answer).unwrap();
+        assert_eq!(answer, "code=2\nerror=There is no command dance\n\n");
+    }
+
+    #[test]
+    fn stops_looking_when_the_pipe_closes() {
+        let (asker, handled) = ask(&format!(
+            r#"{{"arguments":["find-image","--image","{TESTS}/button.png","--in","{TESTS}/game.png","--region","picture:0,0,200,90","--wait","-1"],"plain":true}}"#
+        ));
+        thread::sleep(Duration::from_millis(200));
+        assert!(!handled.is_finished(), "it didn't wait");
+        drop(asker);
+        let start = Instant::now();
+        while !handled.is_finished() {
+            assert!(start.elapsed() < Duration::from_secs(5), "it still looks");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
 }

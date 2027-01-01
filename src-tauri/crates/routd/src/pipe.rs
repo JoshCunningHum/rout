@@ -21,6 +21,9 @@ const START_TIME: Duration = Duration::from_secs(10);
 #[derive(Serialize, Deserialize)]
 pub struct Request {
     pub arguments: Vec<String>,
+    /// Whether the answer has to be lines of `name=value`, for what can't read JSON.
+    #[serde(default)]
+    pub plain: bool,
 }
 
 fn text(error: impl std::fmt::Display) -> String {
@@ -67,6 +70,7 @@ pub fn print(arguments: Vec<String>) -> Result<Answer> {
 fn request(mut stream: Stream, arguments: Vec<String>) -> Result<Stream> {
     let request = Request {
         arguments: with_full_paths(arguments)?,
+        plain: false,
     };
     let mut line = serde_json::to_string(&request).map_err(text)?;
     line.push('\n');
@@ -234,10 +238,13 @@ pub fn read_request(stream: &mut Stream) -> Result<Request> {
     serde_json::from_str(&line).map_err(|_| "This request makes no sense".to_string())
 }
 
-pub fn send(stream: &mut Stream, answer: &Answer) -> Result<()> {
-    let mut line = serde_json::to_string(answer).map_err(text)?;
-    line.push('\n');
-    stream.write_all(line.as_bytes()).map_err(text)
+pub fn send(stream: &mut Stream, answer: &Answer, plain: bool) -> Result<()> {
+    let lines = if plain {
+        answer.plain()
+    } else {
+        serde_json::to_string(answer).map_err(text)? + "\n"
+    };
+    stream.write_all(lines.as_bytes()).map_err(text)
 }
 
 /// Whether the command that asked was closed. It sends nothing more, so there is only something to read when

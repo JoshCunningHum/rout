@@ -52,6 +52,9 @@ class RoutTool {
     file := RoutTool.program
     if !FileExist(file)
       throw Error("routd.exe has to be in the same folder as this script")
+    if answer := RoutPipe.Ask(flow, options)
+      return answer
+    ; This also starts the one that keeps running.
     line := RoutTool.Quoted(file)
     for option in options
       line .= " " RoutTool.Quoted(option)
