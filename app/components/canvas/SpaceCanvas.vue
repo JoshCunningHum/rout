@@ -1028,6 +1028,33 @@ function fitSelected() {
   }
 }
 
+// Dragging with Space held pans, whatever is under the mouse. So nothing on the canvas gets to see the mouse then.
+const isSpaceDown = useSpaceDown(wrapper)
+const isPanning = ref(false)
+
+function onPanPress(press: PointerEvent) {
+  if (!isSpaceDown.value || press.button !== 0 || !(press.target as Element).closest('.vue-flow')) return
+  isPanning.value = true
+  const { x, y, zoom } = flow.viewport.value
+  const block = (event: Event) => {
+    event.preventDefault()
+    event.stopPropagation()
+  }
+  const stops = [
+    useEventListener(window, 'pointermove', (event) => {
+      event.stopPropagation()
+      void flow.setViewport({ x: x + event.clientX - press.clientX, y: y + event.clientY - press.clientY, zoom })
+    }, { capture: true }),
+    useEventListener(window, ['mousedown', 'click'], block, { capture: true }),
+    // The click comes after these.
+    useEventListener(window, ['pointerup', 'pointercancel', 'blur'], () => void setTimeout(() => {
+      stops.forEach(stop => stop())
+      isPanning.value = false
+    }), { capture: true })
+  ]
+  block(press)
+}
+
 // WebKit reports a trackpad pinch with its own events, where Chromium sends a wheel with Ctrl.
 interface GestureEvent extends UIEvent {
   scale: number
@@ -1237,14 +1264,14 @@ function minimapColor(node: { data: Record<string, unknown> }) {
     <div
       ref="wrapper"
       class="relative size-full overflow-hidden"
-      @pointerdown.capture="releaseFocus"
+      @pointerdown.capture="releaseFocus(), onPanPress($event)"
       @pointerdown="onWirePress"
       @pointermove="mouse = { x: $event.clientX, y: $event.clientY }"
       @dblclick="onDoubleClick"
       @contextmenu.capture="onContextMenu"
     >
       <VueFlow
-        :class="{ 'cursor-crosshair **:cursor-crosshair!': pickingFor }"
+        :class="isPanning ? 'cursor-grabbing **:cursor-grabbing!' : isSpaceDown ? 'cursor-grab **:cursor-grab!' : pickingFor && 'cursor-crosshair **:cursor-crosshair!'"
         :node-types="nodeTypes"
         :edge-types="edgeTypes"
         :fit-view="editor.nodes.size > 0"
@@ -1263,6 +1290,7 @@ function minimapColor(node: { data: Record<string, unknown> }) {
         :selection-key-code="null"
         :multi-selection-key-code="['Shift', 'Meta', 'Control']"
         :delete-key-code="null"
+        :pan-activation-key-code="null"
         :connect-on-click="false"
         :connection-radius="40"
         :disable-keyboard-a11y="true"
