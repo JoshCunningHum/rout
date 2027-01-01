@@ -1397,7 +1397,7 @@ function minimapColor(node: { data: Record<string, unknown> }) {
       @contextmenu.capture="onContextMenu"
     >
       <VueFlow
-        :class="isPanning ? 'cursor-grabbing **:cursor-grabbing!' : isSpaceDown ? 'cursor-grab **:cursor-grab!' : pickingFor && 'cursor-crosshair **:cursor-crosshair!'"
+        :class="isPanning ? 'cursor-grabbing **:cursor-grabbing!' : isSpaceDown ? 'cursor-grab **:cursor-grab!' : pickingFor ? 'cursor-crosshair **:cursor-crosshair!' : 'cursor-default'"
         :node-types="nodeTypes"
         :edge-types="edgeTypes"
         :fit-view="editor.nodes.size > 0"

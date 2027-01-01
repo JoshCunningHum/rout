@@ -198,3 +198,15 @@ textarea,
 @utility nodrag {
   cursor: auto;
 }
+
+/* Vue Flow shows a pointer on the whole canvas when a drag selects. SpaceCanvas.vue says what to show there, except while
+   the middle button pans, which only Vue Flow knows about. */
+.vue-flow .vue-flow__pane.vue-flow__pane,
+.vue-flow .vue-flow__pane.vue-flow__pane::before {
+  cursor: inherit;
+}
+
+.vue-flow:has(.vue-flow__pane.dragging),
+.vue-flow:has(.vue-flow__pane.dragging) * {
+  cursor: grabbing !important;
+}
