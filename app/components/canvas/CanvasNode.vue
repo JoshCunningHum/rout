@@ -163,15 +163,18 @@ const breaks = computed(() => props.dragging
         class="truncate bg-(--node-bg)"
         :class="{ 'opacity-35': !on }"
       >{{ output?.label }}</span>
+      <!-- A new one for each point, since it only reads its id once, and drags would start from the point that was here before. -->
       <Handle
         v-if="input && !edges.hidden.input"
         :id="input.id"
+        :key="`in:${input.id}`"
         type="target"
         :position="Position.Left"
       />
       <Handle
         v-if="output && !edges.hidden.output"
         :id="output.id"
+        :key="`out:${output.id}`"
         type="source"
         :position="Position.Right"
         :class="output.tone"
