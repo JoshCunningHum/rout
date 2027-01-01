@@ -61,23 +61,9 @@ function onWheel(event: WheelEvent) {
 
 // Panning, with Space held down like on the canvas
 
-const isOver = useElementHover(view)
-const isSpaceDown = ref(false)
+const isSpaceDown = useSpaceDown(view)
 let panning: Point | null = null
 const isPanning = ref(false)
-
-useEventListener(window, 'keydown', (event) => {
-  if (event.code !== 'Space' || !isOver.value || (event.target as Element).closest?.('input, textarea, [contenteditable]')) return
-  // It would also press the button that has the focus.
-  event.preventDefault()
-  isSpaceDown.value = true
-}, { capture: true })
-useEventListener(window, 'keyup', (event) => {
-  if (event.code !== 'Space' || !isSpaceDown.value) return
-  event.preventDefault()
-  isSpaceDown.value = false
-}, { capture: true })
-useEventListener(window, 'blur', () => isSpaceDown.value = false)
 
 function onPanStart(event: PointerEvent) {
   if (!isSpaceDown.value || event.button !== 0) return
