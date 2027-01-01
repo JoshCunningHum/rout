@@ -7,24 +7,28 @@ import { clamp } from '~/lib/picker/geometry'
 // picture of that, and otherwise on a box with the shape of this screen.
 const props = defineProps<{ place: Place, screenshot?: Screenshot }>()
 
+// It can be measured from something else by now, which isn't known on the picture.
+const screenshot = computed(() => (props.screenshot?.shot.corner?.from ?? '') === props.place.from ? props.screenshot : undefined)
+const corner = computed(() => screenshot.value?.shot.corner ?? { x: 0, y: 0 })
+
 const SMALL = { width: 320, height: 220 }
 const LARGE = { width: 640, height: 420 }
 
-const { picture, failure } = useScreenshotPicture(() => props.screenshot?.id)
+const { picture, failure } = useScreenshotPicture(() => screenshot.value?.id)
 const url = useObjectUrl(picture)
 
 const { width: windowWidth, height: windowHeight } = useWindowSize()
 // In real pixels, like positions. The size of a window isn't known without a picture, so it counts as filling the screen.
-const size = computed(() => props.screenshot?.shot ?? {
+const size = computed(() => screenshot.value?.shot ?? {
   width: Math.round(window.screen.width * window.devicePixelRatio),
   height: Math.round(window.screen.height * window.devicePixelRatio)
 })
 const view = computed(() => {
   const { width, height } = size.value
-  const most = props.screenshot ? LARGE : SMALL
+  const most = screenshot.value ? LARGE : SMALL
   const scale = Math.min(1, Math.min(most.width, windowWidth.value - 80) / width, Math.min(most.height, windowHeight.value - 160) / height)
   // The middle of the pixel.
-  return { width: width * scale, height: height * scale, x: (props.place.x + 0.5) * scale, y: (props.place.y + 0.5) * scale }
+  return { width: width * scale, height: height * scale, x: (props.place.x - corner.value.x + 0.5) * scale, y: (props.place.y - corner.value.y + 0.5) * scale }
 })
 const isOutside = computed(() => view.value.x < 0 || view.value.y < 0 || view.value.x > view.value.width || view.value.y > view.value.height)
 // Without a picture, something outside is at the edge it's closest to.

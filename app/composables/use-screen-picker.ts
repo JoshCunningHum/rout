@@ -43,7 +43,9 @@ export function useScreenPicker() {
       const keep = keeps ? crypto.randomUUID() : undefined
       const { picked, shot, problem } = await invoke<PickAnswer>('pick', { request: { goal, keep, ...source } })
       if (problem) toast.add({ id: 'pick', title: 'The picture of the app wasn\'t saved', description: problem, color: 'warning' })
-      return picked && { ...picked, screenshot: keep && shot ? { id: keep, shot, source: app ?? '' } : undefined }
+      if (!picked) return null
+      const corner = picked.kind === 'position' && picked.from && picked.on ? { ...picked.on.corner, from: picked.from } : undefined
+      return { ...picked, screenshot: keep && shot ? { id: keep, shot: { ...shot, ...(corner && { corner }) }, source: app ?? '' } : undefined }
     } catch (error) {
       toast.add({ id: 'pick', title: 'Picking didn\'t work', description: String(error), color: 'error' })
       return null

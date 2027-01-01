@@ -336,8 +336,7 @@ fn run(app: &AppHandle, window: &WebviewWindow, request: Request) -> Result<Answ
     Ok(answer)
 }
 
-/// The picture of the window that was picked on. Nothing when it's measured from something else, since a whole screen can
-/// show anything.
+/// The picture of the window that was picked on. Nothing when there is none, since a whole screen can show anything.
 fn take_window(app: &AppHandle, source: Source, picked: &Value) -> Option<(Shot, RgbaImage)> {
     let picker = app.state::<Picker>();
     let mut session = picker.0.lock().unwrap();

@@ -25,6 +25,8 @@ export interface Shot extends Area {
   name: string
   // From front to back.
   windows: Area[]
+  // The top left of a window that a position was picked on, when that position isn't measured from it.
+  corner?: MeasuredFrom
 }
 
 export type OriginChoice = 'window' | 'screen' | 'desktop'

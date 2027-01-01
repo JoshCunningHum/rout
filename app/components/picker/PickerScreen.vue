@@ -68,13 +68,14 @@ function colorAt({ x, y }: Point) {
 
 // What it's measured from
 
-const savedChoice = useLocalStorage<OriginChoice>('rout:picker-from', 'window')
+const savedChoice = useLocalStorage<OriginChoice>('rout:picker-origin', 'screen')
 const choice = computed(() => setup.value?.backdrop ? 'window' : savedChoice.value)
 const box = shallowRef<PickBox | null>(null)
 const focus = computed(() => box.value ? centerOf(box.value) : cursor.value)
 const origin = computed(() => shot.value && focus.value ? originAt(shot.value, choice.value, focus.value) : null)
-const outlined = computed<Area | undefined>(() =>
-  shot.value && focus.value && choice.value === 'window' && !setup.value!.backdrop ? windowAt(shot.value, focus.value) : undefined)
+const windowUnder = computed<Area | undefined>(() =>
+  shot.value && focus.value && !setup.value!.backdrop ? windowAt(shot.value, focus.value) : undefined)
+const outlined = computed(() => choice.value === 'window' ? windowUnder.value : undefined)
 
 const measured = computed(() => origin.value && cursor.value
   ? { x: cursor.value.x - origin.value.x, y: cursor.value.y - origin.value.y }
@@ -147,7 +148,11 @@ function pickPoint() {
   if (!cursor.value || !measured.value || !origin.value) return
   const color = colorAt(cursor.value)
   if (kind.value === 'color') return finish({ kind: 'color', color })
-  const on = outlined.value && { screen: props.screen, window: shot.value!.windows.indexOf(outlined.value) }
+  const on = windowUnder.value && {
+    screen: props.screen,
+    window: shot.value!.windows.indexOf(windowUnder.value),
+    corner: { x: windowUnder.value.left - origin.value.x, y: windowUnder.value.top - origin.value.y }
+  }
   finish({ kind: 'position', ...measured.value, from: origin.value.from, color, on })
 }
 
