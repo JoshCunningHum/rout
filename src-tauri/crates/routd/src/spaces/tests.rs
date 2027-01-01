@@ -152,6 +152,28 @@ mod running {
     }
 
     #[test]
+    fn asks_a_script_for_its_values() {
+        let spaces = Arc::new(Spaces::default());
+        assert!(spaces.values("a7").is_err());
+        let answers = format!("say() {{ echo 'values {{\"n\":5}}'; }}\ntrap say USR1\n{WAITS}");
+        write("a7", "1", &answers);
+        spaces.run("a7", "1").unwrap();
+        for _ in 0..2 {
+            assert_eq!(spaces.values("a7"), Ok("{\"n\":5}".to_string()));
+        }
+        spaces.stop("a7");
+        assert!(spaces.values("a7").is_err());
+
+        write("a7", "2", &format!("trap '' USR1\n{WAITS}"));
+        spaces.run("a7", "2").unwrap();
+        let start = Instant::now();
+        assert!(spaces.values("a7").is_err());
+        assert!(start.elapsed() >= ANSWER_TIME);
+        assert_eq!(text_of(&spaces), "a7 2 running");
+        spaces.stop("a7");
+    }
+
+    #[test]
     fn ends_a_script_that_does_not_listen() {
         let spaces = Arc::new(Spaces::default());
         let stays =

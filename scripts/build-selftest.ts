@@ -135,10 +135,15 @@ mkdirSync(folder, { recursive: true })
 writeFileSync(join(folder, 'rout-selftest.ahk'), script)
 console.log(`Wrote ${join(folder, 'rout-selftest.ahk')}`)
 
-// A space as routd runs it, for scripts/check-running.ps1. It has one flow that ends by a mistake.
+// A space as routd runs it, for scripts/check-running.ps1. Its flow calls a function, and ends by a mistake.
 const mistake = translate(programOf(
-  [key('start', '<F19>'), log('hello', '\'Hello\n\' + $n'), ['fail', 'setVariable', { variableId: 'n', value: draft('1 / $n') }]],
-  ['start > hello', 'hello > fail'], { variables: [N] }
+  [key('start', '<F19>'), ['f', 'function', { points: [{ id: 'in', label: 'in', direction: 'in', offset: 50 }, { id: 'done', label: 'done', direction: 'out', offset: 50 }] }],
+    ['inside', 'log', { message: draft('\'Inside\''), parentId: 'f' }], ['call', 'functionCall', { functionId: 'f' }],
+    log('hello', '\'Hello\n\' + $n'), ['fail', 'setVariable', { variableId: 'n', value: draft('1 / $n') }]],
+  ['start > call', 'f.in > inside', 'inside > f.done', 'call.done > hello', 'hello > fail'], { variables: [
+    N, { id: 'text', name: 'text', type: 'text', initial: 'a "b" \\\n\tc' }, { id: 'on', name: 'on', type: 'boolean', initial: true },
+    { id: 'spot', name: 'spot', type: 'position', initial: position }, { id: 'items', name: 'items', type: 'list', initial: [1, 'two', false] }
+  ] }
 ), 'Live')
 const live = ahk.bundle([mistake], SCRIPT_SETTINGS, { isLive: true })
 mkdirSync(join(folder, 'live'), { recursive: true })

@@ -59,7 +59,20 @@ function Get-Log { Get-Content $log | Where-Object { $_ } | ForEach-Object { ($_
 Wait-For 'The log says what a flow did' { @(Get-Log | Where-Object { $_.kind -eq 'message' -and $_.text -eq "Hello`n0" -and $_.node -eq 'hello' }).Count -ge 2 }
 Get-Log | ForEach-Object { Write-Host "    $($_.number) $($_.kind) $($_.level) $($_.flow) $($_.node) $($_.text -replace "`n", ' / ')" }
 if (-not (Get-Log | Where-Object { $_.kind -eq 'end' -and $_.level -eq 'error' -and $_.node -eq 'fail' })) { throw 'The log has no error of the flow' }
+$call = Get-Log | Where-Object { $_.kind -eq 'call' -and $_.node -eq 'call' } | Select-Object -First 1
+$inside = Get-Log | Where-Object { $_.node -eq 'inside' } | Select-Object -First 1
+if (-not $call -or $call.depth -ne 0 -or $inside.depth -ne 1) { throw "The log doesn't say what ran inside of a call: $($call.depth) $($inside.depth)" }
 $reader | Stop-Process
+
+$watch = [Diagnostics.Stopwatch]::StartNew()
+$answer = "$(& $routd values $space)"
+Write-Host "    routd values took $($watch.ElapsedMilliseconds) ms $answer"
+# routd writes a backslash as two.
+$values = ($answer -replace '^values=', '').Replace('\\', '\') | ConvertFrom-Json
+$isRight = $values.n -eq 0 -and $values.text -ceq "a `"b`" \`n`tc" -and $values.on -eq $true -and "$($values.spot.numbers)" -eq '1 2' -and
+  $values.spot.type -eq 'position' -and $values.items.Count -eq 3 -and $values.items[1] -eq 'two' -and $values.items[2] -eq $false
+if (-not $isRight) { throw 'The values of the variables are wrong' }
+Write-Host 'OK  It says the values of its variables'
 
 Invoke-Routd panic
 Wait-For 'The panic key stops it' { (Get-Status).suspended -and (Get-Ahk).Count -eq 0 }
