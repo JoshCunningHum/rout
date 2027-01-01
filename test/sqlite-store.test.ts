@@ -5,6 +5,7 @@ import { openDb } from '~/lib/db/client'
 import { loadMigrations, migrate } from '~/lib/db/migrate'
 import { spaces } from '~/lib/db/schema'
 import { createNode } from '~/lib/nodes/registry'
+import { appOf } from '~/lib/spaces/overview'
 import { emptyGraph } from '~/lib/spaces/store'
 import { createSqliteStore } from '~/lib/spaces/sqlite-store'
 
@@ -50,6 +51,40 @@ describe('trigger counts', () => {
 
     expect((await createSqliteStore(db).list()).spaces).toMatchObject([{ id: 'old', triggerCount: 3, updatedAt: 1 }])
     expect(await db.select({ count: spaces.triggerCount }).from(spaces).where(eq(spaces.id, 'old'))).toEqual([{ count: 3 }])
+  })
+})
+
+describe('the apps a space only works in', () => {
+  const game = { exe: { compare: 'equals' as const, text: 'game.exe', matchCase: false } }
+  const empty = { exe: { compare: 'equals' as const, text: '', matchCase: false } }
+
+  it('follow every save, without the ones that are empty', async () => {
+    const { sqlite, db } = await openDb()
+    await migrate(sqlite)
+    const store = createSqliteStore(db)
+    const { id } = await store.createSpace('Test', null)
+    expect((await store.list()).spaces[0]!.onlyIn).toEqual([])
+    await store.saveGraph(id, { ...emptyGraph(), onlyIn: [game, empty] })
+    expect((await store.list()).spaces[0]!.onlyIn).toEqual([game])
+    await store.saveGraph(id, emptyGraph())
+    expect((await store.list()).spaces[0]!.onlyIn).toEqual([])
+  })
+
+  it('are filled in for a space that only has a trigger count', async () => {
+    const { sqlite, db } = await openDb()
+    await migrate(sqlite)
+    await sqlite.execute(
+      'INSERT INTO spaces (id, name, trigger_count, graph, created_at, updated_at) VALUES (?, ?, 0, ?, 1, 1)',
+      ['old', 'Old', JSON.stringify({ ...emptyGraph(), onlyIn: [game] })]
+    )
+    expect((await createSqliteStore(db).list()).spaces).toMatchObject([{ id: 'old', onlyIn: [game], updatedAt: 1 }])
+  })
+
+  it('are named by their program, or else by what is there', () => {
+    const title = { compare: 'contains' as const, text: 'Level 1', matchCase: false }
+    expect(appOf({ ...game, title })).toEqual({ name: 'game', detail: 'Level 1', file: 'game.exe' })
+    expect(appOf({ title })).toEqual({ name: 'Level 1', detail: '', file: '' })
+    expect(appOf({ exe: { ...title, text: 'gam' } }).file).toBe('')
   })
 })
 
