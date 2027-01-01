@@ -99,7 +99,7 @@ const canvas = useTemplateRef('canvas')
 const { source, onEdit } = useDetailsWindows()
 
 watch(editor, (open) => {
-  if (open) source.value = { spaceId: id, stateOf: nodeId => detailsState(open, nodeId) }
+  if (open) source.value = { spaceId: id, stateOf: nodeId => detailsState(open, nodeId, id) }
 })
 onBeforeUnmount(() => {
   if (source.value?.spaceId === id) source.value = null

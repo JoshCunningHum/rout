@@ -44,6 +44,17 @@ export function resultOf(value: LiteralValue): Result {
     : { type: 'region', numbers: [value.left, value.top, value.right, value.bottom], from }
 }
 
+// What the variables of a running space have, by id.
+export type Values = Readonly<Record<string, Result>>
+
+// A running space can be older than the variable, or have it with another type.
+export function hasCurrent({ id, type }: Variable, current: Values): boolean {
+  const value = Object.hasOwn(current, id) ? current[id] : undefined
+  return value !== undefined && (typeOf(value) === type || (type === 'color' && isColor(value)))
+}
+export const valueOf = (variable: Variable, current: Values): Result =>
+  hasCurrent(variable, current) ? current[variable.id]! : resultOf(variable.initial)
+
 function fail(message: string): never {
   throw new EvaluateError(message)
 }
@@ -68,7 +79,7 @@ function isEqual(a: Result, b: Result): boolean {
 // Only a script knows where the windows and screens are, which is needed to compare places that are measured differently.
 function sameOrigin(vectors: Vector[]): string {
   const origins = [...new Set(vectors.map(({ from }) => from).filter(Boolean))]
-  if (origins.length > 1) fail('These are measured from different places, which only works while the space runs')
+  if (origins.length > 1) fail('These are measured from different places, which only a running flow can compare')
   return origins[0] ?? ''
 }
 
@@ -196,7 +207,7 @@ export function evaluateValue(value: Value, variableOf: (id: string) => Result |
       const { function: name, args } = value
       if (name === 'list' || args.some(isSpread)) return spread(name, args, get)
       const call = Object.hasOwn(CALLS, name) ? CALLS[name] : undefined
-      if (!call) fail(`${name}() is only known while the space runs`)
+      if (!call) fail(`Only a running flow knows ${name}()`)
       return call!(...args.map(get))
     }
     default: return fail('This isn\'t finished')
@@ -243,10 +254,10 @@ function operate(operator: string, [left, right]: Value[], get: (value: Value) =
 }
 
 // Throws a FormulaError for a mistake in the text, and an EvaluateError for one that these values make.
-export function evaluate(text: string, variables: readonly Variable[], wanted: FormulaType = 'any'): Result {
-  const values = new Map(variables.map(({ id, initial }) => [id, initial]))
+export function evaluate(text: string, variables: readonly Variable[], wanted: FormulaType = 'any', current: Values = {}): Result {
+  const byId = new Map(variables.map(variable => [variable.id, variable]))
   return need(evaluateValue(toValue(text, variables, wanted), (id) => {
-    const value = values.get(id)
-    return value === undefined ? undefined : resultOf(value)
+    const variable = byId.get(id)
+    return variable && valueOf(variable, current)
   }), wanted)
 }

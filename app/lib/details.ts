@@ -16,6 +16,8 @@ export interface DetailsState {
   // Null when it was deleted.
   node: CanvasNode | null
   title: string
+  // To ask what its variables have while it runs.
+  spaceId?: string
   // What it's in, if anything.
   parentKind?: 'group' | 'function'
   variables: Variable[]
@@ -65,11 +67,12 @@ export type DetailsEdit
 // The canvas does these, and they don't change the graph.
 export const isForCanvas = (edit: DetailsEdit) => edit.type === 'pickTarget' || edit.type === 'showPath'
 
-export function detailsState(editor: SpaceEditor, nodeId: string | null): DetailsState {
+export function detailsState(editor: SpaceEditor, nodeId: string | null, spaceId?: string): DetailsState {
   const node = editor.nodes.get(nodeId ?? '') ?? null
   const parent = editor.nodes.get(node?.parentId ?? '')
   return {
     node,
+    spaceId,
     title: node ? nodeTitle(node, editor.summaryContext) : '',
     parentKind: parent && isBox(parent) ? parent.kind : undefined,
     variables: [...editor.variables.values()],

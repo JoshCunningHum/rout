@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { SelectItem } from '@nuxt/ui'
 import type { ScreenshotSource } from '~/composables/use-detection'
-import { escapePattern, isInside, regionFrom, regionOn, testOf, toleranceFor, type DetectionAnswer, type DetectionNode } from '~/lib/nodes/detection'
+import type { Values } from '~/lib/formula/evaluate'
+import { readRegion } from '~/lib/nodes/coordinates'
+import { escapePattern, isInside, isReady, placeText, regionFrom, regionOf, regionOn, testOf, toleranceFor, usedValues, type DetectionAnswer, type DetectionNode } from '~/lib/nodes/detection'
 import { definitionOf, nodeTitle } from '~/lib/nodes/registry'
 import { draft, formulaText, screenText } from '~/lib/nodes/values'
 import type { PickBox } from '~/lib/picker/geometry'
@@ -16,10 +18,22 @@ const { busy, take, test, read } = useDetection()
 const { windows, refreshWindows } = useScreenPicker()
 
 const screenshot = computed(() => details.state.screenshot)
-const region = computed(() => screenshot.value ? regionOn(screenshot.value.shot, formulaText(props.node.region)) : null)
+const known = computed(() => readRegion(formulaText(props.node.region)))
+// What the variables had at the last test. Until then, it's what they start with.
+const current = shallowRef<Values | null>(null)
+const region = computed(() => {
+  if (!screenshot.value) return null
+  if (known.value) return regionOn(screenshot.value.shot, known.value)
+  try {
+    return regionOn(screenshot.value.shot, regionOf(props.node, details.state.variables, current.value ?? {}))
+  } catch {
+    // Testing says what is wrong with it.
+    return null
+  }
+})
 const target = computed(() => screenshot.value ? props.node.target ?? null : null)
 const active = ref<'region' | 'target'>('region')
-const isOutside = computed(() => region.value && target.value && !isInside(target.value, region.value))
+const isOutside = computed(() => known.value && region.value && target.value && !isInside(target.value, region.value))
 
 // Also in the form behind this dialog.
 const fields = computed(() => definitionOf(props.node.kind).fields.filter(({ path }) => ['tolerance', 'text', 'matchCase'].includes(path)))
@@ -34,6 +48,7 @@ const sources = computed<SelectItem[]>(() => [
 
 watch(open, async (isOpen) => {
   if (!isOpen) return
+  current.value = null
   active.value = region.value ? 'target' : 'region'
   await Promise.all([refreshScreens(), refreshWindows()])
   // What the last one was taken from, if it's still there.
@@ -87,13 +102,30 @@ async function setTarget(box: PickBox, isNew: boolean) {
 // Testing
 
 const answer = shallowRef<DetectionAnswer | null>(null)
-const plan = computed(() => testOf(props.node))
-watch(() => props.node, () => answer.value = null)
+// Why it can't be tested with these values.
+const mistake = ref('')
+// What it was tested with.
+const notes = ref<string[]>([])
+function forget() {
+  answer.value = null
+  mistake.value = ''
+  notes.value = []
+}
+watch(() => props.node, forget)
 
 async function testNow() {
-  if (typeof plan.value === 'string') return
-  answer.value = null
-  answer.value = await test(plan.value)
+  forget()
+  const { node } = props
+  const { variables, spaceId } = details.state
+  const found = await test(spaceId, (values) => {
+    current.value = values
+    notes.value = usedValues(node, variables, values)
+    const plan = testOf(node, variables, values ?? {})
+    if (plan.region && !known.value) notes.value.unshift(`Looked ${placeText(plan.region)}`)
+    return plan
+  }, error => mistake.value = error)
+  // It can have changed in the meantime.
+  if (node === props.node) answer.value = found
 }
 
 const result = computed(() => {
@@ -113,12 +145,13 @@ const result = computed(() => {
 </script>
 
 <template>
-  <UModal
-    v-model:open="open"
-    :title="nodeTitle(node)"
-    description="Draw where to look, and what to find in it."
-    :ui="{ content: 'h-[calc(100dvh-4rem)] max-w-[calc(100vw-4rem)]', body: 'min-h-0 flex-1' }"
-  >
+  <div class="space-y-2">
+    <DetailsTargetPicture
+      v-if="node.kind === 'detectImage' && screenshot && target"
+      :screenshot="screenshot"
+      :target="target"
+      @open="open = true"
+    />
     <UButton
       label="Set up from a screenshot"
       icon="i-lucide-scan-search"
@@ -127,13 +160,22 @@ const result = computed(() => {
       color="neutral"
       variant="outline"
       block
+      @click="open = true"
     />
+  </div>
+  <UModal
+    v-model:open="open"
+    :title="nodeTitle(node)"
+    description="Draw where to look, and what to find in it."
+    :ui="{ content: 'h-[calc(100dvh-4rem)] max-w-[calc(100vw-4rem)]', body: 'min-h-0 flex-1' }"
+  >
     <template #body>
       <div class="flex h-full flex-col gap-4 sm:flex-row">
         <DetailsScreenshot
           v-if="screenshot"
           :screenshot="screenshot"
           :region="region"
+          :is-calculated="!known"
           :target="reading ?? target"
           :active="active"
           class="min-w-0 flex-1"
@@ -219,14 +261,21 @@ const result = computed(() => {
             variant="outline"
             block
             :loading="busy === 'test'"
-            :disabled="!!busy || typeof plan === 'string'"
+            :disabled="!!busy || !isReady(node)"
             @click="testNow"
           />
           <p
-            v-if="typeof plan === 'string'"
+            v-if="!isReady(node)"
             class="text-xs text-muted"
           >
-            {{ plan }}
+            Draw what to find first
+          </p>
+          <p
+            v-if="mistake"
+            class="text-xs text-error"
+            role="status"
+          >
+            {{ mistake }}
           </p>
           <div
             v-if="result"
@@ -250,6 +299,13 @@ const result = computed(() => {
               class="max-h-40 overflow-auto rounded-md bg-muted p-2 font-mono whitespace-pre-wrap text-default"
             >{{ result.text }}</pre>
           </div>
+          <p
+            v-for="note in notes"
+            :key="note"
+            class="text-xs wrap-anywhere text-muted"
+          >
+            {{ note }}
+          </p>
         </div>
       </div>
     </template>

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { invoke } from '@tauri-apps/api/core'
 import type { Screenshot } from '~/lib/nodes/detection'
 import { boxBetween, clamp, moveBox, resizeBox, shiftBox, type PickBox, type Point } from '~/lib/picker/geometry'
 
@@ -7,6 +6,8 @@ import { boxBetween, clamp, moveBox, resizeBox, shiftBox, type PickBox, type Poi
 const props = defineProps<{
   screenshot: Screenshot
   region: PickBox | null
+  // The region comes from variables, so it can be somewhere else later. It's only shown, and drawing replaces it.
+  isCalculated?: boolean
   target: PickBox | null
   active: 'region' | 'target'
 }>()
@@ -20,20 +21,8 @@ const shot = computed(() => props.screenshot.shot)
 
 // The picture
 
-const picture = shallowRef<Blob>()
+const { picture, failure } = useScreenshotPicture(() => props.screenshot.id)
 const url = useObjectUrl(picture)
-const failure = ref('')
-
-watch(() => props.screenshot.id, async (id) => {
-  picture.value = undefined
-  failure.value = ''
-  try {
-    const bytes = await invoke<ArrayBuffer>('screenshot_picture', { id })
-    if (id === props.screenshot.id) picture.value = new Blob([bytes], { type: 'image/png' })
-  } catch (error) {
-    failure.value = String(error)
-  }
-}, { immediate: true })
 
 // Zooming. `scale` is CSS px per pixel of the picture.
 
@@ -68,11 +57,50 @@ function onWheel(event: WheelEvent) {
   void zoomBy(Math.exp(-event.deltaY / 200), event)
 }
 
+// Panning, with Space held down like on the canvas
+
+const isOver = useElementHover(view)
+const isSpaceDown = ref(false)
+let panning: Point | null = null
+const isPanning = ref(false)
+
+useEventListener(window, 'keydown', (event) => {
+  if (event.code !== 'Space' || !isOver.value || (event.target as Element).closest?.('input, textarea, [contenteditable]')) return
+  // It would also press the button that has the focus.
+  event.preventDefault()
+  isSpaceDown.value = true
+}, { capture: true })
+useEventListener(window, 'keyup', (event) => {
+  if (event.code !== 'Space' || !isSpaceDown.value) return
+  event.preventDefault()
+  isSpaceDown.value = false
+}, { capture: true })
+useEventListener(window, 'blur', () => isSpaceDown.value = false)
+
+function onPanStart(event: PointerEvent) {
+  if (!isSpaceDown.value || event.button !== 0) return
+  event.stopPropagation()
+  event.preventDefault()
+  view.value!.setPointerCapture(event.pointerId)
+  panning = { x: event.clientX, y: event.clientY }
+  isPanning.value = true
+}
+function onPan(event: PointerEvent) {
+  if (!panning || !view.value) return
+  view.value.scrollLeft -= event.clientX - panning.x
+  view.value.scrollTop -= event.clientY - panning.y
+  panning = { x: event.clientX, y: event.clientY }
+}
+function onPanEnd() {
+  panning = null
+  isPanning.value = false
+}
+
 // Drawing, moving and resizing
 
 const whole = computed<PickBox>(() => ({ left: 0, top: 0, right: shot.value.width, bottom: shot.value.height }))
 // What to find is always inside where to look.
-const limits = computed(() => props.active === 'target' && props.region ? props.region : whole.value)
+const limits = computed(() => props.active === 'target' && props.region && !props.isCalculated ? props.region : whole.value)
 
 let drag: { start: Point, change: (to: Point) => PickBox, isNew: boolean } | null = null
 // While dragging.
@@ -143,7 +171,12 @@ function styleOf({ left, top, right, bottom }: PickBox) {
     <div
       ref="view"
       class="grid size-full overflow-auto rounded-md bg-muted ring ring-default"
+      :class="isPanning ? 'cursor-grabbing **:cursor-grabbing!' : isSpaceDown && 'cursor-grab **:cursor-grab!'"
       @wheel="onWheel"
+      @pointerdown.capture="onPanStart"
+      @pointermove="onPan"
+      @pointerup="onPanEnd"
+      @pointercancel="onPanEnd"
     >
       <p
         v-if="failure"
@@ -180,7 +213,7 @@ function styleOf({ left, top, right, bottom }: PickBox) {
           data-target
         />
         <PickerBox
-          v-if="shown[active]"
+          v-if="shown[active] && !(isCalculated && active === 'region')"
           :style="styleOf(shown[active]!)"
           @press="(event, sides) => onPress(event, shown[active]!, sides)"
         />
