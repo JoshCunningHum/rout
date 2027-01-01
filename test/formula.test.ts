@@ -129,6 +129,21 @@ describe('numbers in [ ] as positions and regions', () => {
     expect(checkFormula('\'At \' + [1, 2]', all)).toEqual({ type: 'text' })
   })
 
+  it('gives one of the numbers of a position or region', () => {
+    expect(checkFormula('$pos[1]', all)).toEqual({ type: 'number' })
+    expect(checkFormula('[$area[0], $pos[1], $area[2], $area[3]]', all)).toEqual({ type: 'region' })
+    expect(checkFormula('$pos[2]', all).error?.message).toBe('A position is [x, y], counted from 0 to 1')
+    expect(checkFormula('$area[4]', all).error?.message).toBe('A region is [left, top, right, bottom], counted from 0 to 3')
+  })
+
+  it('changes sides of a region in pairs', () => {
+    expect(checkFormula('set_sides($area, 1, 5, 3, 10)', all)).toEqual({ type: 'region' })
+    for (const text of ['set_sides($area, 1)', 'set_sides($area, 1, 5, 3)']) {
+      expect(checkFormula(text, all).error?.message).toBe('Write it as set_sides(region, index, value, ...)')
+    }
+    expect(checkFormula('set_sides($area, 1, 5, 3, \'a\')', all).error?.message).toContain('value in set_sides() needs a number')
+  })
+
   it('follows the usual order: ( ), then * /, then + -', () => {
     expect(parseFormula('$pos + [1, 2] * 3')).toMatchObject({ operator: '+', right: { operator: '*' } })
     expect(parseFormula('($pos + [1, 2]) * 3')).toMatchObject({ operator: '*', left: { operator: '+' } })
