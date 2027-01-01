@@ -4,7 +4,7 @@ import { literalOf, startsOf, workedOut, type Dictionary } from '~/lib/formula/e
 import { highlight } from '~/lib/formula/highlight'
 import { suggest } from '~/lib/formula/suggest'
 import { literalText, typeLabel } from '~/lib/nodes/variables'
-import { nodeProblems, variableProblems } from '~/lib/nodes/validation'
+import { nodeProblems, startProblem, variableProblems } from '~/lib/nodes/validation'
 import { draft } from '~/lib/nodes/values'
 import { ahk } from '~/lib/translators/ahk'
 import { keptCode } from '~/lib/translators/ahk/values'
@@ -113,6 +113,17 @@ describe('what a dictionary starts with', () => {
     expect(line2('\'b\': $items[0]', ['number'])).toBe('Line 2: A value needs a number, not text')
     expect(line2('\'b\': $any.nope')).toBe('Line 2: There is no key \'nope\'')
     for (const call of ['random(1, 2)', 'now()', 'mouse_position()', 'active_window_title()']) expect(line2(`'b': ${call}`), call).toMatch(/^Line 2: Only a running flow knows \w+\(\)$/)
+  })
+
+  it('says where in the line it is', () => {
+    const marked = (text: string) => {
+      const { line, start, end } = startProblem(dictionary('stats', text, ['number']), variables)!.mistake
+      return text.split('\n')[line]!.slice(start, end)
+    }
+    expect(marked('\'a\': 1\n  \'b\': $nope + 1')).toBe('$nope')
+    expect(marked('\'a\': 1\n\'b\': \'x\'')).toBe('\'x\'')
+    expect(marked('\'b\': 1 + ')).toBe('+')
+    expect(marked('\'a\': 1\n \'a\': 2 ')).toBe('\'a\': 2')
   })
 
   it('finds variables that need each other', () => {
