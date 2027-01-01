@@ -71,7 +71,7 @@ A script says how it's doing in lines on its standard output:
 | --- | --- |
 | `ready 3 123` | Its triggers are active. The numbers are the panic key |
 | `held 160,65` | What it holds down changed |
-| `log step info 3 <node> 12 Found` | A line for the [log](#logs) |
+| `log step info 3 1 <node> 12 Found` | A line for the [log](#logs) |
 | `error <text>` | A flow ended by a mistake |
 | `panic` | The panic key was pressed |
 
@@ -156,7 +156,11 @@ and the triggers come back. Flows start fresh; nothing continues halfway.
 ## Logs
 
 A sidebar at the right of the canvas shows what a space does. The newest line is at the bottom, and it stays there unless
-you scroll up. Clicking a line goes to its node.
+you scroll up. Clicking a line goes to its node. Its width can be dragged at the left edge.
+
+What ran inside of a function call is indented, with a line down from the call. The arrow on a call hides it, and the button at
+the top does that for all calls. A closed call has the color of the worst thing inside, and the line with the error that ended a
+flow is always there.
 
 | Logged | Level |
 | --- | --- |
@@ -169,7 +173,7 @@ What a flow types and the text it reads from the screen are never logged, since 
 only logs that it changed. The exception is a Log node that you point at such a value. An error can have the path of a
 file or the title of a window in it.
 
-- **A line of a script** is `log KIND LEVEL FLOW NODE MS TEXT`. It's written when a step ends, so a long wait shows up after it.
+- **A line of a script** is `log KIND LEVEL FLOW DEPTH NODE MS TEXT`, where the depth is how many calls it's in. It's written when a step ends, so a long wait shows up after it.
 - **Only live scripts log.** What they need for it is in `about`, next to the class of the space. Exported scripts don't have that.
 - **In memory:** `routd` keeps the latest 50,000 lines of each space, and at most 16 MB of text. They stay when a space stops, and
   are gone when `routd` ends or the space is deleted. Without a running space or an open rout, that is after 10 minutes.
