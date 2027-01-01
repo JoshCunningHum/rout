@@ -1,5 +1,5 @@
 import type { Variable } from '~/types/space'
-import { FUNCTIONS, type FormulaType } from './functions'
+import { FUNCTIONS, paramAt, type FormulaType } from './functions'
 import { FormulaError, isNumbers, parseFormula, type Expression, type Span } from './parse'
 
 // Finds mistakes before the flow runs. rout never converts types by itself, except when `+` joins text.
@@ -107,19 +107,30 @@ function typeOf(expression: Expression, variables: Map<string, FormulaType>, vec
     case 'call': {
       const definition = Object.hasOwn(FUNCTIONS, expression.name) ? FUNCTIONS[expression.name] : undefined
       if (!definition) throw new FormulaError(`There is no function ${expression.name}()`, expression)
-      const { params, result } = definition
+      const { params, repeats, result } = definition
       const required = params.filter(param => !param.optional).length
-      if (expression.args.length < required || expression.args.length > params.length) {
+      const extra = expression.args.length - params.length
+      if (expression.args.length < required || (extra > 0 && (!repeats || extra % repeats))) {
         throw new FormulaError(`Write it as ${signature(expression.name)}`, expression)
       }
-      expression.args.forEach((arg, index) => need(arg, params[index]!.types, `${params[index]!.name} in ${expression.name}()`))
+      expression.args.forEach((arg, index) => {
+        const { name, types } = paramAt(definition, index)!
+        need(arg, types, `${name} in ${expression.name}()`)
+      })
       return result
     }
 
-    case 'index':
-      need(expression.list, ['list'], '[ ]')
-      need(expression.index, ['number'], 'The place in a list')
-      return 'any'
+    // One of the numbers of a position or region, or an item of a list.
+    case 'index': {
+      const type = need(expression.list, ['list', ...VECTOR_TYPES], '[ ]')
+      need(expression.index, ['number'], 'The place in [ ]')
+      if (!isVector(type)) return 'any'
+      const { size, text } = VECTORS[type]
+      if (expression.index.kind === 'literal' && Number(expression.index.value) >= size) {
+        throw new FormulaError(`${TYPE_NAMES[type]} is ${text}, counted from 0 to ${size - 1}`.replace(/^a/, 'A'), expression.index)
+      }
+      return 'number'
+    }
 
     case 'unary': {
       if (expression.operator === '!') {
@@ -204,14 +215,16 @@ function typeOf(expression: Expression, variables: Map<string, FormulaType>, vec
 
 // `min(a, b)`
 export function signature(name: string): string {
-  const params = FUNCTIONS[name]!.params.map(param => param.optional ? `${param.name}?` : param.name)
-  return `${name}(${params.join(', ')})`
+  const { params, repeats } = FUNCTIONS[name]!
+  const names = params.map(param => param.optional ? `${param.name}?` : param.name)
+  return `${name}(${[...names, ...(repeats ? ['...'] : [])].join(', ')})`
 }
 
 // `slice(text: text, start: number, end?: number)`
 export function typedSignature(name: string): string {
-  const params = FUNCTIONS[name]!.params.map(({ name, types, optional }) => `${name}${optional ? '?' : ''}: ${types.join(' or ')}`)
-  return `${name}(${params.join(', ')})`
+  const { params, repeats } = FUNCTIONS[name]!
+  const typed = params.map(({ name, types, optional }) => `${name}${optional ? '?' : ''}: ${types.join(' or ')}`)
+  return `${name}(${[...typed, ...(repeats ? ['...'] : [])].join(', ')})`
 }
 
 type NamedVariables = Iterable<Pick<Variable, 'name' | 'type'>>

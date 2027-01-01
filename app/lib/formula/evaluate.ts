@@ -101,7 +101,7 @@ function calculate(operator: string, a: Result, b: Result): Result {
 }
 
 function placeIn(list: Result[], index: number): number {
-  if (!Number.isInteger(index) || index < 0 || index >= list.length) fail(`The list has no item ${index}`)
+  if (!Number.isInteger(index) || index < 0 || index >= list.length) fail(`There is no item ${index}`)
   return index
 }
 
@@ -164,6 +164,11 @@ const CALLS: Record<string, Call> = {
     const { numbers: [x, y], from } = need<Vector>(pos!, 'position') as Vector & { numbers: [number, number] }
     const [wide, high] = [numberIn(radius!), numberIn(radiusY)]
     return region([x - wide, y - high, x + wide, y + high], from)
+  },
+  set_sides(area, ...changes) {
+    const numbers = [...numbersOf(need(area!, 'region'))]
+    for (let at = 0; at < changes.length; at += 2) numbers[placeIn(numbers, numberIn(changes[at]!))] = numberIn(changes[at + 1]!)
+    return region(numbers, (area as Vector).from)
   },
   center(area) {
     const [left, top, right, bottom] = numbersOf(need(area!, 'region'))
@@ -238,7 +243,10 @@ function operate(operator: string, [left, right]: Value[], get: (value: Value) =
   const b = get(right)
   const words = () => [textIn(a).toLowerCase(), textIn(b).toLowerCase()] as const
   switch (operator) {
-    case '[]': return listIn(a)[placeIn(listIn(a), numberIn(b))]!
+    case '[]': {
+      const items = isVector(a) ? a.numbers : listIn(a)
+      return items[placeIn(items, numberIn(b))]!
+    }
     case '==': return isEqual(a, b)
     case '!=': return !isEqual(a, b)
     case '<': return numberIn(a) < numberIn(b)

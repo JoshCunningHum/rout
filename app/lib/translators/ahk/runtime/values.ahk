@@ -238,6 +238,14 @@ class RoutValue {
     high := radiusY = "" ? radius : radiusY
     return RoutRegion(position.x - radius, position.y - high, position.x + radius, position.y + high, position.from)
   }
+  ; `changes` has the place of a side, counted from 0, and its new value, for each side that changes.
+  static SetSides(region, changes*) {
+    numbers := region.numbers
+    loop changes.Length // 2
+      numbers[RoutValue.PlaceIn(numbers, changes[A_Index * 2 - 1])] := changes[A_Index * 2]
+    numbers.Push(region.from)
+    return RoutRegion(numbers*)
+  }
   static Center(region) => RoutPosition((region.left + region.right) / 2, (region.top + region.bottom) / 2, region.from)
   static Width(region) => region.right - region.left
   static Height(region) => region.bottom - region.top
@@ -256,10 +264,16 @@ class RoutValue {
 
   ; Lists. They never change, so two variables can have the same one.
 
-  static At(list, index) => list[RoutValue.PlaceIn(list, index)]
+  ; Also one of the numbers of a position or region.
+  static At(from, index) {
+    if !(from is Array || from is RoutPosition || from is RoutRegion)
+      throw TypeError("[ ] can't be used with a " RoutValue.TypeOf(from))
+    items := from is Array ? from : from.numbers
+    return items[RoutValue.PlaceIn(items, index)]
+  }
   static PlaceIn(list, index) {
     if index != Floor(index) || index < 0 || index >= list.Length
-      throw IndexError("The list has no item " RoutValue.Text(index))
+      throw IndexError("There is no item " RoutValue.Text(index))
     return Integer(index) + 1
   }
   static Push(list, item) {

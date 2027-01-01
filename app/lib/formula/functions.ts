@@ -7,6 +7,8 @@ export type FormulaType = ValueType | 'any'
 
 export interface FormulaFunction {
   params: { name: string, types: FormulaType[], optional?: boolean }[]
+  // How many of the last params can be given again and again.
+  repeats?: number
   result: FormulaType
   // Shown in the suggestions and the list of functions.
   description: string
@@ -14,13 +16,14 @@ export interface FormulaFunction {
 }
 
 // `text`, `text|list` for either, and a `?` at the end for one that can be left out.
-function define(params: Record<string, string>, result: FormulaType, description: string, example: string): FormulaFunction {
+function define(params: Record<string, string>, result: FormulaType, description: string, example: string, repeats?: number): FormulaFunction {
   return {
     params: Object.entries(params).map(([name, type]) => ({
       name,
       types: type.replace('?', '').split('|') as FormulaType[],
       optional: type.endsWith('?')
     })),
+    repeats,
     result,
     description,
     example
@@ -31,6 +34,11 @@ const number = { n: 'number' }
 const text = { text: 'text' }
 const region = { region: 'region' }
 const color = { color: 'color' }
+
+// The param that an argument is for.
+export function paramAt({ params, repeats }: FormulaFunction, index: number) {
+  return params[index < params.length || !repeats ? index : params.length - repeats + (index - params.length) % repeats]
+}
 
 // See lib/nodes/coordinates.ts.
 const FROM = '`from` is what it\'s measured from: a screen such as \'main\', or \'desktop\'. Without it, that\'s the focused window.'
@@ -88,6 +96,7 @@ export const FUNCTION_GROUPS: { title: string, functions: Record<string, Formula
     functions: {
       region: define({ left: 'number', top: 'number', right: 'number', bottom: 'number', from: 'text?' }, 'region', `A rectangle on the screen, by its four sides. ${FROM}`, 'region(0, 0, 400, 300, \'main\')'),
       area_around_point: define({ pos: 'position', radius: 'number', radius_y: 'number?' }, 'region', 'The region around a position, `radius` to each side of it. With `radius_y`, that is how far it goes up and down.', 'area_around_point(mouse_position(), 200, 50)'),
+      set_sides: define({ region: 'region', index: 'number', value: 'number' }, 'region', 'Gives a new region with one or more sides changed, and leaves the original as it is: 0 is left, 1 is top, 2 is right and 3 is bottom. Add another `index, value` for each side.', 'set_sides([0, 0, 400, 300], 1, 50, 3, 250)', 2),
       center: define(region, 'position', 'The middle of a region.', 'center([0, 0, 400, 300])'),
       width: define(region, 'number', 'How wide a region is.', 'width([0, 0, 400, 300])'),
       height: define(region, 'number', 'How high a region is.', 'height([0, 0, 400, 300])'),

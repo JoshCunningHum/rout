@@ -1,6 +1,6 @@
 import type { Shared } from '~/lib/analyzer/program'
 import { isSpread } from '~/lib/analyzer/values'
-import { FUNCTIONS, type FormulaType } from '~/lib/formula/functions'
+import { FUNCTIONS, paramAt, type FormulaType } from '~/lib/formula/functions'
 import { splitKeys } from '~/lib/keys'
 import { fromOrigin } from '~/lib/nodes/coordinates'
 import type { Condition, LiteralValue, TextMatch, Value, ValueType, Variable, WindowMatch } from '~/types/space'
@@ -122,7 +122,7 @@ export function createWriter(variables: readonly Variable[], names: ReadonlyMap<
 
     // Like lib/formula/check.ts, but what is made from something unknown stays unknown.
     function typeOfOperation(operator: string, [a, b]: FormulaType[]): FormulaType {
-      if (operator === '[]') return 'any'
+      if (operator === '[]') return a === 'position' || a === 'region' ? 'number' : 'any'
       if (operator === '%') return 'number'
       if (operator === '-' && !b) return a!
       if (!(operator in CALCULATED)) return 'boolean'
@@ -166,9 +166,9 @@ export function createWriter(variables: readonly Variable[], names: ReadonlyMap<
         if (splitKeys(keys).length === 1 && !unknownKeys(keys).length) return whole(`RoutInput.IsHeld(${quoted(hotkeyOf(splitKeys(keys)[0]!))})`)
       }
       if (args.some(isSpread)) return spreadCode(name, args)
-      const params = FUNCTIONS[name]?.params
+      const definition = FUNCTIONS[name]
       const texts = args.map((arg, index) => {
-        const wanted = params?.[index]!.types ?? ['any']
+        const wanted = (definition && paramAt(definition, index)?.types) ?? ['any']
         return write(arg, wanted.length === 1 ? wanted[0] : 'any').text
       })
       const own = CALLS[name]
@@ -209,7 +209,7 @@ export function createWriter(variables: readonly Variable[], names: ReadonlyMap<
           ? { text: `-${inside(write(left), Level.Whole)}`, level: Level.Unary }
           : whole(`RoutValue.Negate(${write(left).text})`)
       }
-      if (operator === '[]') return whole(`RoutValue.At(${write(left, 'list').text}, ${write(right, 'number').text})`)
+      if (operator === '[]') return whole(`RoutValue.At(${write(left).text}, ${write(right, 'number').text})`)
       if (operator === '==') return equalCode(left, right, matchCase)
       if (operator === '!=') return negated(equalCode(left, right, matchCase))
       if (operator === '%') return whole(`Mod(${write(left, 'number').text}, ${write(right, 'number').text})`)
