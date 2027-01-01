@@ -3,7 +3,7 @@ import { Handle, Position, useVueFlow, type NodeProps } from '@xyflow/vue'
 import type { FlowNode } from '~/composables/use-canvas'
 import { NODE_SIZE } from '~/constants/nodes'
 import { namesPoints } from '~/lib/editor/stacks'
-import { definitionOf, nodeInputs, nodeOutputs, nodeTitle } from '~/lib/nodes/registry'
+import { definitionOf, nodeColor, nodeInputs, nodeOutputs, nodeTitle } from '~/lib/nodes/registry'
 
 // Draws every kind from the registry, except comments. Rows are 20 px high and the title is 40, so
 // every point sits on the grid.
@@ -19,12 +19,9 @@ const rows = computed(() => {
   const [left, right] = [inputs.value, outputs.value].map(points => namesPoints(node.value, points.length) ? points : [])
   return Array.from({ length: Math.max(left!.length, right!.length) }, (_, index) => ({ input: left![index], output: right![index] }))
 })
-// A call has the color of its function, also in its title and a little in its background.
+// A call has the color of its function, also in its title and border, and a little in its background.
 const isCall = computed(() => node.value.kind === 'functionCall')
-const color = computed(() => {
-  if (node.value.kind !== 'functionCall') return `var(--node-${definition.value.category})`
-  return `var(--group-${canvas.summaryContext.functionOf(node.value.functionId)?.color ?? 'gray'})`
-})
+const color = computed(() => nodeColor(node.value, canvas.summaryContext))
 // What is still empty isn't marked while the node is selected, since it's probably about to be filled in.
 const problems = computed(() => canvas.problemsOf(node.value.id).filter(({ code }) => code !== 'empty' || !props.selected))
 const hasError = computed(() => problems.value.some(({ severity }) => severity === 'error'))
@@ -67,7 +64,7 @@ const breaks = computed(() => props.dragging
     class="relative w-50 rounded-lg ring transition-shadow"
     :class="[
       'bg-(--node-bg)',
-      selected ? 'ring-primary shadow-lg shadow-black/50' : 'ring-default hover:ring-accented',
+      selected ? 'ring-primary shadow-lg shadow-black/50' : isCall ? 'ring-(--node-color)' : 'ring-default hover:ring-accented',
       { 'rounded-t-none': edges.above, 'rounded-b-none': edges.below, 'rounded-br-none': side === 'right', 'rounded-bl-none': side === 'left' }
     ]"
     :style="{

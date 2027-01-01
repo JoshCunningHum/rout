@@ -4,7 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import type { SpaceEditor } from '~/composables/use-space-editor'
 import { detailsState, isForCanvas } from '~/lib/details'
 import { countTriggers } from '~/lib/editor/triggers'
-import { definitionOf, nodeTitle } from '~/lib/nodes/registry'
+import { definitionOf, nodeColor, nodeTitle } from '~/lib/nodes/registry'
 
 // One space: its canvas. Nuxt makes a new page for each id.
 const id = String((useRoute().params as { id: string }).id)
@@ -90,7 +90,9 @@ const { isAvailable: canRun, lines, hasNews, clear, detailsOf } = useSpaceLog(id
 
 function nodeOf(nodeId: string) {
   const node = editor.value?.nodes.get(nodeId)
-  return node && { title: nodeTitle(node, editor.value!.summaryContext), icon: definitionOf(node.kind).icon }
+  if (!node) return
+  const { summaryContext } = editor.value!
+  return { title: nodeTitle(node, summaryContext), icon: definitionOf(node.kind).icon, color: nodeColor(node, summaryContext) }
 }
 
 // Nodes in their own windows

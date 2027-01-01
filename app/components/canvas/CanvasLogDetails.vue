@@ -12,6 +12,7 @@ const props = defineProps<{
   title?: string
   color: string
   icon: string
+  iconColor?: string
   lines: LogLine[]
   titleOf: (nodeId: string) => string
   detailsOf: (number: number) => Promise<LogDetails | null>
@@ -71,6 +72,7 @@ const result = computed(() => resultOf(line.value))
           <UIcon
             :name="icon"
             class="mt-px size-4 shrink-0"
+            :style="{ color: iconColor }"
           />
           <p class="min-w-0 flex-1 text-sm/4.5 wrap-anywhere whitespace-pre-wrap">
             <span

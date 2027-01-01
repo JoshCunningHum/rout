@@ -777,6 +777,13 @@ export function definitionOf(kind: NodeKind): NodeDefinition {
   return NODES[kind] as unknown as NodeDefinition
 }
 
+// On the canvas and in the log. A call has the color of its function.
+export function nodeColor(node: CanvasNode, context: SummaryContext = NO_CONTEXT): string {
+  if (node.kind === 'functionCall') return `var(--group-${context.functionOf(node.functionId)?.color ?? 'gray'})`
+  if (node.kind === 'function' || node.kind === 'group') return `var(--group-${node.color ?? 'gray'})`
+  return `var(--node-${definitionOf(node.kind).category})`
+}
+
 // A call is named after its function, which only `context` knows.
 export function nodeTitle(node: CanvasNode, context = NO_CONTEXT): string {
   const called = node.kind === 'functionCall' ? context.functionOf(node.functionId) : undefined

@@ -7,7 +7,7 @@ import { describe, resultOf, timeOf, tookOf, visibleRows, type LogLine, type Log
 const props = defineProps<{
   lines: LogLine[]
   // Of a node, or nothing when it was deleted.
-  nodeOf: (id: string) => { title: string, icon: string } | undefined
+  nodeOf: (id: string) => { title: string, icon: string, color: string } | undefined
   // What is behind a line, for when it's hovered.
   detailsOf: (number: number) => Promise<LogDetails | null>
   isAvailable: boolean
@@ -74,7 +74,8 @@ function lookOf({ line, isOpen, inside }: LogRow) {
     node,
     title: line.node && !node ? 'Deleted node' : node?.title,
     color: COLORS[isOpen === false ? inside ?? line.level : line.level],
-    icon: iconOf(line, node?.icon)
+    icon: iconOf(line, node?.icon),
+    iconColor: iconColorOf(line, node?.color)
   }
 }
 
@@ -87,6 +88,12 @@ function iconOf({ kind, level }: LogLine, icon?: string) {
   if (kind === 'start') return 'i-lucide-play'
   if (kind === 'end') return 'i-lucide-check'
   return icon ?? (kind === 'space' ? 'i-lucide-power' : 'i-lucide-circle-dashed')
+}
+
+// Only the icon has the color of its node. Without one, it has the color of the text.
+function iconColorOf({ kind, level }: LogLine, color?: string) {
+  if (level !== 'info') return
+  return kind === 'start' || kind === 'end' ? 'var(--ui-success)' : color
 }
 
 const COLORS = { info: 'text-muted', warning: 'text-warning', error: 'text-error' }
@@ -116,7 +123,8 @@ watch(isOpen, () => {
 
 // Hovering. The lines don't move while one is shown, and follow again after that.
 
-const DELAY = { show: 300, next: 60, hide: 250 }
+// Before it goes away, so the mouse can reach it.
+const HIDE_DELAY = 250
 const hoveredRow = computed(() => {
   const { number } = hovered.value ?? {}
   if (number === undefined) return
@@ -163,7 +171,8 @@ function onHover({ clientX: x, clientY: y, buttons, pointerType }: PointerEvent)
   if ((x === pointer.x && y === pointer.y) || buttons || pointerType === 'touch') return
   pointer = { x, y }
   if (x - list.value!.getBoundingClientRect().left > list.value!.clientWidth) return leave()
-  wait(hovered.value ? DELAY.next : DELAY.show, showAtPointer)
+  clearTimeout(timer)
+  showAtPointer()
 }
 // Without going back to the end, since something else scrolls it.
 function drop() {
@@ -175,7 +184,7 @@ watch(lastNumber, () => {
   if (hovered.value) void nextTick(onScroll)
 })
 const stay = () => clearTimeout(timer)
-const leave = () => wait(DELAY.hide, hide)
+const leave = () => wait(HIDE_DELAY, hide)
 
 function goToLine(number: number) {
   const index = visible.value.findLastIndex(({ line }) => line.number <= number)
@@ -307,7 +316,7 @@ const copyAll = () => copy(visibleRows(props.lines, () => false)
         :style="{ height: `${virtualizer.getTotalSize()}px` }"
       >
         <div
-          v-for="{ line, took, key, start, node, title, isOpen: isCallOpen, color, icon } in rows"
+          v-for="{ line, took, key, start, node, title, isOpen: isCallOpen, color, icon, iconColor } in rows"
           :key="String(key)"
           class="absolute inset-x-0 top-0 flex items-center gap-1.5 px-2 text-xs"
           :class="[color, { 'cursor-pointer hover:bg-elevated': node, 'border-b border-default': line.kind === 'end', 'bg-elevated': hovered?.number === line.number, 'bg-accented': marked === line.number }]"
@@ -348,6 +357,7 @@ const copyAll = () => copy(visibleRows(props.lines, () => false)
           <UIcon
             :name="icon"
             class="size-3.5 shrink-0"
+            :style="{ color: iconColor }"
           />
           <span
             v-if="title"

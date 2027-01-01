@@ -1,15 +1,14 @@
 <script setup lang="ts">
 import { NodeResizer, type NodeProps } from '@xyflow/vue'
 import type { FlowNode } from '~/composables/use-canvas'
-import { isBox } from '~/lib/editor/groups'
-import { definitionOf, nodeTitle } from '~/lib/nodes/registry'
+import { definitionOf, nodeColor, nodeTitle } from '~/lib/nodes/registry'
 
 // The box of a group or a function. Its nodes aren't part of it: they only lie on top. SpaceCanvas gives it its size.
 const props = defineProps<NodeProps<FlowNode>>()
 const canvas = useCanvas()
 
 const node = computed(() => props.data.node)
-const color = computed(() => isBox(node.value) && node.value.color ? `var(--group-${node.value.color})` : 'var(--group-gray)')
+const color = computed(() => nodeColor(node.value))
 const isTarget = computed(() => canvas.joiningId.value === node.value.id)
 const side = computed(() => props.dragging ? null : canvas.actionsSide(node.value.id))
 const editing = computed(() => canvas.editingId.value === node.value.id)
