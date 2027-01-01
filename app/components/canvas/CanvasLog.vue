@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useVirtualizer } from '@tanstack/vue-virtual'
-import { describe, resultOf, timeOf, type LogLine } from '~/lib/run-log'
+import { describe, resultOf, timeOf, visibleRows, type LogLine } from '~/lib/run-log'
 
 // What the space did, at the right of the canvas. Only the rows in view are on the page, so its length doesn't matter.
 const props = defineProps<{
@@ -16,14 +16,38 @@ const isOpen = defineModel<boolean>('open', { required: true })
 // Every row has the same height, so none has to be measured.
 const ROW = 24
 
+// Calls of functions. Closing all of them also counts for the ones that come later.
+const closesAll = ref(false)
+const others = shallowRef<ReadonlySet<number>>(new Set())
+const visible = computed(() => {
+  // Read once, since there can be thousands of calls.
+  const [all, except] = [closesAll.value, others.value]
+  return visibleRows(props.lines, number => all !== except.has(number))
+})
+
+function toggleAll() {
+  closesAll.value = !closesAll.value
+  others.value = new Set()
+}
+// The call stays where it is, under the mouse.
+async function toggle(number: number, start: number) {
+  const { scrollTop } = list.value!
+  const changed = new Set(others.value)
+  if (!changed.delete(number)) changed.add(number)
+  others.value = changed
+  await nextTick()
+  const index = visible.value.findIndex(({ line }) => line.number === number)
+  list.value!.scrollTop = scrollTop + index * ROW - start
+}
+
 const list = useTemplateRef<HTMLElement>('list')
 const virtualizer = useVirtualizer(computed(() => {
-  const { lines } = props
+  const shown = visible.value
   return {
-    count: lines.length,
+    count: shown.length,
     getScrollElement: () => list.value,
     estimateSize: () => ROW,
-    getItemKey: (index: number) => lines[index]?.number ?? index,
+    getItemKey: (index: number) => shown[index]?.line.number ?? index,
     overscan: 10,
     anchorTo: 'end' as const,
     followOnAppend: true,
@@ -32,12 +56,16 @@ const virtualizer = useVirtualizer(computed(() => {
 }))
 
 const rows = computed(() => virtualizer.value.getVirtualItems().flatMap(({ index, key, start }) => {
-  const line = props.lines[index]
-  if (!line) return []
+  const row = visible.value[index]
+  if (!row) return []
+  const { line, isOpen, inside } = row
   const node = line.node ? props.nodeOf(line.node) : undefined
   const title = line.node && !node ? 'Deleted node' : node?.title
-  return [{ line, key, start, node, title, icon: iconOf(line, node?.icon) }]
+  return [{ line, key, start, node, title, isOpen, color: COLORS[isOpen === false ? inside ?? line.level : line.level], icon: iconOf(line, node?.icon) }]
 }))
+
+// More would leave no room for the text.
+const MAX_LEVELS = 12
 
 function iconOf({ kind, level }: LogLine, icon?: string) {
   if (level === 'error') return 'i-lucide-circle-x'
@@ -69,8 +97,22 @@ useResizeObserver(list, () => {
 })
 watch(isOpen, () => isAtEnd.value = true)
 
+// The width, which is changed at the left edge.
+const WIDTH = { start: 320, min: 240, share: 0.6 }
+const savedWidth = useLocalStorage('rout:log-width', WIDTH.start)
+const { width: windowWidth } = useWindowSize()
+const width = computed(() => Math.max(WIDTH.min, Math.min(savedWidth.value, windowWidth.value * WIDTH.share)))
+let resizing: { x: number, width: number } | null = null
+function onResizeStart(event: PointerEvent) {
+  (event.currentTarget as Element).setPointerCapture(event.pointerId)
+  resizing = { x: event.clientX, width: width.value }
+}
+function onResize(event: PointerEvent) {
+  if (resizing) savedWidth.value = Math.round(Math.max(WIDTH.min, Math.min(resizing.width + resizing.x - event.clientX, windowWidth.value * WIDTH.share)))
+}
+
 const { copy, copied } = useClipboard({ legacy: true })
-const copyAll = () => copy(props.lines.map(line => describe(line, line.node ? props.nodeOf(line.node)?.title : undefined)).join('\n'))
+const copyAll = () => copy(props.lines.map(line => describe(line, line.node ? props.nodeOf(line.node)?.title : undefined, true)).join('\n'))
 </script>
 
 <template>
@@ -91,13 +133,34 @@ const copyAll = () => copy(props.lines.map(line => describe(line, line.node ? pr
 
   <aside
     v-else
-    class="relative flex w-80 shrink-0 flex-col border-s border-default bg-default"
+    class="relative flex shrink-0 flex-col border-s border-default bg-default"
+    :style="{ width: `${width}px` }"
     aria-label="Log"
   >
+    <div
+      class="absolute inset-y-0 -left-1 z-10 w-2 cursor-ew-resize touch-none hover:bg-accented/60"
+      title="Drag to resize. Double-click for the normal width"
+      data-log-resize
+      @pointerdown.prevent="onResizeStart"
+      @pointermove="onResize"
+      @pointerup="resizing = null"
+      @pointercancel="resizing = null"
+      @dblclick="savedWidth = WIDTH.start"
+    />
     <header class="flex items-center gap-0.5 border-b border-default py-1 ps-3 pe-1">
       <h2 class="flex-1 text-sm font-medium">
         Log
       </h2>
+      <UButton
+        :icon="closesAll ? 'i-lucide-unfold-vertical' : 'i-lucide-fold-vertical'"
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        :title="closesAll ? 'Open all function calls' : 'Close all function calls'"
+        :aria-label="closesAll ? 'Open all function calls' : 'Close all function calls'"
+        :disabled="!lines.length"
+        @click="toggleAll"
+      />
       <UButton
         :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'"
         size="xs"
@@ -147,15 +210,41 @@ const copyAll = () => copy(props.lines.map(line => describe(line, line.node ? pr
         :style="{ height: `${virtualizer.getTotalSize()}px` }"
       >
         <div
-          v-for="{ line, key, start, node, title, icon } in rows"
+          v-for="{ line, key, start, node, title, isOpen: isCallOpen, color, icon } in rows"
           :key="String(key)"
           class="absolute inset-x-0 top-0 flex items-center gap-1.5 px-2 text-xs"
-          :class="[COLORS[line.level], { 'cursor-pointer hover:bg-elevated': node, 'border-b border-default': line.kind === 'end' }]"
+          :class="[color, { 'cursor-pointer hover:bg-elevated': node, 'border-b border-default': line.kind === 'end' }]"
           :style="{ height: `${ROW}px`, transform: `translateY(${start}px)` }"
           :title="describe(line, title)"
           @click="node && emit('pick', line.node!)"
         >
           <span class="shrink-0 text-dimmed tabular-nums">{{ timeOf(line.at) }}</span>
+          <!-- A line down from the arrow of each call around it. -->
+          <span
+            v-if="line.depth"
+            class="flex h-full shrink-0"
+          >
+            <span
+              v-for="level in Math.min(line.depth, MAX_LEVELS)"
+              :key="level"
+              class="ms-1.5 w-2 border-s border-accented"
+              data-level
+            />
+          </span>
+          <button
+            v-if="isCallOpen !== undefined"
+            type="button"
+            class="-me-1 size-3.5 shrink-0 cursor-pointer rounded-sm hover:bg-accented"
+            :aria-label="isCallOpen ? 'Close the call' : 'Open the call'"
+            :aria-expanded="isCallOpen"
+            @click.stop="toggle(line.number, start)"
+          >
+            <UIcon
+              name="i-lucide-chevron-right"
+              class="size-3.5 transition-transform"
+              :class="{ 'rotate-90': isCallOpen }"
+            />
+          </button>
           <UIcon
             :name="icon"
             class="size-3.5 shrink-0"
