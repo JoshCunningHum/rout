@@ -197,3 +197,68 @@ describe('screenshots', () => {
     expect(other.nodes.get(pasted!)).not.toHaveProperty('target')
   })
 })
+
+describe('pictures of positions', () => {
+  function setup(screenshots: Screenshot[] = []) {
+    const saveScreenshot = vi.fn().mockResolvedValue(undefined)
+    const deleteScreenshots = vi.fn().mockResolvedValue(undefined)
+    const editor = useSpaceEditor(emptyGraph(), { save: async () => {}, screenshots, saveScreenshot, deleteScreenshots })
+    const id = editor.add('drag', at)
+    const pick = (path: 'from' | 'to', text: string, taken?: Screenshot) =>
+      applyEdit(editor, { type: 'pickPosition', id, path, value: draft(text), screenshot: taken })
+    return { editor, id, node: () => editor.nodes.get(id) as NodeOf<'drag'>, pick, saveScreenshot, deleteScreenshots }
+  }
+
+  it('comes with the position as one step, and another pick replaces or removes it', async () => {
+    const { editor, node, pick, saveScreenshot } = setup()
+    pick('from', '[1, 2]', screenshot('a'))
+    pick('to', '[3, 4]', screenshot('b'))
+    expect(node()).toMatchObject({ from: draft('[1, 2]'), to: draft('[3, 4]'), pictures: { from: 'a', to: 'b' } })
+    pick('to', '[5, 6]', screenshot('c'))
+    pick('from', '[7, 8, \'main\']')
+    expect(node().pictures).toEqual({ to: 'c' })
+    pick('to', '[9, 9]')
+    expect(node()).not.toHaveProperty('pictures')
+
+    editor.undo()
+    editor.undo()
+    expect(node()).toMatchObject({ from: draft('[1, 2]'), pictures: { from: 'a', to: 'c' } })
+    await editor.flush()
+    expect(saveScreenshot.mock.calls.map(([{ id }]) => id)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('stays when another position is typed', () => {
+    const { editor, id, node, pick } = setup()
+    pick('to', '[1, 2]', screenshot('a'))
+    applyEdit(editor, { type: 'field', id, path: 'to', value: draft('[3, 4]'), typing: true })
+    expect(node()).toMatchObject({ to: draft('[3, 4]'), pictures: { to: 'a' } })
+  })
+
+  it('also takes the color for a pixel', () => {
+    const { editor } = setup()
+    const id = editor.add('detectPixel', at)
+    applyEdit(editor, { type: 'pickPosition', id, path: 'at', value: draft('[1, 2]'), color: draft('#ff0000') })
+    expect(editor.nodes.get(id)).toMatchObject({ at: draft('[1, 2]'), color: draft('#ff0000') })
+  })
+
+  it('is only deleted on closing when no node uses it', async () => {
+    const { editor, pick, deleteScreenshots } = setup([screenshot('old')])
+    pick('to', '[1, 2]', screenshot('a'))
+    pick('to', '[1, 2]', screenshot('b'))
+    await editor.close()
+    expect(deleteScreenshots).toHaveBeenCalledWith(['old', 'a'])
+    expect([...editor.screenshots.keys()]).toEqual(['b'])
+  })
+
+  it('goes along with a copy, but not to another space', () => {
+    const { editor, id, pick } = setup()
+    pick('to', '[1, 2]', screenshot('a'))
+    const fragment = editor.copy([id])
+    const [copy] = editor.paste(fragment, at)
+    expect(editor.nodes.get(copy!)).toMatchObject({ pictures: { to: 'a' } })
+    const other = setup().editor
+    const [pasted] = other.paste(fragment, at)
+    expect(other.nodes.get(pasted!)).toMatchObject({ to: draft('[1, 2]') })
+    expect(other.nodes.get(pasted!)).not.toHaveProperty('pictures')
+  })
+})

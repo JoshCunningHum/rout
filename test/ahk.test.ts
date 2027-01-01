@@ -194,6 +194,13 @@ describe('steps', () => {
     expect([...code.matchAll(/this\.p1\.Add\("(.*)"\)/g)].map(match => match[1]).join().split(',').map(Number)).toEqual(points)
   })
 
+  it('never has the picture that a position was picked on', () => {
+    const click = { at: draft('[1, 2]') }
+    const plain = translated([key, ['x', 'click', click]], ['k > x'])
+    expect(translated([key, ['x', 'click', { ...click, pictures: { at: 'shot' } }]], ['k > x'])).toEqual(plain)
+    expect(plain.pictures).toEqual([])
+  })
+
   it('cuts out a picture once', () => {
     const find = { screenshotId: 'shot', target: { left: 0, top: 0, right: 5, bottom: 5 }, region: draft('[0, 0, 9, 9]') }
     const { pictures, needsRoutd } = translated([key, ['x', 'detectImage', find], ['y', 'detectImage', find]], ['k > x', 'x.found > y'])

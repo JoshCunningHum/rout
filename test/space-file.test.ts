@@ -6,7 +6,7 @@ import { migrate } from '~/lib/db/migrate'
 import { mousePaths, screenshots, spaces } from '~/lib/db/schema'
 import { createNode, NODES } from '~/lib/nodes/registry'
 import { draft } from '~/lib/nodes/values'
-import { compareVersions, freeSpaceName, readFile, risksOf, toFile, type SpaceToExport } from '~/lib/spaces/space-file'
+import { compareVersions, freeSpaceName, readFile, risksOf, toFile, withNewIds, type SpaceToExport } from '~/lib/spaces/space-file'
 import { createSqliteStore } from '~/lib/spaces/sqlite-store'
 import { emptyGraph } from '~/lib/spaces/store'
 import type { CanvasNode, NodeKind, SpaceGraph } from '~/types/space'
@@ -69,6 +69,31 @@ describe('writing a file', () => {
     expect(pictures).toEqual([])
     expect(space.graph.nodes[0]).not.toHaveProperty('screenshotId')
     expect(paths).toEqual([])
+  })
+})
+
+describe('pictures of positions', () => {
+  const at = draft('[1, 2]')
+  const whole = { left: 0, top: 0, right: 800, bottom: 600 }
+  const nodes = [
+    node('click', 'one', { at, pictures: { at: 'shot' } }),
+    node('drag', 'two', { from: at, to: at, pictures: { from: 'shot', to: 'gone' } }),
+    node('click', 'empty', { pictures: { at: 'shot' } })
+  ]
+
+  it('are whole and there once, and only for fields that have a position', async () => {
+    const cut = vi.fn(async () => PNG)
+    const { pictures, space } = await toFile(spaceOf({ graph: graphOf(nodes) }), cut)
+    expect(cut.mock.calls).toEqual([['shot', whole]])
+    expect(pictures).toMatchObject([{ id: 'picture-1', width: 800, height: 600 }])
+    expect(space.graph.nodes.map(node => 'pictures' in node ? node.pictures : undefined)).toEqual([{ at: 'picture-1' }, { from: 'picture-1' }, undefined])
+  })
+
+  it('get new ids', async () => {
+    const { graph, pictures } = withNewIds(again(await fileOf({ graph: graphOf(nodes) })))
+    expect(pictures[0]!.id).not.toBe('picture-1')
+    expect(graph.nodes[0]).toMatchObject({ pictures: { at: pictures[0]!.id } })
+    expect(graph.nodes[1]).toMatchObject({ pictures: { from: pictures[0]!.id } })
   })
 })
 
