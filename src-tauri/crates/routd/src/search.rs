@@ -1,4 +1,4 @@
-//! Finding an image or text, once or until it's there.
+//! Finding an image, text or color: once, until it's there, or again and again.
 
 use crate::{
     answer::Answer,
@@ -6,15 +6,17 @@ use crate::{
     pictures::Taken,
 };
 use detect::{
-    Area, Picture, image,
+    Area, Picture, image, pixel,
     text::{self, Memory, Reader},
 };
-use screen::{Rect, Screen};
+use screen::{Rect, Screen, Way};
+use serde::Serialize;
 use std::{
-    path::Path,
-    sync::Mutex,
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, PoisonError},
     thread::sleep,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 use xcap::image::{ImageReader, RgbaImage};
 
@@ -28,24 +30,187 @@ const LONGEST_REST: Duration = Duration::from_millis(250);
 /// While the focus moves from one window to another, none has it for a moment.
 const FOCUS_TIME: Duration = Duration::from_millis(200);
 
+/// How long the list of screens is used again, when the system can say whether it changed and when it can't.
+const SCREENS_TIME: Duration = Duration::from_secs(30);
+const SCREENS_TIME_BLIND: Duration = Duration::from_secs(1);
+/// More pictures than any space looks for. When there are more, all of them are loaded again.
+const MOST_LOADED: usize = 200;
+
 /// What searches share.
 #[derive(Default)]
 pub struct Tools {
     /// Loaded when text is read for the first time.
     reader: Mutex<Option<Reader>>,
+    /// What to look for, by file.
+    loaded: Mutex<HashMap<PathBuf, Loaded>>,
+    screens: Mutex<Option<Known>>,
+}
+
+struct Loaded {
+    changed: SystemTime,
+    size: u64,
+    picture: Arc<Picture>,
+}
+
+struct Known {
+    at: Instant,
+    layout: Option<[i32; 7]>,
+    screens: Arc<Vec<Screen>>,
+}
+
+impl Tools {
+    /// Only read again when the file changed.
+    fn load(&self, file: &Path) -> Result<Arc<Picture>> {
+        let about = std::fs::metadata(file).and_then(|about| Ok((about.modified()?, about.len())));
+        // Opening it says what is wrong.
+        let Ok((changed, size)) = about else {
+            return load(file).map(Arc::new);
+        };
+        let lock = || self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(known) = lock().get(file)
+            && (known.changed, known.size) == (changed, size)
+        {
+            return Ok(Arc::clone(&known.picture));
+        }
+        let picture = Arc::new(load(file)?);
+        let mut loaded = lock();
+        if loaded.len() >= MOST_LOADED {
+            loaded.clear();
+        }
+        let known = Loaded {
+            changed,
+            size,
+            picture: Arc::clone(&picture),
+        };
+        loaded.insert(file.to_path_buf(), known);
+        Ok(picture)
+    }
+
+    /// Asking for the screens takes longer than a small capture, so it's only done again when they can have changed.
+    pub fn screens(&self, ask: impl FnOnce() -> Result<Vec<Screen>>) -> Result<Arc<Vec<Screen>>> {
+        let layout = screen::layout();
+        let most = layout.map_or(SCREENS_TIME_BLIND, |_| SCREENS_TIME);
+        let lock = || self.screens.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(known) = &*lock()
+            && known.layout == layout
+            && known.at.elapsed() < most
+        {
+            return Ok(Arc::clone(&known.screens));
+        }
+        let screens = Arc::new(ask()?);
+        *lock() = Some(Known {
+            at: Instant::now(),
+            layout,
+            screens: Arc::clone(&screens),
+        });
+        Ok(screens)
+    }
+
+    /// After a picture that didn't work.
+    fn forget_screens(&self) {
+        *self.screens.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+}
+
+/// One look at the region of a search.
+#[derive(Clone)]
+pub struct View {
+    pub picture: Picture,
+    /// How far the corner of the picture is from the origin of the region.
+    corner: (i32, i32),
+    /// Nothing for a file.
+    capture: Option<Capture>,
+}
+
+#[derive(Clone)]
+struct Capture {
+    way: Way,
+    took: Duration,
+    /// Why the standard way was used instead.
+    instead: Option<String>,
+}
+
+impl View {
+    /// The same picture gives the same answer.
+    fn shows_the_same(&self, other: &Self) -> bool {
+        self.corner == other.corner && self.picture == other.picture
+    }
 }
 
 /// Where the pictures come from.
 pub trait Eyes {
-    /// The picture of the search's region, and how far its corner is from the origin of that region.
-    fn look(&mut self) -> Result<(Picture, (i32, i32))>;
+    fn look(&mut self) -> Result<View>;
 }
 
 /// How long to rest after a look that took this long: just as long, so that waiting leaves half of the time to others. In a
-/// game every picture is new, and reading text takes a while. `left` is how long the search still goes on.
-fn rest_after(took: Duration, left: Option<Duration>) -> Duration {
-    let rest = took.min(LONGEST_REST).max(PACE.saturating_sub(took));
-    left.map_or(rest, |left| rest.min(left))
+/// game every picture is new, and reading text takes a while. Looks start at least `pace` after each other.
+fn rest_after(took: Duration, pace: Duration) -> Duration {
+    took.min(LONGEST_REST).max(pace.saturating_sub(took))
+}
+
+/// A search that goes on, with what it saw last.
+struct Looker<'a> {
+    goal: Prepared,
+    closest: bool,
+    tools: &'a Tools,
+    memory: Memory,
+    last: Option<View>,
+    answer: Answer,
+    place: Option<Area>,
+}
+
+impl<'a> Looker<'a> {
+    fn new(search: &Search, tools: &'a Tools) -> Result<Self> {
+        Ok(Self {
+            goal: Prepared::new(&search.goal, tools)?,
+            closest: search.closest,
+            tools,
+            memory: Memory::default(),
+            last: None,
+            answer: Answer::found(false),
+            place: None,
+        })
+    }
+
+    fn look(&mut self, eyes: &mut impl Eyes) -> Result<()> {
+        let start = Instant::now();
+        let view = eyes.look()?;
+        let is_known = self
+            .last
+            .as_ref()
+            .is_some_and(|last| last.shows_the_same(&view));
+        if !is_known {
+            self.last = None;
+            let (answer, place) = self.goal.search(
+                &view.picture,
+                view.corner,
+                self.closest,
+                self.tools,
+                &mut self.memory,
+            )?;
+            self.answer = answer.with("ms", start.elapsed().as_millis());
+            self.place = place;
+        }
+        self.last = Some(view);
+        Ok(())
+    }
+
+    fn answer(&self) -> Answer {
+        let answer = self.answer.clone();
+        let Some(capture) = self.last.as_ref().and_then(|view| view.capture.as_ref()) else {
+            return answer;
+        };
+        let way = match (capture.way, &capture.instead) {
+            (Way::Duplication, None) => "duplication",
+            _ => "standard",
+        };
+        let ms = format!("{:.1}", capture.took.as_secs_f64() * 1000.0);
+        let answer = answer.with("capture", way).with("capturems", ms);
+        match &capture.instead {
+            Some(reason) => answer.with("instead", reason),
+            None => answer,
+        }
+    }
 }
 
 /// `is_gone` says whether nobody waits for the answer anymore.
@@ -56,65 +221,102 @@ pub fn run(
     mut is_gone: impl FnMut() -> bool,
 ) -> Result<(Answer, Taken)> {
     let start = Instant::now();
-    let goal = Prepared::new(&search.goal)?;
-    let mut memory = Memory::default();
-    let mut last: Option<(Picture, (i32, i32))> = None;
-    let mut answer = Answer::found(false);
-    let mut place = None;
+    let mut looker = Looker::new(search, tools)?;
     loop {
         let round = Instant::now();
-        let look = eyes.look()?;
-        // The same picture gives the same answer.
-        if last.as_ref() != Some(&look) {
-            let (found, area) = goal.search(&look.0, look.1, tools, &mut memory)?;
-            answer = found.with("ms", round.elapsed().as_millis());
-            place = area;
-            last = Some(look);
-        }
-        let is_found = answer.code == 0;
+        looker.look(eyes)?;
+        let is_found = looker.answer.code == 0;
         let is_over = search.wait.is_some_and(|wait| start.elapsed() >= wait);
-        if (is_found || is_over || is_gone())
-            && let Some((picture, _)) = last
-        {
+        if is_found || is_over || is_gone() {
+            let answer = looker.answer();
+            let Some(View { picture, .. }) = looker.last else {
+                return Err("There is no picture".to_string());
+            };
             let taken = Taken {
                 picture,
-                area: place.filter(|_| is_found),
+                area: looker.place.filter(|_| is_found),
                 targets: if is_found {
                     Vec::new()
                 } else {
-                    goal.into_targets()
+                    looker.goal.into_targets()
                 },
                 at: None,
                 from: None,
             };
             return Ok((answer, taken));
         }
+        let rest = rest_after(round.elapsed(), PACE);
         let left = search.wait.map(|wait| wait.saturating_sub(start.elapsed()));
-        sleep(rest_after(round.elapsed(), left));
+        sleep(left.map_or(rest, |left| rest.min(left)));
     }
+}
+
+/// Looks again and again, at least `every` after the last time. `say` gets the first answer and each one that is different,
+/// and gives whether anyone still listens. A look that fails is an answer too, since the next one can work.
+pub fn watch(
+    search: &Search,
+    every: Duration,
+    tools: &Tools,
+    eyes: &mut impl Eyes,
+    mut is_gone: impl FnMut() -> bool,
+    mut say: impl FnMut(&Answer) -> bool,
+) -> Result<()> {
+    let mut looker = Looker::new(search, tools)?;
+    let mut last: Option<Answer> = None;
+    loop {
+        let round = Instant::now();
+        let answer = match looker.look(eyes) {
+            Ok(()) => looker.answer(),
+            Err(error) => Answer::error(error),
+        };
+        if !last.is_some_and(|last| last.says_the_same(&answer)) && !say(&answer) {
+            return Ok(());
+        }
+        last = Some(answer);
+        let mut left = rest_after(round.elapsed(), every);
+        while !left.is_zero() {
+            if is_gone() {
+                return Ok(());
+            }
+            let part = left.min(LONGEST_REST);
+            sleep(part);
+            left -= part;
+        }
+    }
+}
+
+/// How one of the things to look for did.
+#[derive(Serialize)]
+struct Each {
+    found: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    score: Option<f64>,
+    /// The center, from the origin of the region.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    at: Option<(i32, i32)>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text: Option<String>,
 }
 
 /// A goal with its files loaded and its patterns checked.
 enum Prepared {
-    Image {
-        /// Each with its tolerance.
-        targets: Vec<(Picture, f64)>,
-        closest: bool,
-    },
+    /// Each with its tolerance.
+    Image(Vec<(Arc<Picture>, f64)>),
     /// None is any text.
     Text(Vec<Option<text::Pattern>>),
+    /// Each with its tolerance.
+    Pixel(Vec<([u8; 3], f64)>),
 }
 
 impl Prepared {
-    fn new(goal: &Goal) -> Result<Self> {
+    fn new(goal: &Goal, tools: &Tools) -> Result<Self> {
         Ok(match goal {
-            Goal::Image { images, closest } => Self::Image {
-                targets: images
+            Goal::Image(images) => Self::Image(
+                images
                     .iter()
-                    .map(|wanted| Ok((load(&wanted.file)?, wanted.tolerance)))
+                    .map(|wanted| Ok((tools.load(&wanted.file)?, wanted.tolerance)))
                     .collect::<Result<_>>()?,
-                closest: *closest,
-            },
+            ),
             Goal::Text {
                 patterns,
                 match_case,
@@ -128,26 +330,34 @@ impl Prepared {
                     })
                     .collect::<Result<_>>()?,
             ),
+            Goal::Pixel(colors) => Self::Pixel(
+                colors
+                    .iter()
+                    .map(|color| (color.parts, color.tolerance))
+                    .collect(),
+            ),
         })
     }
 
-    fn into_targets(self) -> Vec<Picture> {
+    fn into_targets(self) -> Vec<Arc<Picture>> {
         match self {
-            Self::Image { targets, .. } => targets.into_iter().map(|(target, _)| target).collect(),
-            Self::Text(_) => Vec::new(),
+            Self::Image(targets) => targets.into_iter().map(|(target, _)| target).collect(),
+            Self::Text(_) | Self::Pixel(_) => Vec::new(),
         }
     }
 
-    /// Everything in the same picture, from first to last. Also gives where it is in the picture.
+    /// Everything in the same picture, from first to last. Also gives where it is in the picture. With `closest`, the answer
+    /// says how all of them did, and has the closest one when none is found.
     fn search(
         &self,
         picture: &Picture,
         corner: (i32, i32),
+        closest: bool,
         tools: &Tools,
         memory: &mut Memory,
     ) -> Result<(Answer, Option<Area>)> {
         match self {
-            Self::Image { targets, closest } => {
+            Self::Image(targets) => {
                 let too_large = targets.iter().position(|(target, _)| {
                     target.width() > picture.width() || target.height() > picture.height()
                 });
@@ -158,40 +368,33 @@ impl Prepared {
                     };
                     return Err(format!("{name} is larger than the region to look in"));
                 }
-                let mut best: Option<(usize, image::Match)> = None;
-                for (index, (target, tolerance)) in targets.iter().enumerate() {
-                    let limit = if *closest { 100.0 } else { *tolerance };
-                    let Some(here) = image::find(picture, target, limit) else {
-                        continue;
+                best_of(targets, corner, closest, |(target, tolerance)| {
+                    let limit = if closest { 100.0 } else { *tolerance };
+                    let here = image::find(picture, target, limit)?;
+                    let area = Area {
+                        left: here.left,
+                        top: here.top,
+                        width: target.width(),
+                        height: target.height(),
                     };
-                    let is_found = here.score >= 100.0 - tolerance;
-                    if is_found
-                        || best
-                            .as_ref()
-                            .is_none_or(|(_, best)| here.score > best.score)
-                    {
-                        best = Some((index, here));
-                    }
-                    if is_found {
-                        break;
-                    }
-                }
-                let Some((index, best)) = best else {
-                    return Ok((Answer::found(false), None));
-                };
-                let (target, tolerance) = &targets[index];
-                let area = Area {
-                    left: best.left,
-                    top: best.top,
-                    width: target.width(),
-                    height: target.height(),
-                };
-                let is_found = best.score >= 100.0 - tolerance;
-                // Rounded down, so that it never looks closer than it is.
-                let score = format!("{:.1}", (best.score * 10.0).floor() / 10.0);
-                let answer = with_place(Answer::found(is_found), area, corner);
-                Ok((answer.with("score", score).with("which", index), Some(area)))
+                    Some((area, here.score, here.score >= 100.0 - tolerance))
+                })
             }
+            Self::Pixel(colors) => best_of(colors, corner, closest, |(color, tolerance)| {
+                let most = pixel::limit(*tolerance);
+                let (left, top, difference) = match pixel::find(picture, *color, most) {
+                    Some(found) => found,
+                    None if closest => pixel::closest(picture, *color),
+                    None => return None,
+                };
+                let area = Area {
+                    left,
+                    top,
+                    width: 1,
+                    height: 1,
+                };
+                Some((area, pixel::score(difference), difference <= most))
+            }),
             Self::Text(patterns) => {
                 let mut reader = tools
                     .reader
@@ -203,13 +406,22 @@ impl Prepared {
                 };
                 let lines = reader.read_again(picture, memory)?;
                 let mut found = None;
+                let mut each = Vec::new();
                 for (index, pattern) in patterns.iter().enumerate() {
                     let here = match pattern {
                         Some(pattern) => text::find(&lines, pattern)?,
                         None => text::all(&lines),
                     };
-                    if let Some(here) = here {
-                        found = Some((index, here));
+                    each.push(Each {
+                        found: here.is_some(),
+                        score: None,
+                        at: here.as_ref().map(|here| center(here.area, corner)),
+                        text: here.as_ref().map(|here| here.text.clone()),
+                    });
+                    if found.is_none() {
+                        found = here.map(|here| (index, here));
+                    }
+                    if found.is_some() && !closest {
                         break;
                     }
                 }
@@ -220,17 +432,74 @@ impl Prepared {
                         .with("which", index),
                     None => Answer::found(false),
                 };
-                Ok((answer.with("text", text::join(&lines)), area))
+                let answer = answer.with("text", text::join(&lines));
+                Ok((with_each(answer, &each, closest)?, area))
             }
         }
     }
 }
 
+/// The first that is found. Otherwise the closest, if `look` gives any: where it is, its score, and whether that is enough.
+fn best_of<Wanted>(
+    wanted: &[Wanted],
+    corner: (i32, i32),
+    closest: bool,
+    look: impl Fn(&Wanted) -> Option<(Area, f64, bool)>,
+) -> Result<(Answer, Option<Area>)> {
+    let mut best: Option<(usize, Area, f64, bool)> = None;
+    let mut each = Vec::new();
+    for (index, one) in wanted.iter().enumerate() {
+        let here = look(one);
+        each.push(Each {
+            found: here.is_some_and(|(_, _, is_found)| is_found),
+            score: here.map(|(_, score, _)| rounded(score)),
+            at: here.map(|(area, _, _)| center(area, corner)),
+            text: None,
+        });
+        if let Some((area, score, is_found)) = here
+            && best.is_none_or(|(_, _, highest, done)| !done && (is_found || score > highest))
+        {
+            best = Some((index, area, score, is_found));
+        }
+        if best.is_some_and(|(_, _, _, is_found)| is_found) && !closest {
+            break;
+        }
+    }
+    let Some((index, area, score, is_found)) = best else {
+        return Ok((with_each(Answer::found(false), &each, closest)?, None));
+    };
+    let answer = with_place(Answer::found(is_found), area, corner)
+        .with("score", format!("{:.1}", rounded(score)))
+        .with("which", index);
+    Ok((with_each(answer, &each, closest)?, Some(area)))
+}
+
+/// Down, so that it never looks closer than it is.
+fn rounded(score: f64) -> f64 {
+    (score * 10.0).floor() / 10.0
+}
+
+fn with_each(answer: Answer, each: &[Each], closest: bool) -> Result<Answer> {
+    if !closest {
+        return Ok(answer);
+    }
+    let each = serde_json::to_string(each).map_err(|error| error.to_string())?;
+    Ok(answer.with("each", each))
+}
+
+fn center(area: Area, corner: (i32, i32)) -> (i32, i32) {
+    (
+        corner.0 + (area.left + area.width / 2) as i32,
+        corner.1 + (area.top + area.height / 2) as i32,
+    )
+}
+
 /// The center, and the size around it.
 fn with_place(answer: Answer, area: Area, corner: (i32, i32)) -> Answer {
+    let (x, y) = center(area, corner);
     answer
-        .with("x", corner.0 + (area.left + area.width / 2) as i32)
-        .with("y", corner.1 + (area.top + area.height / 2) as i32)
+        .with("x", x)
+        .with("y", y)
         .with("width", area.width)
         .with("height", area.height)
 }
@@ -285,8 +554,12 @@ impl File {
 }
 
 impl Eyes for File {
-    fn look(&mut self) -> Result<(Picture, (i32, i32))> {
-        Ok((self.0.clone(), self.1))
+    fn look(&mut self) -> Result<View> {
+        Ok(View {
+            picture: self.0.clone(),
+            corner: self.1,
+            capture: None,
+        })
     }
 }
 
@@ -323,16 +596,18 @@ fn until<Found>(time: Duration, mut attempt: impl FnMut() -> Result<Found>) -> R
     }
 }
 
-/// Looks at the screens as they are now.
-pub struct Live<'a> {
-    pub screens: Vec<Screen>,
+/// Looks at the screens as they are now. `screens` gives all of them, each time again.
+pub struct Live<'a, Screens> {
+    pub screens: Screens,
     pub search: &'a Search,
+    pub tools: &'a Tools,
 }
 
-impl Eyes for Live<'_> {
-    fn look(&mut self) -> Result<(Picture, (i32, i32))> {
+impl<Screens: FnMut() -> Result<Arc<Vec<Screen>>>> Eyes for Live<'_, Screens> {
+    fn look(&mut self) -> Result<View> {
+        let screens = (self.screens)()?;
         let named = |name: &str| {
-            self.screens
+            screens
                 .iter()
                 .find(|screen| screen.name == name)
                 .map(|screen| screen.area)
@@ -346,7 +621,7 @@ impl Eyes for Live<'_> {
             Some(region) => {
                 let origin = match &region.from {
                     // Each time again, since it can move.
-                    Origin::Window => until(FOCUS_TIME, || screen::active_window(&self.screens))?,
+                    Origin::Window => until(FOCUS_TIME, || screen::active_window(&screens))?,
                     Origin::Screen(name) => named(name)?,
                     Origin::Desktop | Origin::Picture => Rect {
                         left: 0,
@@ -358,9 +633,20 @@ impl Eyes for Live<'_> {
                 (origin, region.area.moved(origin.left, origin.top))
             }
         };
-        let area = on_screens(&self.screens, &area)?;
-        let picture = from_image(screen::capture(&self.screens, area)?)?;
-        Ok((picture, (area.left - origin.left, area.top - origin.top)))
+        let area = on_screens(&screens, &area)?;
+        let start = Instant::now();
+        let (picture, instead) = screen::capture_by(self.search.way, &screens, area)
+            .inspect_err(|_| self.tools.forget_screens())?;
+        let capture = Capture {
+            way: self.search.way,
+            took: start.elapsed(),
+            instead,
+        };
+        Ok(View {
+            picture: from_image(picture)?,
+            corner: (area.left - origin.left, area.top - origin.top),
+            capture: Some(capture),
+        })
     }
 }
 
@@ -368,6 +654,7 @@ impl Eyes for Live<'_> {
 mod tests {
     use super::*;
     use crate::command::{Command, parse};
+    use std::sync::LazyLock;
 
     fn run(
         search: &Search,
@@ -378,6 +665,9 @@ mod tests {
         super::run(search, tools, eyes, is_gone).map(|(answer, _)| answer)
     }
 
+    /// For tests that read text, since a program can only load what that needs once.
+    static TOOLS: LazyLock<Tools> = LazyLock::new(Tools::default);
+
     /// Shows pictures one after the other, and stays at the last.
     struct Film {
         pictures: Vec<Picture>,
@@ -385,10 +675,14 @@ mod tests {
     }
 
     impl Eyes for Film {
-        fn look(&mut self) -> Result<(Picture, (i32, i32))> {
+        fn look(&mut self) -> Result<View> {
             let picture = &self.pictures[self.looks.min(self.pictures.len() - 1)];
             self.looks += 1;
-            Ok((picture.clone(), (100, -50)))
+            Ok(View {
+                picture: picture.clone(),
+                corner: (100, -50),
+                capture: None,
+            })
         }
     }
 
@@ -457,18 +751,19 @@ mod tests {
     #[test]
     fn rests_as_long_as_it_looked() {
         let ms = Duration::from_millis;
-        assert_eq!(rest_after(ms(1), None), ms(15));
-        assert_eq!(rest_after(ms(10), None), ms(10));
-        assert_eq!(rest_after(ms(80), None), ms(80));
-        assert_eq!(rest_after(ms(900), None), ms(250));
-        assert_eq!(rest_after(ms(80), Some(ms(5))), ms(5));
+        assert_eq!(rest_after(ms(1), PACE), ms(15));
+        assert_eq!(rest_after(ms(10), PACE), ms(10));
+        assert_eq!(rest_after(ms(80), PACE), ms(80));
+        assert_eq!(rest_after(ms(900), PACE), ms(250));
+        assert_eq!(rest_after(ms(5), ms(100)), ms(95));
+        assert_eq!(rest_after(ms(80), ms(100)), ms(80));
     }
 
     #[test]
     fn a_slow_look_still_ends_on_time() {
         struct Slow(Film);
         impl Eyes for Slow {
-            fn look(&mut self) -> Result<(Picture, (i32, i32))> {
+            fn look(&mut self) -> Result<View> {
                 sleep(Duration::from_millis(40));
                 self.0.look()
             }
@@ -529,7 +824,6 @@ mod tests {
 
     #[test]
     fn finds_the_first_of_several_texts() {
-        let tools = Tools::default();
         let arguments = |patterns: &[&str]| {
             let mut arguments = vec!["read-text".to_string()];
             for pattern in patterns {
@@ -546,7 +840,7 @@ mod tests {
             let Ok(Command::Search(search)) = parse(&arguments(patterns)) else {
                 panic!("{patterns:?}");
             };
-            let answer = run(&search, &tools, &mut film(vec![game()]), || false).unwrap();
+            let answer = run(&search, &TOOLS, &mut film(vec![game()]), || false).unwrap();
             assert!(answer.text().contains(which), "{}", answer.text());
         }
     }
@@ -579,10 +873,140 @@ mod tests {
     }
 
     #[test]
-    fn reads_text_and_finds_a_part_of_it() {
+    fn says_how_each_one_does() {
+        let each = |line: &str| {
+            let answer = run(&search(line), &TOOLS, &mut film(vec![game()]), || false).unwrap();
+            let text = answer.text();
+            let each = text.lines().find_map(|line| line.strip_prefix("each="));
+            let each: Vec<serde_json::Value> = serde_json::from_str(each.unwrap()).unwrap();
+            (answer.code, each)
+        };
+        let (code, images) = each(
+            "find-image --image FIXTURES/other.png --image FIXTURES/button.png --image FIXTURES/button.png --closest",
+        );
+        assert_eq!(code, 0);
+        assert_eq!(images[0]["found"], false);
+        assert!(images[0]["score"].as_f64().unwrap() < 90.0);
+        assert_eq!(images[1]["score"], 100.0);
+        assert_eq!(images[1]["at"], serde_json::json!([360, 60]));
+        assert_eq!(images[2]["found"], true);
+
+        let (code, texts) = each("read-text --text nothing --text HP --closest");
+        assert_eq!((code, &texts[0]["found"]), (0, &false.into()));
+        assert_eq!(texts[1]["text"], "HP");
+    }
+
+    #[test]
+    fn finds_the_first_of_several_colors() {
         let tools = Tools::default();
+        let mut pixels = vec![0; 40 * 20 * 4];
+        pixels[(5 * 40 + 7) * 4..][..3].copy_from_slice(&[255, 136, 0]);
+        let screen = Picture::new(40, 20, pixels).unwrap();
+        let look = |line: &str| {
+            run(
+                &search(line),
+                &tools,
+                &mut film(vec![screen.clone()]),
+                || false,
+            )
+            .unwrap()
+        };
+        let answer = look("find-pixel --color #ffffff --color #ff8800");
+        assert_eq!(answer.code, 0);
+        assert!(
+            answer
+                .text()
+                .starts_with("found=1\nx=107\ny=-45\nwidth=1\nheight=1\nscore=100.0\nwhich=1\n"),
+            "{}",
+            answer.text()
+        );
+        assert_eq!(look("find-pixel --color #ffffff").code, 1);
+        // All of it is this color, and the first one counts.
+        let answer = look("find-pixel --color #000000 --color #ff8800");
+        assert!(answer.text().contains("x=100\ny=-50\n"));
+    }
+
+    #[test]
+    fn says_what_changes_while_it_watches() {
+        let tools = Tools::default();
+        let search = search("find-image --image FIXTURES/button.png --every 1");
+        let mut screen = film(vec![plain(), plain(), game(), game(), plain()]);
+        let mut codes = Vec::new();
+        watch(
+            &search,
+            search.every.unwrap(),
+            &tools,
+            &mut screen,
+            || false,
+            |answer| {
+                codes.push(answer.code);
+                codes.len() < 3
+            },
+        )
+        .unwrap();
+        assert_eq!((codes, screen.looks), (vec![1, 0, 1], 5));
+    }
+
+    #[test]
+    fn goes_on_watching_after_a_failed_look() {
+        struct Blinking(usize);
+        impl Eyes for Blinking {
+            fn look(&mut self) -> Result<View> {
+                self.0 += 1;
+                if self.0 == 2 {
+                    return Err("No window has the focus".to_string());
+                }
+                film(vec![game()]).look()
+            }
+        }
+        let search = search("find-image --image FIXTURES/button.png --every 1");
+        let mut codes = Vec::new();
+        let mut eyes = Blinking(0);
+        let say = |answer: &Answer| {
+            codes.push(answer.code);
+            codes.len() < 3
+        };
+        let every = Duration::from_millis(1);
+        watch(&search, every, &Tools::default(), &mut eyes, || false, say).unwrap();
+        assert_eq!(codes, [0, 2, 0]);
+
+        let mut asked = 0;
+        let gone = || {
+            asked += 1;
+            asked == 3
+        };
+        let mut screen = film(vec![plain()]);
+        let listens = |_: &Answer| true;
+        watch(
+            &search,
+            every,
+            &Tools::default(),
+            &mut screen,
+            gone,
+            listens,
+        )
+        .unwrap();
+        assert_eq!(screen.looks, 3);
+    }
+
+    #[test]
+    fn loads_a_picture_again_when_its_file_changes() {
+        let tools = Tools::default();
+        let file = std::env::temp_dir().join(format!("routd-load-{}.png", std::process::id()));
+        let save = |size: u32| RgbaImage::new(size, 4).save(&file).unwrap();
+        save(8);
+        let first = tools.load(&file).unwrap();
+        assert!(Arc::ptr_eq(&first, &tools.load(&file).unwrap()));
+        save(300);
+        assert_eq!(tools.load(&file).unwrap().width(), 300);
+        std::fs::remove_file(&file).unwrap();
+        assert!(tools.load(&file).is_err());
+    }
+
+    #[test]
+    fn reads_text_and_finds_a_part_of_it() {
         let read =
-            |line: &str| run(&search(line), &tools, &mut film(vec![game()]), || false).unwrap();
+            |line: &str| run(&search(line), &TOOLS, &mut film(vec![game()]), || false).unwrap();
         let answer = read("read-text --text gold:\\s*[\\d,]+");
         assert_eq!(answer.code, 0, "{}", answer.text());
         assert!(
@@ -604,7 +1028,7 @@ mod tests {
         let line = "read-text --in FIXTURES/game.png --region picture:0,55,220,110";
         let search = search(line);
         let mut file = File::new(search.picture.as_ref().unwrap(), &search).unwrap();
-        let answer = run(&search, &Tools::default(), &mut file, || false).unwrap();
+        let answer = run(&search, &TOOLS, &mut file, || false).unwrap();
         assert!(
             answer.text().contains("text=HP 87/100\n"),
             "{}",
@@ -614,7 +1038,6 @@ mod tests {
 
     #[test]
     fn explains_what_is_wrong() {
-        let tools = Tools::default();
         let small = Picture::new(5, 5, vec![0; 100]).unwrap();
         for (line, error) in [
             (
@@ -629,7 +1052,7 @@ mod tests {
         ] {
             let answer = run(
                 &search(line),
-                &tools,
+                &TOOLS,
                 &mut film(vec![small.clone()]),
                 || false,
             );

@@ -1,6 +1,8 @@
 //! The screens and what is on them. Everything is in real pixels. See docs/design/windows-and-screens.md.
 
 #[cfg(windows)]
+mod duplication;
+#[cfg(windows)]
 mod windows;
 
 #[cfg(not(windows))]
@@ -67,6 +69,34 @@ pub struct Screen {
 unsafe impl Send for Screen {}
 #[cfg(windows)]
 unsafe impl Sync for Screen {}
+
+/// Changes when screens are added, removed, moved or get another size. Nothing when the system has no quick way to know.
+#[cfg(windows)]
+pub fn layout() -> Option<[i32; 7]> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetSystemMetrics, SM_CMONITORS, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN,
+        SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    };
+    // SAFETY: It takes a number and gives one.
+    Some(
+        [
+            SM_CMONITORS,
+            SM_CXSCREEN,
+            SM_CYSCREEN,
+            SM_XVIRTUALSCREEN,
+            SM_YVIRTUALSCREEN,
+            SM_CXVIRTUALSCREEN,
+            SM_CYVIRTUALSCREEN,
+        ]
+        .map(|number| unsafe { GetSystemMetrics(number) }),
+    )
+}
+
+/// The same.
+#[cfg(not(windows))]
+pub fn layout() -> Option<[i32; 7]> {
+    None
+}
 
 /// Every screen. On macOS, names are only known on the main thread.
 pub fn screens() -> Result<Vec<Screen>> {
@@ -188,8 +218,48 @@ pub fn active_window(screens: &[Screen]) -> Result<Rect> {
     ))
 }
 
+/// How a picture of the screen is taken.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Way {
+    /// However the system does it. On Windows, GDI copies the part from the screen.
+    #[default]
+    Standard,
+    /// From the picture that Windows keeps on the graphics card. Only on Windows.
+    Duplication,
+}
+
+/// The same as `capture`, in one of several ways. When that one doesn't work, it also says why the standard one was used.
+pub fn capture_by(way: Way, screens: &[Screen], area: Rect) -> Result<(RgbaImage, Option<String>)> {
+    if way == Way::Standard {
+        return capture(screens, area).map(|picture| (picture, None));
+    }
+    match parts_by(screens, area, duplicated) {
+        Ok(picture) => Ok((picture, None)),
+        Err(reason) => capture(screens, area).map(|picture| (picture, Some(reason))),
+    }
+}
+
+#[cfg(windows)]
+fn duplicated(screen: &Screen, part: Rect) -> Result<RgbaImage> {
+    duplication::capture(screen.area, part)
+}
+
+#[cfg(not(windows))]
+fn duplicated(_: &Screen, _: Rect) -> Result<RgbaImage> {
+    Err("Only Windows has it".to_string())
+}
+
 /// What is on this part of the desktop now. Black where there is no screen.
 pub fn capture(screens: &[Screen], area: Rect) -> Result<RgbaImage> {
+    parts_by(screens, area, Screen::capture)
+}
+
+/// `take` gives the picture of a part that is entirely on one screen.
+fn parts_by(
+    screens: &[Screen],
+    area: Rect,
+    take: impl Fn(&Screen, Rect) -> Result<RgbaImage>,
+) -> Result<RgbaImage> {
     let parts: Vec<_> = screens
         .iter()
         .filter_map(|screen| Some((screen, screen.area.shared(&area)?)))
@@ -197,7 +267,7 @@ pub fn capture(screens: &[Screen], area: Rect) -> Result<RgbaImage> {
     if let [(screen, part)] = parts[..]
         && part == area
     {
-        return screen.capture(part);
+        return take(screen, part);
     }
     if parts.is_empty() {
         return Err("The region isn't on any screen".to_string());
@@ -206,7 +276,7 @@ pub fn capture(screens: &[Screen], area: Rect) -> Result<RgbaImage> {
     for (screen, part) in parts {
         xcap::image::imageops::replace(
             &mut picture,
-            &screen.capture(part)?,
+            &take(screen, part)?,
             i64::from(part.left) - i64::from(area.left),
             i64::from(part.top) - i64::from(area.top),
         );

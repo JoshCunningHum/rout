@@ -10,6 +10,7 @@ use interprocess::local_socket::{Stream, prelude::*};
 use screen::Screen;
 use serde::Serialize;
 use std::{
+    cell::RefCell,
     io::Write,
     process::exit,
     sync::{
@@ -116,7 +117,13 @@ fn handle(mut stream: Stream, events: &Sender<Event>, tools: &Tools, spaces: &Ar
             Ok(Answer::done())
         }
         Ok(Command::Resume) => spaces.resume().map(|()| Answer::done()),
-        Ok(Command::Search(search)) => find(&search, &mut stream, events, tools, spaces),
+        Ok(Command::Search(search)) => match search.every {
+            Some(every) => match keep_looking(&search, every, &mut stream, plain, events, tools) {
+                Ok(()) => return,
+                Err(error) => Err(error),
+            },
+            None => find(&search, &mut stream, events, tools, spaces),
+        },
         Err(error) => Err(error),
     };
     // It fails when nobody waits for it anymore.
@@ -195,20 +202,52 @@ fn find(
             .map(|(answer, _)| answer);
     }
     screen::check_permission()?;
-    let (reply, screens) = channel();
-    let stopped = |_| "routd is stopping".to_string();
-    events
-        .send(Event::Screens(reply))
-        .map_err(|_| stopped(()))?;
-    let mut live = Live {
-        screens: screens.recv().map_err(|_| stopped(()))??,
-        search,
-    };
-    let (answer, taken) = search::run(search, tools, &mut live, is_gone)?;
+    let (answer, taken) = search::run(search, tools, &mut live(search, events, tools), is_gone)?;
     if let Some((space, flow)) = &search.keep {
         spaces.logs.keep(space, *flow, taken);
     }
     Ok(answer)
+}
+
+fn live<'a>(
+    search: &'a Search,
+    events: &'a Sender<Event>,
+    tools: &'a Tools,
+) -> Live<'a, impl FnMut() -> Result<Arc<Vec<Screen>>>> {
+    Live {
+        screens: move || tools.screens(|| screens(events)),
+        search,
+        tools,
+    }
+}
+
+fn screens(events: &Sender<Event>) -> Result<Vec<Screen>> {
+    let stopped = || "routd is stopping".to_string();
+    let (reply, screens) = channel();
+    events.send(Event::Screens(reply)).map_err(|_| stopped())?;
+    screens.recv().map_err(|_| stopped())?
+}
+
+/// An answer for each change, until nobody listens anymore.
+fn keep_looking(
+    search: &Search,
+    every: Duration,
+    stream: &mut Stream,
+    plain: bool,
+    events: &Sender<Event>,
+    tools: &Tools,
+) -> Result<()> {
+    // Both use it, but never at the same time.
+    let stream = RefCell::new(stream);
+    let is_gone = || pipe::is_closed(*stream.borrow_mut());
+    let say = |answer: &Answer| pipe::send(*stream.borrow_mut(), answer, plain).is_ok();
+    if let Some(file) = &search.picture {
+        let mut file = File::new(file, search)?;
+        return search::watch(search, every, tools, &mut file, is_gone, say);
+    }
+    screen::check_permission()?;
+    let mut eyes = live(search, events, tools);
+    search::watch(search, every, tools, &mut eyes, is_gone, say)
 }
 
 #[cfg(all(test, unix))]
@@ -259,6 +298,20 @@ mod tests {
         let (mut asker, _) = ask(r#"{"arguments":["dance"],"plain":true}"#);
         asker.read_to_string(&mut answer).unwrap();
         assert_eq!(answer, "code=2\nerror=There is no command dance\n\n");
+    }
+
+    #[test]
+    fn says_more_than_once_when_it_keeps_looking() {
+        let (mut asker, handled) = ask(&format!(
+            r#"{{"arguments":["find-image","--image","{TESTS}/button.png","--in","{TESTS}/game.png","--every","10"],"plain":true}}"#
+        ));
+        let mut answer = [0; 32];
+        asker.read_exact(&mut answer).unwrap();
+        assert!(answer.starts_with(b"code=0\nfound=1\nx=260\ny=110\n"));
+        thread::sleep(Duration::from_millis(50));
+        assert!(!handled.is_finished(), "it stopped after the first answer");
+        drop(asker);
+        handled.join().unwrap();
     }
 
     #[test]

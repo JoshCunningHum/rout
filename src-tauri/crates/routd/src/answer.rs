@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 /// What a command prints, one `name=value` per line. AHK has no JSON reader, and this needs none.
-#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Answer {
     /// 0 is found or done, 1 is not found, and 2 means that something went wrong.
     pub code: u8,
@@ -32,6 +32,21 @@ impl Answer {
     pub fn with(mut self, name: &str, value: impl ToString) -> Self {
         self.values.push((name.to_string(), value.to_string()));
         self
+    }
+
+    /// What only says how a look went, which is different each time.
+    const ABOUT_THE_LOOK: [&str; 6] = ["ms", "score", "capture", "capturems", "instead", "each"];
+
+    /// Whether it says the same about the screen.
+    pub fn says_the_same(&self, other: &Self) -> bool {
+        let said = |answer: &Self| {
+            let values = answer.values.iter();
+            values
+                .filter(|(name, _)| !Self::ABOUT_THE_LOOK.contains(&name.as_str()))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        self.code == other.code && said(self) == said(other)
     }
 
     /// For a script that asks through the pipe. The empty line is the end, since none of the others can be empty.

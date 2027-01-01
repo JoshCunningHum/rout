@@ -63,7 +63,7 @@ pub struct Taken {
     /// What was found.
     pub area: Option<Area>,
     /// What to look for again, to say where the closest one is.
-    pub targets: Vec<Picture>,
+    pub targets: Vec<Arc<Picture>>,
     pub at: Option<Point>,
     pub from: Option<Point>,
 }
@@ -449,8 +449,8 @@ mod tests {
             .collect();
         let missed = Taken {
             targets: vec![
-                Picture::new(8, 8, vec![255; 256]).unwrap(),
-                Picture::new(8, 8, target).unwrap(),
+                Arc::new(Picture::new(8, 8, vec![255; 256]).unwrap()),
+                Arc::new(Picture::new(8, 8, target).unwrap()),
             ],
             ..taken(Picture::new(64, 48, pixels).unwrap())
         };

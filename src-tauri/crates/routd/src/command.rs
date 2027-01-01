@@ -1,4 +1,4 @@
-use screen::Rect;
+use screen::{Rect, Way};
 use std::{path::PathBuf, time::Duration};
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -29,6 +29,11 @@ pub struct Search {
     pub region: Option<Region>,
     /// None is forever.
     pub wait: Option<Duration>,
+    /// Keep looking, this long from one look to the next, and say what changed each time.
+    pub every: Option<Duration>,
+    /// Also say how close each thing to look for is, and where.
+    pub closest: bool,
+    pub way: Way,
     /// Look in this picture instead of on the screen.
     pub picture: Option<PathBuf>,
     /// The space and the flow that keep a picture of this for the log.
@@ -38,12 +43,21 @@ pub struct Search {
 #[derive(Debug, PartialEq)]
 pub enum Goal {
     /// The first of these that is there.
-    Image { images: Vec<Wanted>, closest: bool },
+    Image(Vec<Wanted>),
     /// The first of these that is there. An empty one is any text.
     Text {
         patterns: Vec<String>,
         match_case: bool,
     },
+    /// The first of these that is there.
+    Pixel(Vec<Color>),
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Color {
+    /// Red, green and blue.
+    pub parts: [u8; 3],
+    pub tolerance: f64,
 }
 
 #[derive(Debug, PartialEq)]
@@ -72,7 +86,7 @@ struct Options(Vec<(String, Option<String>)>);
 
 impl Options {
     const FLAGS: [&str; 2] = ["--closest", "--match-case"];
-    const AGAIN: [&str; 3] = ["--image", "--tolerance", "--text"];
+    const AGAIN: [&str; 4] = ["--image", "--tolerance", "--text", "--color"];
 
     fn new(arguments: &[String]) -> Result<Self> {
         let mut options: Vec<(String, Option<String>)> = Vec::new();
@@ -103,6 +117,10 @@ impl Options {
 
     fn take_all(&mut self, name: &str) -> Vec<String> {
         std::iter::from_fn(|| self.take(name)).collect()
+    }
+
+    fn has(&self, name: &str) -> bool {
+        self.0.iter().any(|(other, _)| other == name)
     }
 
     fn flag(&mut self, name: &str) -> bool {
@@ -148,10 +166,24 @@ pub fn parse(arguments: &[String]) -> Result<Command> {
             options.finish()?;
             return Ok(Command::Quit);
         }
-        "find-image" => Goal::Image {
-            images: wanted(options.take_all("--image"), options.take_all("--tolerance"))?,
-            closest: options.flag("--closest"),
-        },
+        "find-image" => Goal::Image(
+            with_tolerances(&mut options, "--image")?
+                .into_iter()
+                .map(|(file, tolerance)| Wanted {
+                    file: file.into(),
+                    tolerance,
+                })
+                .collect(),
+        ),
+        "find-pixel" => Goal::Pixel(
+            with_tolerances(&mut options, "--color")?
+                .into_iter()
+                .map(|(color, tolerance)| {
+                    let parts = parse_color(&color).ok_or(format!("{color} isn't a color"))?;
+                    Ok(Color { parts, tolerance })
+                })
+                .collect::<Result<_>>()?,
+        ),
         "read-text" => Goal::Text {
             patterns: match options.take_all("--text") {
                 none if none.is_empty() => vec![String::new()],
@@ -161,8 +193,25 @@ pub fn parse(arguments: &[String]) -> Result<Command> {
         },
         _ => return Err(format!("There is no command {name}")),
     };
+    let every = options
+        .take("--every")
+        .map(|value| match value.parse() {
+            Ok(ms @ 1..) => Ok(Duration::from_millis(ms)),
+            _ => Err(format!("{value} isn't a time between looks")),
+        })
+        .transpose()?;
+    if every.is_some() && options.has("--wait") {
+        return Err("--every and --wait can't be used together".to_string());
+    }
     let search = Search {
         goal,
+        every,
+        closest: options.flag("--closest"),
+        way: match options.take("--capture").as_deref() {
+            None | Some("standard") => Way::Standard,
+            Some("duplication") => Way::Duplication,
+            Some(other) => return Err(format!("There is no way to capture called {other}")),
+        },
         region: options
             .take("--region")
             .map(|region| parse_region(&region))
@@ -196,32 +245,41 @@ pub fn parse(arguments: &[String]) -> Result<Command> {
     Ok(Command::Search(search))
 }
 
-/// Each image with the tolerance that has the same place.
-fn wanted(files: Vec<String>, tolerances: Vec<String>) -> Result<Vec<Wanted>> {
-    if files.is_empty() {
-        return Err("--image is missing".to_string());
+/// Each of these with the tolerance that has the same place.
+fn with_tolerances(options: &mut Options, name: &str) -> Result<Vec<(String, f64)>> {
+    let (values, tolerances) = (options.take_all(name), options.take_all("--tolerance"));
+    if values.is_empty() {
+        return Err(format!("{name} is missing"));
     }
-    if !tolerances.is_empty() && tolerances.len() != files.len() {
-        return Err("Every --image needs its own --tolerance, or none of them".to_string());
+    if !tolerances.is_empty() && tolerances.len() != values.len() {
+        return Err(format!(
+            "Every {name} needs its own --tolerance, or none of them"
+        ));
     }
     let mut tolerances = tolerances.into_iter();
-    files
+    values
         .into_iter()
-        .map(|file| {
+        .map(|value| {
             let tolerance = match tolerances.next() {
-                Some(value) => value
+                Some(tolerance) => tolerance
                     .parse()
                     .ok()
                     .filter(|number| (0.0..=100.0).contains(number))
-                    .ok_or(format!("The tolerance {value} isn't from 0 to 100"))?,
+                    .ok_or(format!("The tolerance {tolerance} isn't from 0 to 100"))?,
                 None => 10.0,
             };
-            Ok(Wanted {
-                file: file.into(),
-                tolerance,
-            })
+            Ok((value, tolerance))
         })
         .collect()
+}
+
+/// `#ff8800`
+fn parse_color(color: &str) -> Option<[u8; 3]> {
+    let digits = color.strip_prefix('#').filter(|digits| {
+        digits.len() == 6 && digits.chars().all(|digit| digit.is_ascii_hexdigit())
+    })?;
+    let [_, red, green, blue] = u32::from_str_radix(digits, 16).ok()?.to_be_bytes();
+    Some([red, green, blue])
 }
 
 /// The name of a screen can have a colon in it, so the numbers are after the last one.
@@ -283,13 +341,13 @@ mod tests {
         assert_eq!(
             search,
             Search {
-                goal: Goal::Image {
-                    images: vec![Wanted {
-                        file: "base.png".into(),
-                        tolerance: 12.5
-                    }],
-                    closest: false
-                },
+                goal: Goal::Image(vec![Wanted {
+                    file: "base.png".into(),
+                    tolerance: 12.5
+                }]),
+                every: None,
+                closest: false,
+                way: Way::Standard,
                 region: Some(Region {
                     from: Origin::Screen("main".to_string()),
                     area: Rect {
@@ -342,6 +400,20 @@ mod tests {
     }
 
     #[test]
+    fn reads_colors_and_how_to_look() {
+        let search = search(
+            "find-pixel --color #ff8800 --tolerance 5 --color #0A0b0c --tolerance 0 --every 100 --capture duplication",
+        );
+        let color = |parts, tolerance| Color { parts, tolerance };
+        assert_eq!(
+            search.goal,
+            Goal::Pixel(vec![color([255, 136, 0], 5.0), color([10, 11, 12], 0.0)])
+        );
+        assert_eq!(search.every, Some(Duration::from_millis(100)));
+        assert_eq!(search.way, Way::Duplication);
+    }
+
+    #[test]
     fn refuses_what_it_does_not_know() {
         for line in [
             "dance",
@@ -352,6 +424,14 @@ mod tests {
             "find-image --image a --tolerance 101",
             "find-image --image a --tolerance NaN",
             "find-image --image a --match-case",
+            "find-pixel",
+            "find-pixel --color red",
+            "find-pixel --color #ff88",
+            "find-pixel --color #ff880é",
+            "find-pixel --color #ff8800 --tolerance 101",
+            "find-image --image a --every 0",
+            "find-image --image a --every 100 --wait 5",
+            "find-image --image a --capture fast",
             "read-text extra",
             "read-text --region window:0,0,0,10",
             "read-text --region nowhere:0,0,10,10",
