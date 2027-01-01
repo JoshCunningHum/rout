@@ -73,7 +73,7 @@ const triggers = translated(programOf([
   ['guard', 'if', rows('$n == 1')], key('one', '<F22>'), log('first'), key('two', '<F22>'), log('second'),
   key('short', '<F13>'), log('shortLog', '\'short\''), key('long', '<F13><F14>'), log('longLog', '\'long\''), key('longer', '<F13><F15><C-F16>'), log('longerLog', '\'longer\''),
   key('ask', '<F17>'), key('both', '<F18><F19>', 2000), log('bothLog', '\'both\''),
-  ['clock', 'if', rows('$n == 5')], ['time', 'triggerTime', { schedule: { ...newSchedule(), every: { amount: 1, unit: 'seconds' } } }], log('timeLog', '\'time\''),
+  ['clock', 'if', rows('$n == 5')], ['time', 'triggerTime', { schedule: { ...newSchedule(), every: { amount: draft('1'), unit: 'seconds' } } }], log('timeLog', '\'time\''),
   key('forever', '<F21>'), log('loop'), ['hold', 'pressKeys', { keys: '<F20>', mode: 'down' }],
   ['repeat', 'loop', { repeat: { kind: 'forever', count: draft('1'), condition: { kind: 'formula', value: draft('true') } } }], ['rest', 'wait', { ms: draft('10') }]
 ], [

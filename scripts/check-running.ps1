@@ -118,6 +118,15 @@ foreach ($search in $find, $text) {
   if ($watch.ElapsedMilliseconds -lt 950) { throw "$($search[0]) only waited $($watch.ElapsedMilliseconds) of 1000 ms" }
 }
 Write-Host 'OK  A search waits until the time is up'
+# Any color is there, and the answers go on until the pipe closes.
+$color = 'find-pixel', '--color', '#808080', '--tolerance', '100', '--region', 'screen:main,0,0,600,200'
+foreach ($way in 'standard', 'duplication') {
+  $answer = Invoke-Pipe ($color + '--capture', $way)
+  if ($answer -notmatch '^code=0\n' -or $answer -notmatch '(?m)^capturems=(.+)$') { throw "No picture by $way`: $answer" }
+  $took = $Matches[1]
+  $instead = if ($answer -match '(?m)^instead=(.+)$') { ", by the standard way: $($Matches[1])" }
+  Write-Host "    A picture by $way takes $took ms$instead"
+}
 $null = & $routd @find
 $started = (Measure-Command { 1..20 | ForEach-Object { $null = & $routd @find } }).TotalMilliseconds / 20
 $asked = (Measure-Command { 1..20 | ForEach-Object { $null = Invoke-Pipe $find } }).TotalMilliseconds / 20

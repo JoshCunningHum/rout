@@ -7,6 +7,15 @@ class SelfTestSafe {
   static IsUnexpected(title) => RoutScreen.MatchesAny(title, [["startsWith", this.unexpected, false]])
 }
 
+; A space that looks at one pixel in the background.
+class SelfTestWatched {
+  static title := "Watched"
+  static color := "#3366cc"
+  static way := ""
+  static IsActive() => true
+  static o1() => RoutTool.Watching(RoutTool.PixelOptions([{ color: this.color, tolerance: 1 }]), RoutTool.Point(RoutPosition(30, 30, "desktop")), this.way, 20)
+}
+
 ; Checks on Windows what the tests on a Mac can't. Built by scripts/build-selftest.ts, which adds the runtime
 ; and the cases. It only types and clicks in its own window, and writes one report to the temporary folder.
 class SelfTest {
@@ -138,6 +147,15 @@ class SelfTest {
     SelfTest.Expect("A time that is over", SelfTest.NewFlow().WaitForTime({ once: "20200101000000" }, -1), false)
     SelfTest.Expect("A time that doesn't come soon enough", SelfTest.NewFlow().WaitForTime({ every: 60000 }, 50), false)
 
+    gap := 40
+    clock := RoutClock({ every: () => gap })
+    gap := 5000
+    Sleep 60
+    SelfTest.Expect("The first interval", clock.IsDue(), true)
+    left := clock.Left()
+    SelfTest.Expect("Another interval counts from the next one: " left, left > 4000 && left <= 5000, true)
+    SelfTest.Expect("The shortest interval", RoutClock({ every: 0 }).Left() >= 9, true)
+
     ; Today's is over, or it would be tomorrow.
     past := FormatTime(DateAdd(A_Now, -2, "Minutes"), "HHmm")
     later := RoutClock({ daily: past, days: "1234567" })
@@ -250,7 +268,6 @@ class SelfTest {
       SelfTest.Expect("The color under the mouse", RoutScreen.PixelColor(center) ~= "^#[\da-f]{6}$", 1)
       SelfTest.Expect("The active window by its title", RoutScreen.IsActive([{ title: ["startsWith", "ROUT self", false] }]), true)
       SelfTest.Expect("Another title", RoutScreen.IsActive([{ title: ["equals", "rout", false] }]), false)
-      SelfTest.Attempt("Pixels", () => SelfTest.Pixels(center))
       SelfTest.Attempt("Focus", () => SelfTest.Focus(box))
     }
     box.Destroy()
@@ -262,24 +279,6 @@ class SelfTest {
       flow.KeysUp([["Shift"]])
       flow.Press([["c"]], 5, 5)
     }
-  }
-
-  static Pixels(center) {
-    flow := SelfTest.NewFlow()
-    color := RoutScreen.PixelColor(center)
-    ; Another one that differs by 3 of 765, which is 0.39 %.
-    near := "#"
-    loop 3 {
-      part := RoutValue.PartOfColor(color, A_Index)
-      near .= Format("{:02x}", part > 0 ? part - 1 : part + 1)
-    }
-    SelfTest.Expect("The same color", RoutValue.Text(RoutScreen.FindPixel(flow, center, color, 0, 0).at), RoutValue.Text(center))
-    SelfTest.Expect("A color that is close", RoutScreen.FindPixel(flow, center, near, 0.4, 0) != "", true)
-    SelfTest.Expect("A color that isn't close enough", RoutScreen.FindPixel(flow, center, near, 0.3, 0), "")
-    from := Rout.Ticks()
-    RoutScreen.FindPixel(flow, center, near, 0, 120)
-    took := Rout.Ticks() - from
-    SelfTest.Expect("Waiting for a color, took " Round(took), took >= 120 && took < 200, true)
   }
 
   static Focus(box) {
@@ -548,6 +547,55 @@ class SelfTest {
     other := RoutPipe.Ask(SelfTest.NewFlow(), ["self-test", "é `"two`"\"])
     SelfTest.Say("Note    Its pipe answered in " Round(Rout.Ticks() - from, 1) " ms")
     SelfTest.Expect("The pipe gives the same answer", other ? other.code " " other.values["error"] : "nothing", answer.code " " answer.values["error"])
+    SelfTest.Attempt("Pixels", () => SelfTest.Pixels())
+  }
+
+  static Pixels() {
+    flow := SelfTest.NewFlow()
+    box := Gui("+AlwaysOnTop -DPIScale -Caption", "rout pixels")
+    box.BackColor := "3366CC"
+    box.Show("x0 y0 w200 h100 NoActivate")
+    Sleep 200
+    point := RoutTool.Point(RoutPosition(30, 30, "desktop")), area := RoutRegion(0, 0, 150, 80, "desktop")
+    wrong := { color: "#00ff00", tolerance: 0 }, near := { color: "#3367cc", tolerance: 1 }
+    try {
+      for way in ["", "duplication"] {
+        name := way = "" ? "Standard" : "Desktop Duplication"
+        found := RoutTool.FindPixel(flow, [wrong, near], point, 500, "", way)
+        SelfTest.Expect(name ": the second color", found ? found.which " " RoutValue.Text(found.at.x) : "nothing", "2 30")
+        SelfTest.Expect(name ": in an area", RoutTool.FindPixel(flow, [near], area, 0, "", way) != "", true)
+        SelfTest.Expect(name ": a color that isn't there", RoutTool.FindPixel(flow, [wrong], area, 0, "", way), "")
+        options := RoutTool.PixelOptions([near])
+        RoutTool.AddPlace(options, area, way)
+        values := RoutTool.Run(flow, options).values
+        SelfTest.Say("Note    " name ": " values.Get("capturems", "?") " ms for a picture" (values.Has("instead") ? ". Not used: " values["instead"] : ""))
+
+        SelfTestWatched.way := way
+        box.BackColor := "3366CC"
+        watch := RoutWatch(SelfTestWatched, "o1")
+        SelfTest.Expect(name ": nothing is known before the first look", watch.Is(0) || watch.Is(1), false)
+        SelfTest.Expect(name ": it sees the color", SelfTest.Sees(watch, 1), true)
+        box.BackColor := "00FF00"
+        SelfTest.Expect(name ": it sees that it's gone", SelfTest.Sees(watch, 0), true)
+        SelfTestWatched.color := "#00ff00"
+        SelfTest.Expect(name ": it looks for another color", SelfTest.Sees(watch, 1), true)
+        SelfTestWatched.color := "#3366cc"
+        watch.Close()
+      }
+    } finally {
+      box.Destroy()
+    }
+  }
+
+  static Sees(watch, which) {
+    deadline := Rout.Ticks() + 3000
+    while Rout.Ticks() < deadline {
+      watch.Tend()
+      if watch.Is(which)
+        return true
+      Sleep 20
+    }
+    return false
   }
 
   static Finish(note := "") {
