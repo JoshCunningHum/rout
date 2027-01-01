@@ -67,8 +67,8 @@ $area + [-5, -5, 5, 5]
   window, like `position(x, y)`.
 - What a list variable starts with has one item per line, written as here: `true`, `5`, `'text'`, `{1, 2}` or `position(40, 80)`. Text needs quotes, and
   nothing in it is calculated.
-- `{ }` is always a list, and never a position or region. `[1, 2, 3]` is also read as a list where nothing asks for a position or region, which
-  older spaces use.
+- `[ ]` is a position or region everywhere, also in a list: `{[1, 2], [3, 4]}` has two positions. Only right after a value it's an index, which can be any
+  formula, such as `$list[length($list) - 1]`. A list is always in `{ }`.
 - The wrong number of values, or a value that isn't a number, is a mistake.
 
 ### Spreading
@@ -170,7 +170,7 @@ flowchart TD
 - Renaming a variable changes `$old` to `$new` in every formula of the space, in the same undo step. That happens when you
   leave the name field, and not with a name that is taken or can't be used. `'$old'` in quotes stays.
 - In the tree, variables have their id instead of their name.
-- `[40, 80]` is a call to `position` where one is needed, and to `list` elsewhere. `{40, 80}` is always one to `list`. `...$pos` in it is a call to `spread`.
+- `[40, 80]` is a call to `position`, and `{40, 80}` one to `list`. `...$pos` in it is a call to `spread`.
 - Each [translator](./pipeline.md#translators) writes the tree in its own language, so nothing depends on AHK's syntax.
 - Text that isn't a valid formula yet is saved too, and the node counts as having an error.
 
