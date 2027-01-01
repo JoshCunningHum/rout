@@ -852,28 +852,37 @@ export function useSpaceEditor(graph: SpaceGraph, {
     const before = state.variables.get(id) ?? owner?.parameters?.find(parameter => parameter.id === id)
     if (!before) return
     const after = { ...before, ...change }
+    const isRenamed = canRename(before, after, owner)
     commit(owner ? 'Edit parameter' : 'Edit variable', [
       owner
-        ? nodeChange(owner, { ...owner, parameters: owner.parameters!.map(parameter => parameter === before ? after : parameter) })
+        ? nodeChange(owner, { ...owner, parameters: owner.parameters!.map(parameter => parameter === before ? after : isRenamed ? renameInFormulas(parameter, before.name, after.name) : parameter) })
         : { target: 'variable', id, before, after },
-      ...renamedFormulas(before, after, owner)
+      ...(isRenamed ? renamedFormulas(before, after, owner) : [])
     ], options)
+  }
+
+  function canRename(before: Variable, after: Variable, owner?: FunctionNode): boolean {
+    const others = [...state.variables.values(), ...(owner ? owner.parameters! : allParameters(state.nodes))]
+    // With two of the same name, nobody knows which one a formula means.
+    const isShared = others.some(other => other.id !== before.id && other.name === before.name)
+    return before.name !== after.name && !isShared && !variableProblems(after, others).name
   }
 
   // A parameter is only known directly in its function.
   function renamedFormulas(before: Variable, after: Variable, owner?: FunctionNode): Change[] {
-    const others = [...state.variables.values(), ...(owner ? owner.parameters! : allParameters(state.nodes))]
-    // With two of the same name, nobody knows which one a formula means.
-    const isShared = others.some(other => other.id !== before.id && other.name === before.name)
-    if (before.name === after.name || isShared || variableProblems(after, others).name) return []
-
     const nodes = [...state.nodes.values()].flatMap((node): Change[] => {
       if (owner && functionAround(node.id, state.nodes) !== owner.id) return []
       const renamed = renameInFormulas(node, before.name, after.name)
       return renamed === node ? [] : [{ target: 'node', id: node.id, before: node, after: renamed }]
     })
-    const overrides = owner ? state.overrides : renameInFormulas(state.overrides, before.name, after.name)
-    return overrides === state.overrides ? nodes : [...nodes, { target: 'overrides', id: 'overrides', before: state.overrides, after: overrides }]
+    if (owner) return nodes
+    // What a dictionary starts with can have others in it.
+    const variables = [...state.variables.values()].flatMap((variable): Change[] => {
+      const renamed = renameInFormulas(variable, before.name, after.name)
+      return renamed === variable || variable.id === before.id ? [] : [{ target: 'variable', id: variable.id, before: variable, after: renamed }]
+    })
+    const overrides = renameInFormulas(state.overrides, before.name, after.name)
+    return overrides === state.overrides ? [...nodes, ...variables] : [...nodes, ...variables, { target: 'overrides', id: 'overrides', before: state.overrides, after: overrides }]
   }
 
   function removeVariable(id: string) {

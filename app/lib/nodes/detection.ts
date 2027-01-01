@@ -57,7 +57,7 @@ export function placeVariables(shot: Shot, variables: readonly ReadVariable[], c
     const color = PLACE_COLORS[index % PLACE_COLORS.length]!
     const isStarting = !!variable.isParameter
     if (!isStarting && !hasCurrent(variable, current)) return { id, name, color }
-    const { type, numbers, from } = valueOf(variable, current) as Vector
+    const { type, numbers, from } = valueOf(variable, current, variables) as Vector
     const [left, top, right, bottom] = (type === 'position' ? [...numbers, ...numbers] : numbers) as [number, number, number, number]
     const origin = originOn(shot, from === 'window' ? '' : from)
     const box = origin && shiftBox({ left, top, right, bottom }, origin)
@@ -151,7 +151,7 @@ export function usedValues(node: DetectionNode, variables: readonly ReadVariable
   }).flatMap(value => value.kind === 'variable' ? [value.variableId] : []))
   const used = variables.filter(({ id }) => ids.has(id))
   const say = (title: string, some: Variable[]) =>
-    some.length ? [`${title}: ${some.map(variable => `$${variable.name} is ${textOf(valueOf(variable, current ?? {})).slice(0, 80)}`).join(', ')}`] : []
+    some.length ? [`${title}: ${some.map(variable => `$${variable.name} is ${textOf(valueOf(variable, current ?? {}, variables)).slice(0, 80)}`).join(', ')}`] : []
   if (!current) return say('With starting values, since the space isn\'t running', used)
   return [
     ...say('With the values it has now', used.filter(variable => hasCurrent(variable, current))),

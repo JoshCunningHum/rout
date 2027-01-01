@@ -85,6 +85,11 @@ class RoutLive {
         for item in value
           items .= (A_Index > 1 ? "," : "") RoutLive.Json(item)
         return "[" items "]"
+      case "dictionary":
+        entries := ""
+        for key, item in value
+          entries .= (A_Index > 1 ? "," : "") "[" RoutLive.Json(key) "," RoutLive.Json(item) "]"
+        return '{"type":"dictionary","entries":[' entries "]}"
       default:
         return '{"type":"' RoutValue.TypeOf(value) '","numbers":' RoutLive.Json(value.numbers) ',"from":' RoutLive.Json(value.from) "}"
     }

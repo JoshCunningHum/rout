@@ -11,15 +11,22 @@ export type Expression = Span & (
   | { kind: 'list', items: Expression[], inBraces: boolean }
   // `...value`, only directly in a list.
   | { kind: 'spread', value: Expression }
+  // `{'hp': 50}`. Each item is a pair or a spread. `{}` and `{...$value}` are a list here, since only the check knows better.
+  | { kind: 'dictionary', items: Expression[] }
+  | { kind: 'pair', key: Expression, value: Expression }
   | { kind: 'variable', name: string }
   | { kind: 'call', name: string, args: Expression[] }
   | { kind: 'unary', operator: string, operand: Expression }
   | { kind: 'binary', operator: string, left: Expression, right: Expression }
-  | { kind: 'index', list: Expression, index: Expression }
+  // `$stats.hp` is the same as `$stats['hp']`.
+  | { kind: 'index', list: Expression, index: Expression, isDot?: boolean }
 )
 
 // A position or region.
 export const isNumbers = (expression: Expression): expression is Expression & { kind: 'list', inBraces: false } => expression.kind === 'list' && !expression.inBraces
+// `{}`, or only `...` in it: a list or a dictionary.
+export const isOpen = (expression: Expression): expression is Expression & { kind: 'list' } =>
+  expression.kind === 'list' && expression.inBraces && expression.items.every(({ kind }) => kind === 'spread')
 
 export class FormulaError extends Error {
   constructor(message: string, readonly span: Span) {
@@ -41,7 +48,7 @@ const TOKENS: [TokenKind, RegExp][] = [
   ['color', /#[\da-f]{6}\b/iy],
   ['variable', /\$[a-z_]\w*/iy],
   ['word', /[a-z_]\w*/iy],
-  ['symbol', /\.\.\.|&&|\|\||==|!=|<=|>=|[-+*/%<>!()[\]{},]/y]
+  ['symbol', /\.\.\.|&&|\|\||==|!=|<=|>=|[-+*/%<>!()[\]{},:.]/y]
 ]
 
 // What people type out of habit, and what it should be.
@@ -114,13 +121,19 @@ export function tryParse(text: string): Expression | undefined {
   }
 }
 
-export function parseFormula(text: string): Expression {
+export const parseFormula = (text: string) => parse(text, false)
+
+// `'hp': 50`, as a dictionary with only that in it.
+export const parsePair = (text: string) => parse(text, true)
+
+function parse(text: string, isPair: boolean): Expression {
   const tokens = tokenize(text)
   let position = 0
   let depth = 0
 
   const peek = () => tokens[position]!
   const next = () => tokens[position++]!
+  const isNext = (symbol: string) => peek().kind === 'symbol' && peek().text === symbol
 
   function expect(symbol: string, message: string) {
     if (peek().text !== symbol || peek().kind !== 'symbol') throw new FormulaError(message, peek())
@@ -160,8 +173,15 @@ export function parseFormula(text: string): Expression {
 
   function indexed(): Expression {
     let value = primary()
-    while (peek().kind === 'symbol' && peek().text === '[') {
-      next()
+    while (isNext('[') || isNext('.')) {
+      if (next().text === '.') {
+        const key = next()
+        if (key.kind === 'variable') throw new FormulaError(`Use [${key.text}] for a key that is in a variable`, key)
+        if (key.kind !== 'word') throw new FormulaError('A key goes right after the dot. Use [ ] for one that isn\'t a plain name', key)
+        const index: Expression = { kind: 'literal', type: 'text', value: key.text, start: key.start, end: key.end }
+        value = { kind: 'index', list: value, index, isDot: true, start: value.start, end: key.end }
+        continue
+      }
       const index = binary(0)
       const { end } = expect(']', 'A ] is missing')
       value = { kind: 'index', list: value, index, start: value.start, end }
@@ -170,17 +190,28 @@ export function parseFormula(text: string): Expression {
   }
 
   function item(): Expression {
-    if (peek().kind !== 'symbol' || peek().text !== '...') return binary(0)
+    if (!isNext('...')) return binary(0)
     const { start } = next()
     const value = binary(0)
     return { kind: 'spread', value, start, end: value.end }
+  }
+
+  function pairAfter(key: Expression): Expression {
+    next()
+    const value = binary(0)
+    return { kind: 'pair', key, value, start: key.start, end: value.end }
+  }
+
+  function itemInBraces(): Expression {
+    const first = item()
+    return isNext(':') && first.kind !== 'spread' ? pairAfter(first) : first
   }
 
   function listUntil(symbol: string, read: () => Expression) {
     const items: Expression[] = []
     if (peek().text !== symbol) {
       do items.push(read())
-      while (peek().kind === 'symbol' && peek().text === ',' && next())
+      while (isNext(',') && next())
     }
     return { items, end: expect(symbol, `A ${symbol} is missing`).end }
   }
@@ -197,7 +228,7 @@ export function parseFormula(text: string): Expression {
         if (token.text === 'true' || token.text === 'false') {
           return { kind: 'literal', type: 'boolean', value: token.text === 'true', start, end }
         }
-        if (peek().text === '(' && peek().kind === 'symbol') {
+        if (isNext('(')) {
           next()
           const { items, end } = listUntil(')', () => binary(0))
           return { kind: 'call', name: token.text, args: items, start, end }
@@ -212,7 +243,12 @@ export function parseFormula(text: string): Expression {
         }
         if (token.text === '[' || token.text === '{') {
           const inBraces = token.text === '{'
-          const { items, end } = listUntil(inBraces ? '}' : ']', item)
+          const { items, end } = listUntil(inBraces ? '}' : ']', inBraces ? itemInBraces : item)
+          if (items.some(({ kind }) => kind === 'pair')) {
+            const loose = items.find(({ kind }) => kind !== 'pair' && kind !== 'spread')
+            if (loose) throw new FormulaError('This needs a key too, such as \'hp\': 50', loose)
+            return { kind: 'dictionary', items, start, end }
+          }
           return { kind: 'list', items, inBraces, start, end }
         }
     }
@@ -221,7 +257,13 @@ export function parseFormula(text: string): Expression {
     throw new FormulaError(token.kind === 'end' ? 'Something is missing at the end' : `Something is missing before ${token.text}`, token)
   }
 
-  const result = binary(0)
+  let result = binary(0)
+  if (isPair) {
+    if (!isNext(':')) throw new FormulaError('Write it as a key and a value, such as \'hp\': 50', result)
+    const pair = pairAfter(result)
+    if (isNext(',')) throw new FormulaError('Each pair goes on a line of its own, without a comma', peek())
+    result = { kind: 'dictionary', items: [pair], start: pair.start, end: pair.end }
+  }
   const rest = peek()
   if (rest.kind !== 'end') throw new FormulaError(`Something is missing before ${rest.text}, such as && or +`, rest)
   return result

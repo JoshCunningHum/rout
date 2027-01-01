@@ -1,8 +1,9 @@
-import { isSpread, toValue } from '~/lib/analyzer/values'
-import { fromOrigin } from '~/lib/nodes/coordinates'
-import type { LiteralValue, Value, Variable } from '~/types/space'
-import { TYPE_NAMES } from './check'
-import type { FormulaType } from './functions'
+import { isSpread, toValue, valuesIn } from '~/lib/analyzer/values'
+import { fromOrigin, toOrigin } from '~/lib/nodes/coordinates'
+import type { LiteralValue, Value, ValueType, Variable, WorkedVariable } from '~/types/space'
+import { either, TYPE_NAMES } from './check'
+import { LIVE_FUNCTIONS, type FormulaType } from './functions'
+import { FormulaError, parsePair } from './parse'
 
 // Works a formula out in the app, for trying something before the flow runs. It gives the same as `RoutValue` in the
 // scripts (translators/ahk/runtime/values.ahk), and test/formula-cases.ts checks both.
@@ -16,10 +17,16 @@ export interface Vector {
   numbers: number[]
   from: string
 }
+// In the order the keys were added.
+export interface Dictionary {
+  type: 'dictionary'
+  entries: [key: string | number, value: Result][]
+}
 // A color is its text.
-export type Result = number | string | boolean | Vector | Result[]
+export type Result = number | string | boolean | Vector | Dictionary | Result[]
 
-const isVector = (value: Result): value is Vector => typeof value === 'object' && !Array.isArray(value)
+const isDictionary = (value: Result): value is Dictionary => typeof value === 'object' && !Array.isArray(value) && value.type === 'dictionary'
+const isVector = (value: Result): value is Vector => typeof value === 'object' && !Array.isArray(value) && value.type !== 'dictionary'
 
 const isColor = (value: Result) => typeof value === 'string' && /^#[\da-f]{6}$/i.test(value)
 
@@ -31,17 +38,32 @@ function typeOf(value: Result): FormulaType {
 
 export function textOf(value: Result): string {
   if (Array.isArray(value)) return `[${value.map(textOf).join(', ')}]`
+  if (isDictionary(value)) return `{${value.entries.map(([key, item]) => `${key}: ${textOf(item)}`).join(', ')}}`
   return isVector(value) ? `(${value.numbers.join(', ')})` : String(value)
 }
+
+// A key that is there already keeps its place.
+const dictionary = (entries: Dictionary['entries']): Dictionary => ({ type: 'dictionary', entries: [...new Map(entries)] })
 
 // What a variable has.
 export function resultOf(value: LiteralValue): Result {
   if (Array.isArray(value)) return value.map(resultOf)
   if (typeof value !== 'object') return value
+  if ('entries' in value) return dictionary(value.entries.map(([key, item]) => [key, resultOf(item)]))
   const from = fromOrigin(value.origin) || 'window'
   return 'x' in value
     ? { type: 'position', numbers: [value.x, value.y], from }
     : { type: 'region', numbers: [value.left, value.top, value.right, value.bottom], from }
+}
+
+// The other way around, for what a variable starts with.
+export function literalOf(value: Result): LiteralValue {
+  if (Array.isArray(value)) return value.map(literalOf)
+  if (typeof value !== 'object') return value
+  if (isDictionary(value)) return { entries: value.entries.map(([key, item]) => [key, literalOf(item)]) }
+  const origin = toOrigin(value.from === 'window' ? '' : value.from)
+  const [a, b, c, d] = value.numbers as [number, number, number, number]
+  return value.type === 'position' ? { x: a, y: b, origin } : { left: a, top: b, right: c, bottom: d, origin }
 }
 
 // What the variables of a running space have, by id.
@@ -52,24 +74,41 @@ export function hasCurrent({ id, type }: Variable, current: Values): boolean {
   const value = Object.hasOwn(current, id) ? current[id] : undefined
   return value !== undefined && (typeOf(value) === type || (type === 'color' && isColor(value)))
 }
-export const valueOf = (variable: Variable, current: Values): Result =>
-  hasCurrent(variable, current) ? current[variable.id]! : resultOf(variable.initial)
+export const valueOf = (variable: Variable, current: Values, variables: readonly Variable[]): Result =>
+  hasCurrent(variable, current) ? current[variable.id]! : startsOf(variables)(variable)
 
 function fail(message: string): never {
   throw new EvaluateError(message)
 }
 
+const fitsType = (value: Result, type: FormulaType) => type === 'any' || typeOf(value) === type || (type === 'color' && isColor(value))
+
 function need<Type extends Result>(value: Result, type: FormulaType): Type {
-  if (type !== 'any' && typeOf(value) !== type && !(type === 'color' && isColor(value))) fail(`This needs ${TYPE_NAMES[type]}, not ${TYPE_NAMES[typeOf(value)]}`)
+  if (!fitsType(value, type)) fail(`This needs ${TYPE_NAMES[type]}, not ${TYPE_NAMES[typeOf(value)]}`)
   return value as Type
 }
 const numberIn = (value: Result) => need<number>(value, 'number')
 const textIn = (value: Result) => need<string>(value, 'text')
 const listIn = (value: Result) => need<Result[]>(value, 'list')
+const entriesIn = (value: Result) => need<Dictionary>(value, 'dictionary').entries
+
+function keyIn(value: Result): string | number {
+  if (typeof value !== 'string' && typeof value !== 'number') return fail(`A key needs text or a number, not ${TYPE_NAMES[typeOf(value)]}`)
+  return value
+}
+const keyText = (key: string | number) => typeof key === 'string' ? `'${key}'` : String(key)
+
+function valueAt(from: Result, key: string | number): Result {
+  return new Map(entriesIn(from)).get(key) ?? fail(`There is no key ${keyText(key)}`)
+}
 
 function isEqual(a: Result, b: Result): boolean {
   if (typeof a === 'string' && typeof b === 'string') return a.toLowerCase() === b.toLowerCase()
   if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((item, index) => isEqual(item, b[index]!))
+  if (isDictionary(a) && isDictionary(b)) {
+    const others = new Map(b.entries)
+    return a.entries.length === others.size && a.entries.every(([key, item]) => others.has(key) && isEqual(item, others.get(key)!))
+  }
   if (!isVector(a) || !isVector(b)) return a === b
   if (a.type !== b.type) return false
   sameOrigin([a, b])
@@ -135,7 +174,7 @@ const CALLS: Record<string, Call> = {
   min: (a, b) => Math.min(numberIn(a!), numberIn(b!)),
   max: (a, b) => Math.max(numberIn(a!), numberIn(b!)),
   random: (min, max) => randomFrom(numberIn(min!), numberIn(max!)),
-  length: value => Array.isArray(value) ? value.length : textIn(value!).length,
+  length: value => Array.isArray(value) ? value.length : isDictionary(value!) ? value.entries.length : textIn(value!).length,
   upper: text => textIn(text!).toUpperCase(),
   lower: text => textIn(text!).toLowerCase(),
   trim: text => textIn(text!).replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, ''),
@@ -196,6 +235,15 @@ const CALLS: Record<string, Call> = {
   includes: (list, item) => listIn(list!).some(other => isEqual(other, item!)),
   join: (list, separator) => listIn(list!).map(textOf).join(textIn(separator!)),
   split: (text, separator) => textIn(text!).split(textIn(separator!)),
+  set_key: (from, ...changes) => dictionary([
+    ...entriesIn(from!),
+    ...changes.flatMap((value, at): Dictionary['entries'] => at % 2 ? [[keyIn(changes[at - 1]!), value]] : [])
+  ]),
+  remove_key: (from, key) => dictionary(entriesIn(from!).filter(([other]) => other !== keyIn(key!))),
+  has_key: (from, key) => new Map(entriesIn(from!)).has(keyIn(key!)),
+  get_key: (from, key, fallback) => new Map(entriesIn(from!)).get(keyIn(key!)) ?? fallback!,
+  keys: from => entriesIn(from!).map(([key]) => key),
+  values: from => entriesIn(from!).map(([, value]) => value),
   now: () => Date.now(),
   hour: () => new Date().getHours(),
   minute: () => new Date().getMinutes(),
@@ -210,6 +258,12 @@ export function evaluateValue(value: Value, variableOf: (id: string) => Result |
     case 'operation': return operate(value.operator, value.operands, get)
     case 'call': {
       const { function: name, args } = value
+      if (name === 'dictionary') {
+        return dictionary(args.flatMap((arg): Dictionary['entries'] => {
+          const [first, second] = (arg as Extract<Value, { kind: 'call' }>).args as [Value, Value]
+          return isSpread(arg) ? entriesIn(get(first)) : [[keyIn(get(first)), get(second)]]
+        }))
+      }
       if (name === 'list' || args.some(isSpread)) return spread(name, args, get)
       const call = Object.hasOwn(CALLS, name) ? CALLS[name] : undefined
       if (!call) fail(`Only a running flow knows ${name}()`)
@@ -244,6 +298,7 @@ function operate(operator: string, [left, right]: Value[], get: (value: Value) =
   const words = () => [textIn(a).toLowerCase(), textIn(b).toLowerCase()] as const
   switch (operator) {
     case '[]': {
+      if (isDictionary(a)) return valueAt(a, keyIn(b))
       const items = isVector(a) ? a.numbers : listIn(a)
       return items[placeIn(items, numberIn(b))]!
     }
@@ -261,11 +316,85 @@ function operate(operator: string, [left, right]: Value[], get: (value: Value) =
   }
 }
 
+// What the variables start with. Only a dictionary has to be worked out, with what the variables in it start with.
+// It throws an EvaluateError that says which line is wrong.
+
+class CircleError extends EvaluateError {}
+
+export function startsOf(variables: readonly Variable[]): (variable: Variable) => Result {
+  const byId = new Map(variables.map(variable => [variable.id, variable]))
+  const known = new Map<string, Result>()
+  const path: Variable[] = []
+
+  function inside(id: string): Result | undefined {
+    const variable = byId.get(id)
+    if (!variable) return
+    const at = path.findIndex(other => other.id === id)
+    if (at === path.length - 1) throw new CircleError(`$${variable.name} can't be in what it starts with itself`)
+    if (at >= 0) throw new CircleError(`${path.slice(at).map(({ name }) => `$${name}`).join(' and ')} need each other to start`)
+    try {
+      return startOf(variable)
+    } catch (error) {
+      if (!(error instanceof EvaluateError) || error instanceof CircleError) throw error
+      return fail(`$${variable.name} has a mistake in what it starts with`)
+    }
+  }
+
+  function pairIn(line: string, values?: ValueType[]): Dictionary['entries'][number] {
+    const pair = toValue(parsePair(line), variables, 'dictionary', values)
+    const live = [...valuesIn(pair)].find(value => value.kind === 'call' && LIVE_FUNCTIONS.has(value.function))
+    if (live?.kind === 'call') fail(`Only a running flow knows ${live.function}()`)
+    const [[key, value]] = entriesIn(evaluateValue(pair, inside)) as [Dictionary['entries'][number]]
+    if (values?.length && !values.some(type => fitsType(value, type))) fail(`A value needs ${either(values.map(type => TYPE_NAMES[type]))}, not ${TYPE_NAMES[typeOf(value)]}`)
+    return [key, value]
+  }
+
+  function entriesOf(text: string, values?: ValueType[]): Dictionary['entries'] {
+    const entries = new Map<string | number, Result>()
+    for (const [index, line] of text.split('\n').entries()) {
+      if (!line.trim()) continue
+      try {
+        const [key, value] = pairIn(line, values)
+        if (entries.has(key)) fail(`The key ${keyText(key)} is there already`)
+        entries.set(key, value)
+      } catch (error) {
+        // A circle is about the line where it began.
+        if (error instanceof CircleError && path.length > 1) throw error
+        if (error instanceof FormulaError || error instanceof EvaluateError) fail(`Line ${index + 1}: ${error.message}`)
+        throw error
+      }
+    }
+    return [...entries]
+  }
+
+  function startOf(variable: Variable): Result {
+    const { id, initial, values } = variable
+    if (typeof initial !== 'object' || !('kind' in initial)) return resultOf(initial)
+    const before = known.get(id)
+    if (before) return before
+    path.push(variable)
+    try {
+      const result = dictionary(entriesOf(initial.text, values))
+      known.set(id, result)
+      return result
+    } finally {
+      path.pop()
+    }
+  }
+  return startOf
+}
+
+// For a script, which only gets plain values to start with.
+export function workedOut(variables: readonly Variable[], readable = variables): WorkedVariable[] {
+  const startOf = startsOf(readable)
+  return variables.map(variable => ({ ...variable, initial: literalOf(startOf(variable)) }))
+}
+
 // Throws a FormulaError for a mistake in the text, and an EvaluateError for one that these values make.
 export function evaluate(text: string, variables: readonly Variable[], wanted: FormulaType = 'any', current: Values = {}): Result {
   const byId = new Map(variables.map(variable => [variable.id, variable]))
   return need(evaluateValue(toValue(text, variables, wanted), (id) => {
     const variable = byId.get(id)
-    return variable && valueOf(variable, current)
+    return variable && valueOf(variable, current, variables)
   }), wanted)
 }

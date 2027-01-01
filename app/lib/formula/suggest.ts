@@ -1,7 +1,8 @@
+import { typeLabel } from '~/lib/nodes/variables'
 import type { Variable } from '~/types/space'
 import { signature, typedSignature } from './check'
 import { FUNCTIONS } from './functions'
-import { WORD_OPERATORS } from './parse'
+import { parsePair, FormulaError, WORD_OPERATORS, type Expression } from './parse'
 
 export interface FormulaHelp {
   title: string
@@ -57,23 +58,53 @@ export function functionHelp(name: string): FormulaHelp {
   return { title: typedSignature(name), type: result, description, example }
 }
 
+type Suggested = Pick<Variable, 'name' | 'type' | 'values'> & { initial?: Variable['initial'] }
+
+function pairOf(line: string): { key: Expression, value: Expression } | undefined {
+  try {
+    const pair = parsePair(line)
+    return pair.kind === 'dictionary' && pair.items[0]?.kind === 'pair' ? pair.items[0] : undefined
+  } catch (error) {
+    if (error instanceof FormulaError) return
+    throw error
+  }
+}
+
+// The keys a dictionary starts with, as far as they can go after a dot. A flow can add others.
+function keysOf({ initial, values }: Suggested): Suggestion[] {
+  if (typeof initial !== 'object' || !('kind' in initial)) return []
+  return initial.text.split('\n').flatMap((line) => {
+    const pair = pairOf(line)
+    if (pair?.key.kind !== 'literal' || pair.key.type !== 'text' || !/^[a-z_]\w*$/i.test(String(pair.key.value))) return []
+    const key = String(pair.key.value)
+    const type = pair.value.kind === 'literal' ? pair.value.type : values?.length === 1 ? values[0]! : 'any'
+    return { label: key, insert: key, cursor: key.length, type }
+  })
+}
+
 // `$` lists the variables, letters the functions and words such as `contains`. Null inside
-// quotes, or when the word is finished.
-export function suggest(text: string, caret: number, variables: Pick<Variable, 'name' | 'type'>[]): Suggestions | null {
+// quotes, or when the word is finished. After `$stats.`, it lists keys.
+export function suggest(text: string, caret: number, variables: Suggested[]): Suggestions | null {
   const before = text.slice(0, caret)
-  const word = /(?:\$\w*|[a-z_]\w*)$/i.exec(before.replace(/'[^']*'|"[^"]*"/g, quoted => ' '.repeat(quoted.length)))?.[0]
-  if (!word || /['"]/.test(before.replace(/'[^']*'|"[^"]*"/g, '')) || /\w/.test(text[caret] ?? '')) return null
+  const code = before.replace(/'[^']*'|"[^"]*"/g, quoted => ' '.repeat(quoted.length))
+  // Not the dots of `...`.
+  const key = /(?<!\.)\.\s*([a-z_]\w*)?$/i.exec(code)
+  const word = key ? key[1] ?? '' : /(?:\$\w*|[a-z_]\w*)$/i.exec(code)?.[0]
+  if (word === undefined || /['"]/.test(before.replace(/'[^']*'|"[^"]*"/g, '')) || /\w/.test(text[caret] ?? '')) return null
 
   const search = word.replace('$', '').toLowerCase()
-  const items: Suggestion[] = word.startsWith('$')
-    ? variables.map(({ name, type }) => ({ label: `$${name}`, insert: `$${name}`, cursor: name.length + 1, type }))
-    : [...WORDS, ...Object.entries(FUNCTIONS).map(([name, { params, result }]) => ({
-        label: signature(name),
-        insert: `${name}()`,
-        cursor: name.length + (params.length ? 1 : 2),
-        type: result,
-        help: functionHelp(name)
-      }))]
+  const owner = key && /\$(\w+)\s*$/.exec(code.slice(0, key.index))?.[1]
+  const items: Suggestion[] = key
+    ? variables.filter(({ name, type }) => name === owner && type === 'dictionary').flatMap(keysOf)
+    : word.startsWith('$')
+      ? variables.map(({ name, type, values }) => ({ label: `$${name}`, insert: `$${name}`, cursor: name.length + 1, type: typeLabel({ type, values }, type) }))
+      : [...WORDS, ...Object.entries(FUNCTIONS).map(([name, { params, result }]) => ({
+          label: signature(name),
+          insert: `${name}()`,
+          cursor: name.length + (params.length ? 1 : 2),
+          type: result,
+          help: functionHelp(name)
+        }))]
   // Enter should then finish the field, not turn `$low` into `$low_threshold`.
   if (items.some(({ insert }) => insert === word)) return null
   const matches = items

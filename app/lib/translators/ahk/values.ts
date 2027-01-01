@@ -76,10 +76,17 @@ export function literalCode(value: LiteralValue, isInList = false): string {
   if (typeof value === 'boolean') return isInList ? `RoutValue.Truth(${value})` : String(value)
   if (typeof value === 'string') return quoted(value)
   if (Array.isArray(value)) return `[${value.map(item => literalCode(item, true)).join(', ')}]`
+  if ('entries' in value) return `RoutDictionary(${value.entries.flatMap(([key, item]) => [literalCode(key), literalCode(item, true)]).join(', ')})`
   const from = quoted(fromOrigin(value.origin) || 'window')
   return 'x' in value
     ? `RoutPosition(${value.x}, ${value.y}, ${from})`
     : `RoutRegion(${value.left}, ${value.top}, ${value.right}, ${value.bottom}, ${from})`
+}
+
+// What a variable of this type keeps. The types of a dictionary's values are only known for sure in the script.
+export function keptCode(code: string, { type, values }: Pick<Variable, 'type' | 'values'>): string {
+  if (type === 'position' || type === 'region') return `RoutValue.Settled(${code})`
+  return type === 'dictionary' && values?.length ? `RoutValue.NeedValues(${code}, [${values.map(quoted).join(', ')}])` : code
 }
 
 export const matchCode = ({ compare, text, matchCase }: TextMatch) => `["${compare}", ${quoted(text)}, ${matchCase}]`
@@ -95,7 +102,7 @@ export function windowsCode(windows: readonly WindowMatch[]): string {
 // Puts something around the variables and calls of a condition, so the log can say what they were.
 export type Watch = (value: Value, code: string, type: FormulaType) => string
 
-const MAKES = ['list', 'position', 'region']
+const MAKES = ['list', 'dictionary', 'pair', 'position', 'region']
 
 export type Writer = ReturnType<typeof createWriter>
 
@@ -114,7 +121,7 @@ export function createWriter(variables: readonly Variable[], names: ReadonlyMap<
           const one = local.get(value.variableId)
           return one ? typeOf(one.value) : types.get(value.variableId) ?? 'any'
         }
-        case 'call': return value.function === 'list' ? 'list' : FUNCTIONS[value.function]?.result ?? 'any'
+        case 'call': return value.function === 'list' || value.function === 'dictionary' ? value.function : FUNCTIONS[value.function]?.result ?? 'any'
         case 'operation': return typeOfOperation(value.operator, value.operands.map(typeOf))
         default: return 'any'
       }
@@ -165,6 +172,7 @@ export function createWriter(variables: readonly Variable[], names: ReadonlyMap<
         const keys = String(first.value)
         if (splitKeys(keys).length === 1 && !unknownKeys(keys).length) return whole(`RoutInput.IsHeld(${quoted(hotkeyOf(splitKeys(keys)[0]!))})`)
       }
+      if (name === 'dictionary') return dictionaryCode(args)
       if (args.some(isSpread)) return spreadCode(name, args)
       const definition = FUNCTIONS[name]
       const texts = args.map((arg, index) => {
@@ -185,6 +193,24 @@ export function createWriter(variables: readonly Variable[], names: ReadonlyMap<
         else parts.push([write(arg, name === 'list' ? 'any' : 'number').text])
       }
       return whole(`RoutValue.Spread(${[quoted(name), ...parts.map(part => Array.isArray(part) ? `[${part.join(', ')}]` : part)].join(', ')})`)
+    }
+
+    // `{...$stats, 'hp': 50}`: what is between two spreads is a dictionary of its own.
+    function dictionaryCode(args: Value[]): Code {
+      const parts: (string | string[])[] = []
+      for (const arg of args as Extract<Value, { kind: 'call' }>[]) {
+        const last = parts.at(-1)
+        const [first, second] = arg.args as [Value, Value]
+        if (isSpread(arg)) {
+          parts.push(write(first, 'dictionary').text)
+          continue
+        }
+        const pair = [write(first, 'any').text, write(second, 'any').text]
+        if (Array.isArray(last)) last.push(...pair)
+        else parts.push(pair)
+      }
+      const texts = parts.map(part => Array.isArray(part) ? `RoutDictionary(${part.join(', ')})` : part)
+      return whole(texts.length > 1 ? `RoutValue.Merge(${texts.join(', ')})` : texts[0] ?? 'RoutDictionary()')
     }
 
     function binary(operator: string, level: Level, left: Code, right: Code, isChain = true): Code {
@@ -209,7 +235,11 @@ export function createWriter(variables: readonly Variable[], names: ReadonlyMap<
           ? { text: `-${inside(write(left), Level.Whole)}`, level: Level.Unary }
           : whole(`RoutValue.Negate(${write(left).text})`)
       }
-      if (operator === '[]') return whole(`RoutValue.At(${write(left).text}, ${write(right, 'number').text})`)
+      if (operator === '[]') {
+        // Of something unknown, the script finds out whether it has places or keys.
+        const isPlace = ['list', 'position', 'region'].includes(typeOf(left))
+        return whole(`RoutValue.At(${write(left).text}, ${write(right, isPlace ? 'number' : 'any').text})`)
+      }
       if (operator === '==') return equalCode(left, right, matchCase)
       if (operator === '!=') return negated(equalCode(left, right, matchCase))
       if (operator === '%') return whole(`Mod(${write(left, 'number').text}, ${write(right, 'number').text})`)

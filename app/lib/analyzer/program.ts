@@ -1,11 +1,12 @@
 import { functionAround, parametersAround, parametersOf } from '~/lib/editor/functions'
 import { getPath, setPath } from '~/lib/editor/paths'
 import type { TriggerNode } from '~/lib/editor/triggers'
+import { workedOut } from '~/lib/formula/evaluate'
 import { converted, newGroup } from '~/lib/nodes/conditions'
 import { definitionOf, nodeTitle } from '~/lib/nodes/registry'
 import { fieldRule } from '~/lib/nodes/validation'
 import { formulaText } from '~/lib/nodes/values'
-import type { CanvasNode, Condition, FunctionNode, IfNode, SpaceGraph, SpaceOverrides, SwitchNode, Value, Variable, WindowMatch } from '~/types/space'
+import type { CanvasNode, Condition, FunctionNode, IfNode, SpaceGraph, SpaceOverrides, SwitchNode, Value, Variable, WindowMatch, WorkedVariable } from '~/types/space'
 import type { Flow, Port, Reach } from './reach'
 import { fill, startingValue, toCondition, toValue } from './values'
 
@@ -66,9 +67,9 @@ export interface ProgramFunction {
 }
 
 export interface Program {
-  variables: Variable[]
+  variables: WorkedVariable[]
   // Those of every function that is used. Each call has its own values for them.
-  parameters: Variable[]
+  parameters: WorkedVariable[]
   // Every trigger only works while one of these is active.
   onlyIn?: WindowMatch[]
   overrides?: SpaceOverrides
@@ -96,7 +97,8 @@ function withTrees<Node extends CanvasNode>(node: Node, variables: Variable[]): 
         tree = (value as Value[]).map(formulaText).filter(text => text.trim()).map(text => toValue(text, variables, field.wants))
       } else {
         const text = formulaText(value as Value)
-        tree = text.trim() ? toValue(text, variables, fieldRule(node, field, variables)?.type) : undefined
+        const rule = fieldRule(node, field, variables)
+        tree = text.trim() ? toValue(text, variables, rule?.type, rule?.values) : undefined
       }
     }
     result = setPath(result, field.path, tree)
@@ -155,6 +157,7 @@ function guardOf(id: string, flow: Flow, leads: Reach['leads'], readable: (id: s
 // Only for a graph without mistakes in what is reached.
 export function programOf(graph: SpaceGraph, flow: Flow, reach: Reach): Program {
   const { variables } = graph
+  const startingParameters = (node: CanvasNode | undefined) => workedOut(parametersOf(node), [...variables, ...parametersOf(node)])
   const readable = (id: string) => [...variables, ...parametersAround(id, flow.nodes)]
 
   // A call is one step for each input it's entered by.
@@ -191,11 +194,11 @@ export function programOf(graph: SpaceGraph, flow: Flow, reach: Reach): Program 
     let outputs = flow.out(nodeId).map(edge => edge.sourceHandle)
     if (node.kind === 'function' || node.kind === 'functionCall') {
       const called = flow.nodes.get(node.kind === 'function' ? node.id : node.functionId) as FunctionNode
-      const parameters = parametersOf(called)
+      const parameters = startingParameters(called)
       const given = node.kind === 'functionCall' ? node.values : undefined
       const values = parameters.map((parameter) => {
         const text = formulaText(given?.[parameter.id])
-        return [parameter.id, text.trim() ? toValue(text, readable(nodeId), parameter.type) : startingValue(parameter)] as const
+        return [parameter.id, text.trim() ? toValue(text, readable(nodeId), parameter.type, parameter.values) : startingValue(parameter)] as const
       })
       action = { kind: 'call', functionId: called.id, entry: handle, ...(parameters.length && { values: Object.fromEntries(values) }) }
       entered.set(called.id, { ...entered.get(called.id), [handle]: linkTo(flow.next(called.id, handle)) })
@@ -213,7 +216,7 @@ export function programOf(graph: SpaceGraph, flow: Flow, reach: Reach): Program 
   // Nothing calls the function for a trigger inside of it, so the parameters have what they start with. That's known already,
   // and a guard has no flow to ask.
   function entryOf(trigger: TriggerNode): Entry {
-    const parameters = parametersAround(trigger.id, flow.nodes)
+    const parameters = workedOut(parametersAround(trigger.id, flow.nodes), readable(trigger.id))
     const values = new Map(parameters.map(parameter => [parameter.id, startingValue(parameter)]))
     return {
       nodeIds: [trigger.id],
@@ -226,8 +229,8 @@ export function programOf(graph: SpaceGraph, flow: Flow, reach: Reach): Program 
 
   const used = new Set(steps.map(({ functionId }) => functionId))
   return {
-    variables,
-    parameters: [...used].flatMap(id => parametersOf(flow.nodes.get(id ?? ''))),
+    variables: workedOut(variables),
+    parameters: [...used].flatMap(id => startingParameters(flow.nodes.get(id ?? ''))),
     ...(graph.onlyIn && { onlyIn: graph.onlyIn }),
     ...(graph.overrides && {
       overrides: {

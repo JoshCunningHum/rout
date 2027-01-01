@@ -26,7 +26,7 @@ function change(change: Partial<Omit<Variable, 'id'>>, typing = false) {
 
 // The old value rarely makes sense as another type.
 function setType(type: ValueType) {
-  change({ type, initial: emptyValue(type) })
+  change({ type, initial: emptyValue(type), values: undefined })
 }
 
 function setPart(key: string, number: number) {
@@ -67,6 +67,15 @@ function setLines(text: string) {
   wrongLines.value = 'problem' in read ? { text, problem: read.problem } : null
   if ('items' in read) change({ initial: read.items }, true)
 }
+
+// Anything, when none is picked.
+const setValues = (values: ValueType[]) => change({ values: values.length ? VALUE_TYPES.map(({ value }) => value).filter(type => values.includes(type)) : undefined })
+
+// Lines with a mistake in them are kept too, since they can use other variables.
+const entries = computed(() => {
+  const { initial } = props.variable
+  return typeof initial === 'object' && 'kind' in initial ? initial.text : ''
+})
 </script>
 
 <template>
@@ -125,6 +134,17 @@ function setLines(text: string) {
           aria-label="Starts as"
           @edit="change({ initial: $event }, true)"
         />
+        <USelect
+          v-else-if="variable.type === 'dictionary'"
+          multiple
+          :model-value="variable.values ?? []"
+          :items="VALUE_TYPES"
+          placeholder="Any values"
+          size="sm"
+          class="w-full"
+          aria-label="Types of its values"
+          @update:model-value="setValues"
+        />
         <div
           v-else-if="parts.length"
           class="flex items-center justify-between gap-2"
@@ -180,6 +200,17 @@ function setLines(text: string) {
       aria-label="Starts as"
       :aria-invalid="!!wrongLines"
       @edit="setLines"
+    />
+    <DetailsText
+      v-else-if="variable.type === 'dictionary'"
+      :value="entries"
+      multiline
+      code
+      numbered
+      :placeholder="`One key and value per line:\n'hp': 50\n'slot-' + 1: 'sword'`"
+      aria-label="Starts with"
+      :aria-invalid="!!problems.initial"
+      @edit="change({ initial: { kind: 'draft', text: $event } }, true)"
     />
     <p
       v-if="wrongLines?.problem ?? problems.initial"

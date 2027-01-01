@@ -74,12 +74,16 @@ export function writtenValue(value: Value, nameOf: NameOf, shared: readonly Shar
       case 'call': {
         const args = inner.args.map(arg => write(arg)).join(', ')
         if (isSpread(inner)) return `...${args}`
-        if (inner.function === 'list') return `{${args}}`
+        if (inner.function === 'pair') return `${write(inner.args[0]!)}: ${write(inner.args[1]!)}`
+        if (inner.function === 'list' || inner.function === 'dictionary') return `{${args}}`
         const isNumbers = inner.args.some(isSpread) || (inner.function === 'position' && inner.args.length === 2) || (inner.function === 'region' && inner.args.length === 4)
         return isNumbers ? `[${args}]` : `${inner.function}(${args})`
       }
       case 'operation': {
         const { operator, operands: [left, right] } = inner
+        if (operator === '[]' && right?.kind === 'literal' && right.type === 'text' && /^[a-z_]\w*$/i.test(String(right.value))) {
+          return `${write(left!, BINDS_ALL)}.${right.value}`
+        }
         if (operator === '[]') return `${write(left!, BINDS_ALL)}[${write(right!)}]`
         const level = levelOf(inner)
         if (!right) return `${operator}${write(left!, level)}`

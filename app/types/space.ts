@@ -5,7 +5,7 @@ import type { PickBox } from '~/lib/picker/geometry'
 
 // Values. See docs/design/values.md.
 
-export type ValueType = 'text' | 'number' | 'boolean' | 'position' | 'region' | 'color' | 'list'
+export type ValueType = 'text' | 'number' | 'boolean' | 'position' | 'region' | 'color' | 'list' | 'dictionary'
 
 // What a position is measured from. See docs/design/windows-and-screens.md.
 export type Origin
@@ -27,7 +27,12 @@ export interface RegionLiteral {
   origin: Origin
 }
 
-export type LiteralValue = string | number | boolean | PositionLiteral | RegionLiteral | LiteralValue[]
+// In the order they were added. `1` and `'1'` are two keys, which an object can't tell apart.
+export interface DictionaryLiteral {
+  entries: [key: string | number, value: LiteralValue][]
+}
+
+export type LiteralValue = string | number | boolean | PositionLiteral | RegionLiteral | DictionaryLiteral | LiteralValue[]
 
 export type Value
   = | { kind: 'literal', type: ValueType, value: LiteralValue }
@@ -36,12 +41,25 @@ export type Value
     | { kind: 'call', function: string, args: Value[] }
     | { kind: 'condition', condition: Condition }
     // The text as typed. Until there is a formula parser, every formula is saved like this.
-    | { kind: 'draft', text: string }
+    | Draft
+
+export interface Draft {
+  kind: 'draft'
+  text: string
+}
 
 export interface Variable {
   id: string
   name: string
   type: ValueType
+  // A dictionary has its lines here as typed, since they are formulas. See `startsOf` in lib/formula/evaluate.ts.
+  initial: LiteralValue | Draft
+  // What the values of a dictionary can be. Anything when there are none.
+  values?: ValueType[]
+}
+
+// With a dictionary worked out.
+export interface WorkedVariable extends Variable {
   initial: LiteralValue
 }
 

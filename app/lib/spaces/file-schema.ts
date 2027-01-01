@@ -25,7 +25,7 @@ const box = z.object({ left: number, top: number, right: number, bottom: number 
 
 // Values and conditions
 
-const valueType = z.enum(['text', 'number', 'boolean', 'position', 'region', 'color', 'list'])
+const valueType = z.enum(['text', 'number', 'boolean', 'position', 'region', 'color', 'list', 'dictionary'])
 const origin: z.ZodType<Origin> = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('screen'), screenId: text }),
   z.object({ kind: z.literal('window') }),
@@ -35,8 +35,11 @@ const position = point.extend({ origin })
 const region = box.extend({ origin })
 const literal: z.ZodType<LiteralValue> = z.lazy(() => z.union([text, number, z.boolean(), position, region, z.array(literal)]))
 
+// A dictionary, as it was typed.
+const lines = z.object({ kind: z.literal('draft'), text })
+
 const LITERALS: Record<z.infer<typeof valueType>, z.ZodType> = {
-  text, number, position, region, boolean: z.boolean(), color: text, list: z.array(literal)
+  text, number, position, region, boolean: z.boolean(), color: text, list: z.array(literal), dictionary: lines
 }
 
 const value: z.ZodType<Value> = z.lazy(() => z.discriminatedUnion('kind', [
@@ -64,7 +67,7 @@ const condition: z.ZodType<Condition> = z.lazy(() => z.discriminatedUnion('kind'
   z.object({ kind: z.literal('group'), match: z.enum(['all', 'any', 'none']), conditions: z.array(condition) })
 ]))
 
-const variable: z.ZodType<Variable> = z.object({ id, name: text, type: valueType, initial: literal })
+const variable: z.ZodType<Variable> = z.object({ id, name: text, type: valueType, initial: z.union([literal, lines]), values: z.array(valueType).optional() })
   .refine(({ type, initial }) => LITERALS[type].safeParse(initial).success, 'A variable starts with a value of another type')
 
 // Nodes

@@ -42,7 +42,7 @@ export function readDetails({ details, picture, data }: Record<string, string>):
 
 // With where it's measured from, which matters for a place.
 export function shownValue(value: Result): string {
-  if (typeof value !== 'object' || Array.isArray(value)) return textOf(value)
+  if (typeof value !== 'object' || Array.isArray(value) || value.type === 'dictionary') return textOf(value)
   const from = !value.from || value.from === 'window' ? 'in the focused window' : value.from === 'desktop' ? 'on the desktop' : `on the screen ${value.from}`
   return `${textOf(value)} ${from}`
 }

@@ -61,6 +61,8 @@ export interface NodeField {
   step?: number
   // For `formula`: the type it has to give. Any type without it.
   wants?: FormulaType
+  // For a dictionary: what its values have to be.
+  wantsValues?: ValueType[]
   // For `variable`: the type it has to be, also for one created here. Without it, a new one follows the
   // node's value.
   creates?: ValueType
@@ -816,11 +818,12 @@ export const nodeSummary = (node: CanvasNode, context = NO_CONTEXT): string => d
 
 // Of a call, for each parameter of its function.
 export function parameterFields(parameters: readonly Variable[]): NodeField[] {
-  return parameters.map(({ id, name, type, initial }) => ({
+  return parameters.map(({ id, name, type, initial, values }) => ({
     path: `values.${id}`,
     label: name,
     input: type === 'number' ? 'numberFormula' : type === 'position' || type === 'region' || type === 'color' ? type : 'formula',
     wants: type,
+    ...(values && { wantsValues: values }),
     optional: true,
     placeholder: literalText(initial, type)
   }))

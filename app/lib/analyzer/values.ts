@@ -2,7 +2,7 @@ import { tokenAt, type Expression } from '~/lib/formula/parse'
 import { readFormula } from '~/lib/formula/check'
 import type { FormulaType } from '~/lib/formula/functions'
 import { conditionText, formulaText } from '~/lib/nodes/values'
-import type { Condition, Value, Variable } from '~/types/space'
+import type { Condition, Value, ValueType, Variable, WorkedVariable } from '~/types/space'
 
 // Formulas as trees, for the program. The graph keeps them as they were typed. See docs/design/values.md.
 
@@ -10,15 +10,15 @@ type Variables = readonly Variable[]
 
 export const literal = (type: Extract<Value, { kind: 'literal' }>['type'], value: string | number | boolean): Value => ({ kind: 'literal', type, value })
 // What a variable or a parameter starts with.
-export const startingValue = ({ type, initial }: Variable): Value => ({ kind: 'literal', type, value: initial })
+export const startingValue = ({ type, initial }: WorkedVariable): Value => ({ kind: 'literal', type, value: initial })
 export const operation = (operator: string, ...operands: Value[]): Value => ({ kind: 'operation', operator, operands })
 
-// `...value` in a list, position or region.
+// `...value` in a list, dictionary, position or region.
 export const isSpread = (value: Value) => value.kind === 'call' && value.function === 'spread'
 
 // Throws a FormulaError when there is a mistake in it. The analyzer only gets here without any.
-export function toValue(text: string, variables: Variables, wanted: FormulaType = 'any'): Value {
-  const { expression, vectors } = readFormula(text, variables, wanted)
+export function toValue(source: string | Expression, variables: Variables, wanted: FormulaType = 'any', values?: ValueType[]): Value {
+  const { expression, made } = readFormula(source, variables, wanted, values)
   const ids = new Map(variables.map(({ name, id }) => [name, id]))
 
   function visit(inner: Expression): Value {
@@ -27,7 +27,10 @@ export function toValue(text: string, variables: Variables, wanted: FormulaType 
       case 'variable': return { kind: 'variable', variableId: ids.get(inner.name)! }
       case 'call': return { kind: 'call', function: inner.name, args: inner.args.map(visit) }
       // `[40, 80]` is a position and `{40, 80}` a list, so translators never have to guess.
-      case 'list': return { kind: 'call', function: vectors.get(inner) ?? 'list', args: inner.items.map(visit) }
+      case 'list': return { kind: 'call', function: made.get(inner) ?? 'list', args: inner.items.map(visit) }
+      case 'dictionary': return { kind: 'call', function: 'dictionary', args: inner.items.map(visit) }
+      // Only in a dictionary, next to spreads.
+      case 'pair': return { kind: 'call', function: 'pair', args: [visit(inner.key), visit(inner.value)] }
       case 'spread': return { kind: 'call', function: 'spread', args: [visit(inner.value)] }
       case 'index': return operation('[]', visit(inner.list), visit(inner.index))
       case 'unary': return operation(inner.operator, visit(inner.operand))

@@ -9,7 +9,7 @@ import { ACTIONS, placeOf, type ActionContext } from './actions'
 import { createDetails, LONGEST_WRITTEN } from './details'
 import { hotkeyOf, mouseHotkeyOf, scheduleCode } from './keys'
 import { comment, quoted, uniqueNames } from './text'
-import { createWriter, literalCode, matchCode, windowsCode, type Writer } from './values'
+import { createWriter, keptCode, literalCode, matchCode, windowsCode, type Writer } from './values'
 
 // AHK can't read a line that is too long, and a path of ten seconds has 40 000 characters.
 const PATH_PART = 4000
@@ -38,9 +38,8 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
     const parts = Object.entries(values ?? {}).flatMap(([id, value]) => {
       const parameter = parameters.get(id)
       if (!parameter || (!isLive && !used.has(id) && value.kind === 'literal')) return []
-      const { variable: { type }, key } = parameter
-      const code = write.value(value, type)
-      return [`${key}: ${type === 'position' || type === 'region' ? `RoutValue.Settled(${code})` : code}`]
+      const { variable, key } = parameter
+      return [`${key}: ${keptCode(write.value(value, variable.type), variable)}`]
     })
     return parts.length ? `{ ${parts.join(', ')} }` : undefined
   }
@@ -171,7 +170,8 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
   // Script nodes know a variable by its own name.
   const plainNames = uniqueNames(program.variables.map(({ name }) => name), '')
   const varLines = scripts.length
-    ? listOf('vars', 'RoutVars(this, [', program.variables.map(({ type }, index) => `[${[plainNames[index]!, variables[index]!, type].map(quoted).join(', ')}]`), '])')
+    ? listOf('vars', 'RoutVars(this, [', program.variables.map(({ type, values }, index) =>
+        `[${[...[plainNames[index]!, variables[index]!, type].map(quoted), ...(values?.length ? [`[${values.map(quoted).join(', ')}]`] : [])].join(', ')}]`), '])')
     : []
   // As typed, since spaces can matter in a text over several lines.
   const scriptLines = scripts.flatMap((code, index) => ['', `static c${index + 1}(vars) {`, code, '}'])

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { getPath } from '~/lib/editor/paths'
 import { checkFormula, TYPE_NAMES } from '~/lib/formula/check'
+import { EvaluateError, startsOf } from '~/lib/formula/evaluate'
 import type { FormulaType } from '~/lib/formula/functions'
 import { tryParse, type Span } from '~/lib/formula/parse'
 import { tryRegex } from '~/lib/regex'
@@ -17,6 +18,8 @@ type Variables = readonly ReadVariable[]
 
 export interface FormulaRule {
   type: FormulaType
+  // What the values of a dictionary have to be.
+  values?: ValueType[]
   // Only for a plain number. What a formula gives isn't known yet.
   min?: number
   max?: number
@@ -37,7 +40,7 @@ function formulaSchema(variables: Variables, rule: FormulaRule) {
       context.addIssue({ code: 'custom', message, params: { start: span.start, end: span.end } })
 
     if (!text.trim()) return rule.required ? report(rule.required) : undefined
-    const { error } = checkFormula(text, variables, rule.type)
+    const { error } = checkFormula(text, variables, rule.type, rule.values)
     if (error) return report(error.message, error)
     const literal = rule.literal && tryParse(text)
     if (literal?.kind === 'literal' && literal.type === 'text') {
@@ -102,7 +105,7 @@ export function fieldRule(node: CanvasNode, field: NodeField, variables: Variabl
     case 'path': return { type: 'text', required: field.required, literal: field.literal }
     case 'formula': {
       const variable = node.kind === 'setVariable' && variables.find(({ id }) => id === node.variableId)
-      return { type: variable ? variable.type : field.wants ?? 'any', required: field.required, literal: field.literal }
+      return { type: variable ? variable.type : field.wants ?? 'any', values: variable ? variable.values : field.wantsValues, required: field.required, literal: field.literal }
     }
   }
 }
@@ -184,13 +187,26 @@ const INITIAL_SCHEMAS: Record<ValueType, z.ZodType> = {
   position: numbers('x', 'y'),
   region: numbers('left', 'top', 'right', 'bottom'),
   color: z.string().regex(/^#[\da-f]{6}$/i, 'A color looks like #ff8800'),
-  list: z.array(z.unknown(), 'This needs a list')
+  list: z.array(z.unknown(), 'This needs a list'),
+  dictionary: z.object({ kind: z.literal('draft'), text: z.string() }, 'This needs keys with their values')
 }
 
 export function variableProblems(variable: Variable, variables: Variables): { name?: string, initial?: string } {
   const taken = variables.find(other => other.id !== variable.id && other.name === variable.name)
   return {
     name: nameSchema.safeParse(variable.name).error?.issues[0]?.message ?? (taken && `Another ${taken.isParameter ? 'parameter' : 'variable'} has this name`),
-    initial: INITIAL_SCHEMAS[variable.type].safeParse(variable.initial).error?.issues[0]?.message
+    initial: INITIAL_SCHEMAS[variable.type].safeParse(variable.initial).error?.issues[0]?.message ?? startProblem(variable, variables)
+  }
+}
+
+// In the lines of a dictionary. Only a parameter can start with other parameters of its function.
+function startProblem(variable: Variable, variables: Variables): string | undefined {
+  if (variable.type !== 'dictionary') return
+  const isParameter = variables.find(({ id }) => id === variable.id)?.isParameter
+  try {
+    startsOf(variables.filter(other => isParameter || !other.isParameter))(variable)
+  } catch (error) {
+    if (error instanceof EvaluateError) return error.message
+    throw error
   }
 }

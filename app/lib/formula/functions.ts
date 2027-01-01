@@ -59,7 +59,7 @@ export const FUNCTION_GROUPS: { title: string, functions: Record<string, Formula
   {
     title: 'Text',
     functions: {
-      length: define({ value: 'text|list' }, 'number', 'How many characters a text has, or how many items a list has.', 'length(\'hello\')'),
+      length: define({ value: 'text|list|dictionary' }, 'number', 'How many characters a text has, or how many items a list or dictionary has.', 'length(\'hello\')'),
       upper: define(text, 'text', 'The text in upper case.', 'upper(\'gg\')'),
       lower: define(text, 'text', 'The text in lower case.', 'lower(\'GG\')'),
       trim: define(text, 'text', 'The text without the spaces before and after it.', 'trim(\'  hi  \')'),
@@ -124,6 +124,17 @@ export const FUNCTION_GROUPS: { title: string, functions: Record<string, Formula
     }
   },
   {
+    title: 'Dictionary',
+    functions: {
+      set_key: define({ dictionary: 'dictionary', key: 'text|number', value: 'any' }, 'dictionary', 'A new dictionary with a value for this key, which is added when it isn\'t there. The old one doesn\'t change, so save the result in a variable. Add another `key, value` for each one to set.', 'set_key({\'hp\': 50}, \'mp\', 20)', 2),
+      remove_key: define({ dictionary: 'dictionary', key: 'text|number' }, 'dictionary', 'A new dictionary without this key. It stays the same when the key isn\'t there.', 'remove_key({\'hp\': 50, \'mp\': 20}, \'mp\')'),
+      has_key: define({ dictionary: 'dictionary', key: 'text|number' }, 'boolean', 'Whether the dictionary has this key. `1` and `\'1\'` are two keys, and so are `\'HP\'` and `\'hp\'`.', 'has_key({\'hp\': 50}, \'hp\')'),
+      get_key: define({ dictionary: 'dictionary', key: 'text|number', fallback: 'any' }, 'any', 'The value of a key, or `fallback` when the key isn\'t there. With `[ ]` or a dot, a missing key ends the flow.', 'get_key({\'hp\': 50}, \'mp\', 0)'),
+      keys: define({ dictionary: 'dictionary' }, 'list', 'All keys as a list, in the order they were added.', 'keys({\'hp\': 50, \'mp\': 20})'),
+      values: define({ dictionary: 'dictionary' }, 'list', 'All values as a list, in the order they were added.', 'values({\'hp\': 50, \'mp\': 20})')
+    }
+  },
+  {
     title: 'Live',
     functions: {
       mouse_position: define({}, 'position', 'Where the mouse is right now.', 'mouse_position()'),
@@ -140,3 +151,6 @@ export const FUNCTION_GROUPS: { title: string, functions: Record<string, Formula
 ]
 
 export const FUNCTIONS: Record<string, FormulaFunction> = Object.assign({}, ...FUNCTION_GROUPS.map(({ functions }) => functions))
+
+// These give something else each time, or need a flow that runs.
+export const LIVE_FUNCTIONS = new Set([...Object.keys(FUNCTION_GROUPS.find(({ title }) => title === 'Live')!.functions), 'random', 'random_point'])

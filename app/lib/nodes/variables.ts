@@ -1,4 +1,4 @@
-import type { LiteralValue, ValueType, Variable } from '~/types/space'
+import type { ValueType, Variable } from '~/types/space'
 import { fromOrigin, positionText, regionText } from './coordinates'
 
 // What a formula can read: the variables of the space, and the parameters of the function around it.
@@ -13,10 +13,16 @@ export const VALUE_TYPES: { value: ValueType, label: string }[] = [
   { value: 'position', label: 'Position' },
   { value: 'region', label: 'Region' },
   { value: 'color', label: 'Color' },
-  { value: 'list', label: 'List' }
+  { value: 'list', label: 'List' },
+  { value: 'dictionary', label: 'Dictionary' }
 ]
 
-export function emptyValue(type: ValueType): LiteralValue {
+// `Dictionary<number, text>`, or only its name.
+export function typeLabel({ type, values }: Pick<Variable, 'type' | 'values'>, label = VALUE_TYPES.find(({ value }) => value === type)!.label): string {
+  return type === 'dictionary' && values?.length ? `${label}<${values.join(', ')}>` : label
+}
+
+export function emptyValue(type: ValueType): Variable['initial'] {
   switch (type) {
     case 'number': return 0
     case 'boolean': return false
@@ -24,14 +30,17 @@ export function emptyValue(type: ValueType): LiteralValue {
     case 'region': return { left: 0, top: 0, right: 0, bottom: 0, origin: { kind: 'desktop' } }
     case 'color': return '#ffffff'
     case 'list': return []
+    case 'dictionary': return { kind: 'draft', text: '' }
     default: return ''
   }
 }
 
 // As it would be typed in a formula.
-export function literalText(value: LiteralValue, type?: string): string {
+export function literalText(value: Variable['initial'], type?: string): string {
   if (Array.isArray(value)) return `{${value.map(item => literalText(item)).join(', ')}}`
   if (typeof value === 'object') {
+    if ('kind' in value) return `{${value.text.split('\n').map(line => line.trim()).filter(Boolean).join(', ')}}`
+    if ('entries' in value) return `{${value.entries.map(([key, item]) => `${literalText(key)}: ${literalText(item)}`).join(', ')}}`
     const from = fromOrigin(value.origin)
     return 'x' in value ? positionText(value.x, value.y, from) : regionText(value, from)
   }

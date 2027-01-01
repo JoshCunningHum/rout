@@ -25,7 +25,9 @@ export function highlight(text: string): FormulaPiece[] {
       add(at += space.length, 'plain')
     } else if (token) {
       at = token.end
-      add(at, token.kind === 'word' ? wordColor(token.text, text.slice(at)) : token.kind === 'symbol' ? symbolColor(token.text) : token.kind)
+      // `$stats.true` is a key like any other.
+      const isKey = token.kind === 'word' && pieces.findLast(({ text }) => text.trim())?.text === '.'
+      add(at, isKey ? 'plain' : token.kind === 'word' ? wordColor(token.text, text.slice(at)) : token.kind === 'symbol' ? symbolColor(token.text) : token.kind)
     } else if (/['"]/.test(text[at]!)) {
       // A quote without its other half: everything after it is still text.
       add(at = text.length, 'text')
@@ -42,7 +44,7 @@ function wordColor(word: string, after: string): FormulaColor {
   return /^\s*\(/.test(after) ? 'function' : 'plain'
 }
 
-const symbolColor = (symbol: string): FormulaColor => /[()[\]{},]/.test(symbol) ? 'plain' : 'operator'
+const symbolColor = (symbol: string): FormulaColor => /^[()[\]{},:.]$/.test(symbol) ? 'plain' : 'operator'
 
 // Splits the pieces further, so that something can start or end at each of these places.
 export function cutAt(pieces: FormulaPiece[], places: number[]): FormulaPiece[] {

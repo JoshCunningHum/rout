@@ -29,6 +29,78 @@ class RoutRegion {
   numbers => [this.left, this.top, this.right, this.bottom]
 }
 
+; `{'hp': 50}`. It never changes, so two variables can have the same one. Keys stay in the order they were added, and 1 and
+; "1" are two keys: a Map sorts its keys, and turns decimal numbers into text.
+class RoutDictionary {
+  ; A key, its value, another key, and so on. The last one wins.
+  __New(pairs*) {
+    this.keys := []
+    this.items := Map()
+    loop pairs.Length // 2
+      this.Put(pairs[A_Index * 2 - 1], pairs[A_Index * 2])
+  }
+
+  ; Also with what is in each Map in it.
+  static From(source) {
+    result := RoutDictionary()
+    for key, value in source
+      result.Put(key, value is Map ? RoutDictionary.From(value) : value)
+    return result
+  }
+
+  static IdOf(key) {
+    if key is Number
+      return "n" RoutValue.NumberText(key)
+    if key is String
+      return "t" key
+    throw TypeError("A key needs to be text or a number, not a " RoutValue.TypeOf(key))
+  }
+
+  ; Only while it's being made.
+  Put(key, value) {
+    id := RoutDictionary.IdOf(key)
+    if !this.items.Has(id)
+      this.keys.Push(key)
+    this.items[id] := value
+  }
+
+  Count => this.keys.Length
+  Has(key) => this.items.Has(RoutDictionary.IdOf(key))
+  Get(key, fallback) => this.items.Get(RoutDictionary.IdOf(key), fallback)
+  __Item[key] {
+    get {
+      if !this.Has(key)
+        throw UnsetItemError("There is no key " RoutDictionary.Named(key))
+      return this.items[RoutDictionary.IdOf(key)]
+    }
+  }
+  static Named(key) => key is Number ? RoutValue.NumberText(key) : "'" key "'"
+
+  ; `for key, value in dictionary`
+  __Enum(*) {
+    next := this.keys.__Enum(1)
+    return (&key := "", &value := "") => next(&key) && (value := this[key], true)
+  }
+
+  ; New ones, with a change.
+  With(pairs*) {
+    result := RoutDictionary()
+    result.keys := this.keys.Clone()
+    result.items := this.items.Clone()
+    loop pairs.Length // 2
+      result.Put(pairs[A_Index * 2 - 1], pairs[A_Index * 2])
+    return result
+  }
+  Without(key) {
+    removed := RoutDictionary.IdOf(key)
+    result := RoutDictionary()
+    for other, value in this
+      if RoutDictionary.IdOf(other) != removed
+        result.Put(other, value)
+    return result
+  }
+}
+
 class RoutValue {
   ; Types
 
@@ -48,15 +120,31 @@ class RoutValue {
       return "position"
     if value is RoutRegion
       return "region"
+    if value is RoutDictionary
+      return "dictionary"
     return "list"
   }
 
   ; For something out of a list. rout never turns one type into another by itself.
   static Need(value, type) {
-    found := RoutValue.TypeOf(value)
-    if found != type && !(type = "color" && value ~= "i)^#[\da-f]{6}$")
-      throw TypeError("This needs a " type ", not a " found)
+    if !RoutValue.IsType(value, type)
+      throw TypeError("This needs a " type ", not a " RoutValue.TypeOf(value))
     return type = "boolean" ? value.isTrue : value
+  }
+  static IsType(value, type) => RoutValue.TypeOf(value) = type || type = "color" && value is String && value ~= "i)^#[\da-f]{6}$"
+
+  ; For a dictionary that a variable keeps, which can say what its values have to be.
+  static NeedValues(dictionary, types) {
+    for key, value in dictionary {
+      isRight := false, wanted := ""
+      for type in types {
+        isRight := isRight || RoutValue.IsType(value, type)
+        wanted .= (A_Index > 1 ? " or " : "") type
+      }
+      if !isRight
+        throw TypeError("The key " RoutDictionary.Named(key) " needs a " wanted ", not a " RoutValue.TypeOf(value))
+    }
+    return dictionary
   }
 
   static Text(value) {
@@ -65,6 +153,11 @@ class RoutValue {
       case "number": return RoutValue.NumberText(value)
       case "boolean": return value.isTrue ? "true" : "false"
       case "list": return "[" RoutValue.Join(value, ", ") "]"
+      case "dictionary":
+        pairs := ""
+        for key, item in value
+          pairs .= (A_Index > 1 ? ", " : "") RoutValue.Text(key) ": " RoutValue.Text(item)
+        return "{" pairs "}"
       default: return "(" RoutValue.Join(value.numbers, ", ") ")"
     }
   }
@@ -109,6 +202,13 @@ class RoutValue {
           return false
         for index, item in a
           if !RoutValue.Equal(item, b[index], matchCase)
+            return false
+        return true
+      case "dictionary":
+        if a.Count != b.Count
+          return false
+        for key, item in a
+          if !b.Has(key) || !RoutValue.Equal(item, b[key], matchCase)
             return false
         return true
     }
@@ -206,7 +306,7 @@ class RoutValue {
 
   ; Text
 
-  static Length(value) => value is Array ? value.Length : StrLen(RoutValue.Need(value, "text"))
+  static Length(value) => value is Array ? value.Length : value is RoutDictionary ? value.Count : StrLen(RoutValue.Need(value, "text"))
   static Replace(text, find, with) => find = "" ? text : StrReplace(text, find, with, true)
 
   ; Counts from 0. Below 0 counts from the end.
@@ -264,12 +364,14 @@ class RoutValue {
 
   ; Lists. They never change, so two variables can have the same one.
 
-  ; Also one of the numbers of a position or region.
+  ; Also one of the numbers of a position or region, or the value of a key.
   static At(from, index) {
+    if from is RoutDictionary
+      return from[index]
     if !(from is Array || from is RoutPosition || from is RoutRegion)
       throw TypeError("[ ] can't be used with a " RoutValue.TypeOf(from))
     items := from is Array ? from : from.numbers
-    return items[RoutValue.PlaceIn(items, index)]
+    return items[RoutValue.PlaceIn(items, RoutValue.Need(index, "number"))]
   }
   static PlaceIn(list, index) {
     if index != Floor(index) || index < 0 || index >= list.Length
@@ -304,6 +406,28 @@ class RoutValue {
     return result
   }
   static Split(text, separator) => text = "" ? (separator = "" ? [] : [""]) : StrSplit(text, separator)
+
+  ; Dictionaries
+
+  static SetKey(dictionary, pairs*) => dictionary.With(pairs*)
+  static RemoveKey(dictionary, key) => dictionary.Without(key)
+  static HasKey(dictionary, key) => dictionary.Has(key)
+  static GetKey(dictionary, key, fallback) => dictionary.Get(key, fallback)
+  static Keys(dictionary) => dictionary.keys.Clone()
+  static Values(dictionary) {
+    result := []
+    for key, value in dictionary
+      result.Push(value)
+    return result
+  }
+  ; `{...$stats, 'hp': 50}`. The last one wins.
+  static Merge(parts*) {
+    result := RoutDictionary()
+    for part in parts
+      for key, value in part
+        result.Put(key, value)
+    return result
+  }
 
   ; Time
 

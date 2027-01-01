@@ -6,7 +6,7 @@ import type { NodeKind, NodeOf, Value, Variable } from '~/types/space'
 import type { ScriptPicture } from '../translator'
 import { buttonOf, heldKeys, hotkeyOf, modifierNames, mouseHotkeyOf, scheduleCode } from './keys'
 import { quoted } from './text'
-import { windowsCode, type Writer } from './values'
+import { keptCode, windowsCode, type Writer } from './values'
 
 // The lines of one step for each kind. The last one says where it goes on.
 
@@ -108,9 +108,9 @@ export const ACTIONS: { [Kind in Action['kind']]?: Lines<Kind> } = {
   wait: ({ ms }, { write, to }) => [`flow.Wait(${write.value(ms, 'number')})`, `return ${to('out')}`],
 
   setVariable({ variableId, value }, { write, variable, to, before, saved }) {
-    const { variable: { type }, name } = variable(variableId!)
-    const code = write.value(value, type)
-    return [...before(variableId!), `${name} := ${type === 'position' || type === 'region' ? `RoutValue.Settled(${code})` : code}`, ...saved(variableId!), `return ${to('out')}`]
+    const { variable: kept, name } = variable(variableId!)
+    const code = keptCode(write.value(value, kept.type), kept)
+    return [...before(variableId!), `${name} := ${code}`, ...saved(variableId!), `return ${to('out')}`]
   },
 
   // There is no log to write to outside of rout. What a live script writes is in `about` of space.ts.

@@ -1,19 +1,19 @@
 ; The variables of a space for its script nodes: `vars.health`. They keep their types, since formulas count on that.
 class RoutVars {
-  ; Each one is `[name, where the space has it, type]`.
+  ; Each one is `[name, where the space has it, type]`, and for a dictionary also what its values have to be.
   __New(space, variables) {
     for variable in variables
       RoutVars.Add(this, space, variable*)
   }
 
-  static Add(vars, space, name, key, type) {
+  static Add(vars, space, name, key, type, values := "") {
     vars.DefineProp(name, {
       Get: (*) => type = "boolean" ? space.%key% = true : space.%key%,
-      Set: (self, value) => space.%key% := RoutVars.Checked(name, value, type)
+      Set: (self, value) => space.%key% := RoutVars.Checked(name, value, type, values)
     })
   }
 
-  static Checked(name, value, type) {
+  static Checked(name, value, type, values := "") {
     switch type {
       case "number":
         if IsNumber(value)
@@ -29,6 +29,11 @@ class RoutVars {
       case "list":
         if value is Array
           return value
+      case "dictionary":
+        if value is Map
+          value := RoutDictionary.From(value)
+        if value is RoutDictionary
+          return values ? RoutValue.NeedValues(value, values) : value
       case "color":
         if value is String && value ~= "i)^#[\da-f]{6}$"
           return value
