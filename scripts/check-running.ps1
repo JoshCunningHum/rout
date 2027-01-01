@@ -68,7 +68,21 @@ Wait-For 'It goes on' { (Get-Status).spaces[0].state -eq 'running' }
 
 Get-Ahk | Stop-Process -Force
 Wait-For 'A crash is noticed' { (Get-Status).spaces[0].state -eq 'failed' }
+[IO.File]::WriteAllText("$scripts\slow", '700')
 Invoke-Routd run $space 2
+$log = Join-Path $env:TEMP 'rout-slow-log.txt'
+$reader = Start-Process $routd "log $space" -RedirectStandardOutput $log -NoNewWindow -PassThru
+function Get-Gaps {
+  $lines = @(Get-Log)
+  foreach ($end in $lines | Where-Object { $_.kind -eq 'end' -and $_.node -eq 'fail' }) {
+    $before = $lines | Where-Object { $_.node -eq 'hello' -and $_.number -lt $end.number } | Select-Object -Last 1
+    $end.at - $before.at
+  }
+}
+Wait-For 'Slow mode waits after a node' { @(Get-Gaps)[-1] -ge 650 }
+if (@(Get-Gaps)[0] -ge 650) { throw 'It waits without slow mode too' }
+$reader | Stop-Process
+Remove-Item "$scripts\slow"
 Invoke-Routd stop $space
 Wait-For 'It stops' { (Get-Status).spaces.Count -eq 0 -and (Get-Ahk).Count -eq 0 }
 
