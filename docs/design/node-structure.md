@@ -205,6 +205,10 @@ Nodes stay small on the canvas, like a function call: enough to follow the flow,
 - **one line** of summary at most, such as `<C-s>` or `Wait 500 ms`
 - its **outputs by name**, when it has more than one
 
+A position in the summary is an icon (`lib/nodes/places.ts`), and hovering it shows where that is. Plain numbers only have the icon. A
+formula keeps its text, and has the icon when it can be worked out with the starting values of its variables and parameters.
+Random positions have none. Places that only show text, such as the log and the program view, keep the numbers.
+
 Everything else is edited in a form beside the node, opened with a double-click or the Edit button below it. The form can
 also open in its own window, which stays on that node, so several nodes can be edited at the same time.
 If, Switch, Loop, and image and text detection also have a dialog. Neither is part of the graph.
