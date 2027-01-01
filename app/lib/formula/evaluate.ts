@@ -209,6 +209,11 @@ const CALLS: Record<string, Call> = {
     for (let at = 0; at < changes.length; at += 2) numbers[placeIn(numbers, numberIn(changes[at]!))] = numberIn(changes[at + 1]!)
     return region(numbers, (area as Vector).from)
   },
+  set_from(place, from) {
+    const { type, numbers } = place as Vector
+    if (type !== 'position' && type !== 'region') need(place!, 'region')
+    return { type, numbers, from: textIn(from!) }
+  },
   center(area) {
     const [left, top, right, bottom] = numbersOf(need(area!, 'region'))
     return position([(left + right) / 2, (top + bottom) / 2], (area as Vector).from)

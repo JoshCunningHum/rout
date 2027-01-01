@@ -201,10 +201,11 @@ function createChecker(variables: ReadonlyMap<string, Known>, made: Made) {
         if (expression.args.length < required || (extra > 0 && (!repeats || extra % repeats))) {
           throw new FormulaError(`Write it as ${signature(expression.name)}`, expression)
         }
-        expression.args.forEach((arg, index) => {
+        const [first] = expression.args.map((arg, index) => {
           const { name, types } = paramAt(definition, index)!
-          need(arg, types, `${name} in ${expression.name}()`)
+          return need(arg, types, `${name} in ${expression.name}()`)
         })
+        if (expression.name === 'set_from') return first!
         return expression.name === 'get_key' ? only(valuesOrFallback(expression.args)) : result
       }
 

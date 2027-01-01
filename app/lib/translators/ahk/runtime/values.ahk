@@ -346,6 +346,12 @@ class RoutValue {
     numbers.Push(region.from)
     return RoutRegion(numbers*)
   }
+  ; The same numbers, so it can be another spot on the screen.
+  static SetFrom(place, from) {
+    if !(place is RoutPosition || place is RoutRegion)
+      throw TypeError("This needs a position or region, not " RoutValue.Text(place))
+    return RoutValue.Rebuilt(place, (number, *) => number, from)
+  }
   static Center(region) => RoutPosition((region.left + region.right) / 2, (region.top + region.bottom) / 2, region.from)
   static Width(region) => region.right - region.left
   static Height(region) => region.bottom - region.top

@@ -97,6 +97,7 @@ export const FUNCTION_GROUPS: { title: string, functions: Record<string, Formula
       region: define({ left: 'number', top: 'number', right: 'number', bottom: 'number', from: 'text?' }, 'region', `A rectangle on the screen, by its four sides. ${FROM}`, 'region(0, 0, 400, 300, \'main\')'),
       area_around_point: define({ pos: 'position', radius: 'number', radius_y: 'number?' }, 'region', 'The region around a position, `radius` to each side of it. With `radius_y`, that is how far it goes up and down.', 'area_around_point(mouse_position(), 200, 50)'),
       set_sides: define({ region: 'region', index: 'number', value: 'number' }, 'region', 'Gives a new region with one or more sides changed, and leaves the original as it is: 0 is left, 1 is top, 2 is right and 3 is bottom. Add another `index, value` for each side.', 'set_sides([0, 0, 400, 300], 1, 50, 3, 250)', 2),
+      set_from: define({ place: 'position|region', from: 'text' }, 'any', 'The same numbers, measured from something else: a screen such as \'main\', \'desktop\', or \'window\' for the focused window. It doesn\'t keep the same spot on the screen.', 'set_from([0, 0, 400, 300], \'main\')'),
       center: define(region, 'position', 'The middle of a region.', 'center([0, 0, 400, 300])'),
       width: define(region, 'number', 'How wide a region is.', 'width([0, 0, 400, 300])'),
       height: define(region, 'number', 'How high a region is.', 'height([0, 0, 400, 300])'),

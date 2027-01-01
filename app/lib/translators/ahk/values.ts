@@ -121,7 +121,9 @@ export function createWriter(variables: readonly Variable[], names: ReadonlyMap<
           const one = local.get(value.variableId)
           return one ? typeOf(one.value) : types.get(value.variableId) ?? 'any'
         }
-        case 'call': return value.function === 'list' || value.function === 'dictionary' ? value.function : FUNCTIONS[value.function]?.result ?? 'any'
+        case 'call':
+          if (value.function === 'set_from') return typeOf(value.args[0]!)
+          return value.function === 'list' || value.function === 'dictionary' ? value.function : FUNCTIONS[value.function]?.result ?? 'any'
         case 'operation': return typeOfOperation(value.operator, value.operands.map(typeOf))
         default: return 'any'
       }
