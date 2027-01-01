@@ -107,8 +107,8 @@ const tickedHere = computed({
   set: ids => ticked.value = { ...ticked.value, [details.state.spaceId ?? '']: ids }
 })
 const running = useRunningValues(() => open.value && details.state.isRunning ? details.state.spaceId : undefined)
-const placed = computed(() => screenshot.value ? placeVariables(screenshot.value.shot, details.state.variables, running.value ?? {}) : [])
-const shownPlaces = computed(() => placed.value.flatMap(({ id, place }) => place && tickedHere.value.includes(id) ? [place] : []))
+const placed = computed(() => screenshot.value ? placeVariables(screenshot.value.shot, details.state.readable, running.value ?? {}) : [])
+const shownPlaces = computed(() => !running.value ? [] : placed.value.flatMap(({ id, place }) => place && tickedHere.value.includes(id) ? [place] : []))
 
 // Testing
 
@@ -127,7 +127,7 @@ watch(() => props.node, forget)
 async function testNow() {
   forget()
   const { node } = props
-  const { variables, spaceId } = details.state
+  const { readable: variables, spaceId } = details.state
   const found = await test(spaceId, (values) => {
     current.value = values
     notes.value = usedValues(node, variables, values)

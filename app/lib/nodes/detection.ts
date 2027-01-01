@@ -5,6 +5,7 @@ import { FormulaError } from '~/lib/formula/parse'
 import type { DetectImageNode, DetectTextNode, Value, Variable } from '~/types/space'
 import { readRegion, regionText } from './coordinates'
 import { formulaText } from './values'
+import type { ReadVariable } from './variables'
 
 // Setting up image and text detection on a screenshot. See docs/design/detection.md.
 
@@ -44,16 +45,19 @@ export interface PlaceVariable {
   color: string
   // Nothing when the running space doesn't have it.
   value?: string
+  // It's a parameter, which only has another value while its function runs.
+  isStarting?: boolean
   // Nothing when it's somewhere else.
   place?: PlaceOnShot
 }
 
-export function placeVariables(shot: Shot, variables: readonly Variable[], current: Values): PlaceVariable[] {
+export function placeVariables(shot: Shot, variables: readonly ReadVariable[], current: Values): PlaceVariable[] {
   return variables.filter(({ type }) => type === 'position' || type === 'region').map((variable, index) => {
     const { id, name } = variable
     const color = PLACE_COLORS[index % PLACE_COLORS.length]!
-    if (!hasCurrent(variable, current)) return { id, name, color }
-    const { type, numbers, from } = current[id] as Vector
+    const isStarting = !!variable.isParameter
+    if (!isStarting && !hasCurrent(variable, current)) return { id, name, color }
+    const { type, numbers, from } = valueOf(variable, current) as Vector
     const [left, top, right, bottom] = (type === 'position' ? [...numbers, ...numbers] : numbers) as [number, number, number, number]
     const origin = originOn(shot, from === 'window' ? '' : from)
     const box = origin && shiftBox({ left, top, right, bottom }, origin)
@@ -61,7 +65,7 @@ export function placeVariables(shot: Shot, variables: readonly Variable[], curre
     const isPoint = type === 'position'
     const isOn = box && (isPoint || (box.left < box.right && box.top < box.bottom))
       && box.left < shot.width && box.top < shot.height && (isPoint ? box.left >= 0 && box.top >= 0 : box.right > 0 && box.bottom > 0)
-    return { id, name, color, value: textOf({ type, numbers: numbers.map(Math.round), from }), place: isOn ? { id, name, color, box, isPoint } : undefined }
+    return { id, name, color, ...(isStarting && { isStarting }), value: textOf({ type, numbers: numbers.map(Math.round), from }), place: isOn ? { id, name, color, box, isPoint } : undefined }
   })
 }
 
@@ -135,7 +139,7 @@ export function testOf(node: DetectionNode, variables: readonly Variable[], curr
 }
 
 // What the variables in it were for a test. Without `current`, the space wasn't running.
-export function usedValues(node: DetectionNode, variables: readonly Variable[], current: Values | null): string[] {
+export function usedValues(node: DetectionNode, variables: readonly ReadVariable[], current: Values | null): string[] {
   const formulas = [node.region, node.kind === 'detectImage' ? node.tolerance : undefined].map(formulaText).filter(text => text.trim())
   const ids = new Set(formulas.flatMap((text) => {
     try {
@@ -151,7 +155,8 @@ export function usedValues(node: DetectionNode, variables: readonly Variable[], 
   if (!current) return say('With starting values, since the space isn\'t running', used)
   return [
     ...say('With the values it has now', used.filter(variable => hasCurrent(variable, current))),
-    ...say('With starting values, until the space restarts', used.filter(variable => !hasCurrent(variable, current)))
+    ...say('With starting values, until the space restarts', used.filter(variable => !variable.isParameter && !hasCurrent(variable, current))),
+    ...say('With the starting values of parameters', used.filter(({ isParameter }) => isParameter))
   ]
 }
 

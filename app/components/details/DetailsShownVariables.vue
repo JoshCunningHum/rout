@@ -10,10 +10,10 @@ function tick(id: string, isOn: boolean) {
   ticked.value = isOn ? [...others, id] : others
 }
 
-function aboutOf({ value, place }: PlaceVariable) {
+function aboutOf({ value, place, isStarting }: PlaceVariable) {
   if (!props.isRunning || !props.hasValues) return ''
   if (value === undefined) return 'Restart the space to see it'
-  return place ? value : `${value}, not on this screenshot`
+  return `${isStarting ? 'Starting value ' : ''}${value}${place ? '' : ', not on this screenshot'}`
 }
 </script>
 
