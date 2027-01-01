@@ -26,7 +26,7 @@ export function toValue(text: string, variables: Variables, wanted: FormulaType 
       case 'literal': return literal(inner.type, inner.value)
       case 'variable': return { kind: 'variable', variableId: ids.get(inner.name)! }
       case 'call': return { kind: 'call', function: inner.name, args: inner.args.map(visit) }
-      // `[40, 80]` is a position where one is needed, so translators never have to guess.
+      // `[40, 80]` is a position and `{40, 80}` a list, so translators never have to guess.
       case 'list': return { kind: 'call', function: vectors.get(inner) ?? 'list', args: inner.items.map(visit) }
       case 'spread': return { kind: 'call', function: 'spread', args: [visit(inner.value)] }
       case 'index': return operation('[]', visit(inner.list), visit(inner.index))

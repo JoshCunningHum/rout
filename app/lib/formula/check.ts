@@ -22,8 +22,7 @@ export const TYPE_NAMES: Record<FormulaType, string> = {
   any: 'anything'
 }
 
-// Positions and regions can be written as their numbers in [ ], and calculated with. The same text is a
-// list where nothing asks for a position or region, and { } is a list everywhere.
+// Positions and regions can be written as their numbers in [ ], and calculated with. A list is in { }.
 type VectorType = 'position' | 'region'
 const VECTORS: Record<VectorType, { size: number, text: string }> = {
   position: { size: 2, text: '[x, y]' },
@@ -31,16 +30,18 @@ const VECTORS: Record<VectorType, { size: number, text: string }> = {
 }
 const VECTOR_TYPES = Object.keys(VECTORS) as VectorType[]
 
+const LIST_HINT = '. A list is written in { }'
+
 const isVector = (type: FormulaType): type is VectorType => type in VECTORS
 
 const either = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names[0]!
 
 const fits = (type: FormulaType, wanted: FormulaType) => type === wanted || type === 'any' || wanted === 'any'
 
-// The lists that turn out to be a position or a region.
+// Which of the two each [ ] is.
 type Vectors = Map<Expression, VectorType>
 
-// `wanted` only decides what numbers in [ ] are.
+// `wanted` only decides what the mistake is when [ ] has the wrong number of values.
 function typeOf(expression: Expression, variables: Map<string, FormulaType>, vectors: Vectors, wanted: FormulaType = 'any'): FormulaType {
   const visit = (inner: Expression) => typeOf(inner, variables, vectors)
 
@@ -52,13 +53,13 @@ function typeOf(expression: Expression, variables: Map<string, FormulaType>, vec
     return VECTORS[type].size
   }
 
-  // Numbers in [ ], where one of these types is needed.
-  function vector(list: Expression & { kind: 'list' }, wanted: VectorType[]): VectorType {
+  // Numbers in [ ], which have to be one of these types.
+  function vector(list: Expression & { kind: 'list' }, wanted: VectorType[] = VECTOR_TYPES, hint = ''): VectorType {
     const count = list.items.reduce((sum, item) => sum + sizeOf(item), 0)
     const type = wanted.find(one => VECTORS[one].size === count)
     if (!type) {
       const forms = wanted.map(one => `${TYPE_NAMES[one]} is ${VECTORS[one].text}`).join(', and ')
-      throw new FormulaError(`${forms[0]!.toUpperCase()}${forms.slice(1)}, not ${count} ${count === 1 ? 'value' : 'values'}`, list)
+      throw new FormulaError(`${forms[0]!.toUpperCase()}${forms.slice(1)}, not ${count} ${count === 1 ? 'value' : 'values'}${hint}`, list)
     }
     for (const item of list.items) if (item.kind !== 'spread') need(item, ['number'], VECTORS[type].text)
     vectors.set(list, type)
@@ -67,15 +68,15 @@ function typeOf(expression: Expression, variables: Map<string, FormulaType>, vec
 
   // One side of a calculation.
   const operand = (inner: Expression, operator: string) => isNumbers(inner)
-    ? vector(inner, VECTOR_TYPES)
+    ? vector(inner)
     : need(inner, ['number', ...VECTOR_TYPES], operator)
 
   function need(inner: Expression, wanted: FormulaType[], what: string): FormulaType {
     const vectors = wanted.filter(isVector)
-    if (isNumbers(inner) && vectors.length && !wanted.includes('list') && !wanted.includes('any')) return vector(inner, vectors)
+    if (isNumbers(inner) && vectors.length) return vector(inner, vectors)
     const type = visit(inner)
     if (!wanted.some(one => fits(type, one))) {
-      const hint = type === 'text' && wanted.includes('number') ? '. Use to_number()' : ''
+      const hint = type === 'text' && wanted.includes('number') ? '. Use to_number()' : isNumbers(inner) && wanted.includes('list') ? LIST_HINT : ''
       throw new FormulaError(`${what} needs ${either(wanted.map(one => TYPE_NAMES[one]))}, not ${TYPE_NAMES[type]}${hint}`, inner)
     }
     return type
@@ -86,7 +87,7 @@ function typeOf(expression: Expression, variables: Map<string, FormulaType>, vec
       return expression.type
 
     case 'list':
-      if (isVector(wanted) && isNumbers(expression)) return vector(expression, [wanted])
+      if (isNumbers(expression)) return isVector(wanted) ? vector(expression, [wanted]) : vector(expression, VECTOR_TYPES, LIST_HINT)
       for (const item of expression.items) {
         if (item.kind === 'spread') need(item.value, ['list', ...VECTOR_TYPES], '...')
         else visit(item)
@@ -144,9 +145,8 @@ function typeOf(expression: Expression, variables: Map<string, FormulaType>, vec
 
         case '==':
         case '!=': {
-          let [a, b] = [visit(left), visit(right)]
-          if (isVector(a) && isNumbers(right)) b = vector(right, [a])
-          if (isVector(b) && isNumbers(left)) a = vector(left, [b])
+          const a = visit(left)
+          const b = isVector(a) && isNumbers(right) ? vector(right, [a]) : visit(right)
           if (!fits(a, b)) {
             const hint = [a, b].includes('text') && [a, b].includes('number') ? '. Use to_number()' : ''
             throw new FormulaError(`${operator} can't compare ${TYPE_NAMES[a]} with ${TYPE_NAMES[b]}${hint}`, expression)
@@ -170,7 +170,7 @@ function typeOf(expression: Expression, variables: Map<string, FormulaType>, vec
           return 'boolean'
 
         case '+': {
-          const [a, b] = [visit(left), visit(right)]
+          const [a, b] = [left, right].map(side => isNumbers(side) ? vector(side) : visit(side)) as [FormulaType, FormulaType]
           if (a === 'text' || b === 'text') return 'text'
           if (a === 'any' || b === 'any') return 'any'
           return sameSize(operand(left, '+'), operand(right, '+'))
@@ -222,7 +222,7 @@ export function readFormula(text: string, variables: NamedVariables, wanted: For
   const vectors: Vectors = new Map()
   const type = typeOf(expression, new Map([...variables].map(variable => [variable.name, variable.type])), vectors, wanted)
   if (!fits(type, wanted)) {
-    const hint = wanted === 'boolean' ? '. Compare it with something, such as == 1' : ''
+    const hint = wanted === 'boolean' ? '. Compare it with something, such as == 1' : wanted === 'list' && isNumbers(expression) ? LIST_HINT : ''
     throw new FormulaError(`This gives ${TYPE_NAMES[type]}, not ${TYPE_NAMES[wanted]}${hint}`, expression)
   }
   return { expression, type, vectors }

@@ -7,7 +7,7 @@ export interface Span {
 
 export type Expression = Span & (
   | { kind: 'literal', type: 'text' | 'number' | 'boolean' | 'color', value: string | number | boolean }
-  // `{1, 2}` is always a list. `[1, 2]` is a position or region where one is needed, and a list elsewhere.
+  // `{1, 2}` is a list, and `[1, 2]` a position or region. Right after a value, [ ] is an index instead.
   | { kind: 'list', items: Expression[], inBraces: boolean }
   // `...value`, only directly in a list.
   | { kind: 'spread', value: Expression }
@@ -18,8 +18,8 @@ export type Expression = Span & (
   | { kind: 'index', list: Expression, index: Expression }
 )
 
-// What can be a position or region.
-export const isNumbers = (expression: Expression): expression is Expression & { kind: 'list' } => expression.kind === 'list' && !expression.inBraces
+// A position or region.
+export const isNumbers = (expression: Expression): expression is Expression & { kind: 'list', inBraces: false } => expression.kind === 'list' && !expression.inBraces
 
 export class FormulaError extends Error {
   constructor(message: string, readonly span: Span) {
