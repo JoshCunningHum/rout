@@ -110,6 +110,36 @@ export function resultOf({ kind, level, text }: LogLine): string {
   return text
 }
 
+// The rows with this in the name of their node or in what they say, without a way to open or close them.
+export function searchRows(lines: LogLine[], text: string, titleOf: (node: string) => string | undefined): LogRow[] {
+  const wanted = text.trim().toLowerCase()
+  // Thousands of lines can be of the same node.
+  const titles = new Map<string, string>()
+  const nameOf = (node: string) => {
+    if (!titles.has(node)) titles.set(node, titleOf(node) ?? '')
+    return titles.get(node)!
+  }
+  return visibleRows(lines, () => false)
+    .filter(({ line }) => `${line.node ? nameOf(line.node) : ''} ${resultOf(line)}`.toLowerCase().includes(wanted))
+    .map(({ line, ms }) => ({ line, ms }))
+}
+
+// The calls that a line ran inside of.
+export function callsAround(lines: LogLine[], number: number): number[] {
+  const at = lines.findIndex(line => line.number === number)
+  if (at < 0) return []
+  const calls: number[] = []
+  const { flow } = lines[at]!
+  let { depth } = lines[at]!
+  for (let index = at - 1; index >= 0 && depth > 0; index--) {
+    const line = lines[index]!
+    if (line.flow !== flow || line.depth >= depth) continue
+    depth = line.depth
+    if (line.kind === 'call') calls.push(line.number)
+  }
+  return calls
+}
+
 // Everything there is to know, for the tooltip and for copying.
 export function describe(row: LogRow, title: string | undefined, isIndented = false): string {
   const { line } = row

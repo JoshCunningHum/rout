@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import type { LogDetails } from '~/lib/log-details'
-import { describe, resultOf, timeOf, tookOf, visibleRows, type LogLine, type LogRow } from '~/lib/run-log'
+import { callsAround, describe, resultOf, searchRows, timeOf, tookOf, visibleRows, type LogLine, type LogRow } from '~/lib/run-log'
 
 // What the space did, at the right of the canvas. Only the rows in view are on the page, so its length doesn't matter.
 const props = defineProps<{
@@ -25,11 +25,20 @@ const ROW = 24
 // Calls of functions. Closing all of them also counts for the ones that come later.
 const closesAll = ref(false)
 const others = shallowRef<ReadonlySet<number>>(new Set())
-const visible = computed(() => {
-  // Read once, since there can be thousands of calls.
+// Read once, since there can be thousands of calls.
+const isClosed = computed(() => {
   const [all, except] = [closesAll.value, others.value]
-  return visibleRows(props.lines, number => all !== except.has(number))
+  return (number: number) => all !== except.has(number)
 })
+
+const search = ref('')
+const isSearching = computed(() => !!search.value.trim())
+const visible = computed(() => {
+  if (isSearching.value) return searchRows(props.lines, search.value, id => titleOf(id))
+  return visibleRows(props.lines, isClosed.value)
+})
+
+const titleOf = (id: string) => props.nodeOf(id)?.title ?? 'Deleted node'
 
 function toggleAll() {
   closesAll.value = !closesAll.value
@@ -118,6 +127,7 @@ useResizeObserver(list, () => {
 })
 watch(isOpen, () => {
   isAtEnd.value = true
+  search.value = ''
   hide()
 })
 
@@ -194,6 +204,50 @@ function goToLine(number: number) {
 }
 const marked = refAutoReset(0, 1500)
 
+// Searching. Picking a result goes to its place in the whole log.
+
+// The first line in view before it, or nothing at the end, to go back there when nothing was picked.
+let before: number | undefined
+watch(isSearching, (isSearching) => {
+  if (isSearching) before = isAtEnd.value ? undefined : visibleRows(props.lines, isClosed.value)[Math.round(list.value!.scrollTop / ROW)]?.line.number
+}, { flush: 'sync' })
+// What was found last is the newest.
+watch(search, async () => {
+  if (!isSearching.value) return
+  drop()
+  await nextTick()
+  jumpToEnd()
+  onScroll()
+})
+
+async function endSearch() {
+  const wasSearching = isSearching.value
+  search.value = ''
+  if (!wasSearching) return
+  drop()
+  await nextTick()
+  const index = before === undefined ? -1 : visible.value.findIndex(({ line }) => line.number >= before!)
+  if (index < 0) jumpToEnd()
+  else virtualizer.value.scrollToIndex(index, { align: 'start' })
+}
+
+function goToResult(number: number) {
+  // It can be inside of closed calls.
+  const changed = new Set(others.value)
+  for (const call of callsAround(props.lines, number)) {
+    if (closesAll.value) changed.add(call)
+    else changed.delete(call)
+  }
+  others.value = changed
+  search.value = ''
+  goToLine(number)
+}
+
+function onPick({ number, node }: LogLine) {
+  if (isSearching.value) goToResult(number)
+  else if (node && props.nodeOf(node)) emit('pick', node)
+}
+
 // The width, which is changed at the left edge.
 const WIDTH = { start: 320, min: 240, share: 0.6 }
 const savedWidth = useLocalStorage('rout:log-width', WIDTH.start)
@@ -260,7 +314,7 @@ const copyAll = () => copy(visibleRows(props.lines, () => false)
         variant="ghost"
         :title="closesAll ? 'Open all function calls' : 'Close all function calls'"
         :aria-label="closesAll ? 'Open all function calls' : 'Close all function calls'"
-        :disabled="!lines.length"
+        :disabled="!lines.length || isSearching"
         @click="toggleAll"
       />
       <UButton
@@ -293,12 +347,38 @@ const copyAll = () => copy(visibleRows(props.lines, () => false)
         @click="isOpen = false"
       />
     </header>
+    <div class="border-b border-default p-1.5">
+      <UInput
+        v-model="search"
+        icon="i-lucide-search"
+        size="sm"
+        placeholder="Search the log"
+        aria-label="Search the log"
+        class="w-full"
+        @keydown.esc.stop.prevent="endSearch"
+      >
+        <template
+          v-if="search"
+          #trailing
+        >
+          <UButton
+            icon="i-lucide-x"
+            size="xs"
+            color="neutral"
+            variant="link"
+            class="p-0"
+            aria-label="Stop searching"
+            @click="endSearch"
+          />
+        </template>
+      </UInput>
+    </div>
 
     <p
-      v-if="!lines.length"
+      v-if="!lines.length || !visible.length"
       class="absolute inset-x-0 top-1/2 px-4 text-center text-sm text-dimmed"
     >
-      {{ isAvailable ? 'Nothing has run yet' : 'Spaces only run on Windows' }}
+      {{ lines.length ? 'Nothing found' : isAvailable ? 'Nothing has run yet' : 'Spaces only run on Windows' }}
     </p>
 
     <div
@@ -319,9 +399,9 @@ const copyAll = () => copy(visibleRows(props.lines, () => false)
           v-for="{ line, took, key, start, node, title, isOpen: isCallOpen, color, icon, iconColor } in rows"
           :key="String(key)"
           class="absolute inset-x-0 top-0 flex items-center gap-1.5 px-2 text-xs"
-          :class="[color, { 'cursor-pointer hover:bg-elevated': node, 'border-b border-default': line.kind === 'end', 'bg-elevated': hovered?.number === line.number, 'bg-accented': marked === line.number }]"
+          :class="[color, { 'cursor-pointer hover:bg-elevated': node || isSearching, 'border-b border-default': line.kind === 'end', 'bg-elevated': hovered?.number === line.number, 'bg-accented': marked === line.number }]"
           :style="{ height: `${ROW}px`, transform: `translateY(${start}px)` }"
-          @click="node && emit('pick', line.node!)"
+          @click="onPick(line)"
         >
           <span class="shrink-0 font-mono text-[11px] text-dimmed">{{ timeOf(line.at) }}</span>
           <span
@@ -330,7 +410,7 @@ const copyAll = () => copy(visibleRows(props.lines, () => false)
           >{{ took }}</span>
           <!-- A line down from the arrow of each call around it. -->
           <span
-            v-if="line.depth"
+            v-if="line.depth && !isSearching"
             class="flex h-full shrink-0"
           >
             <span
@@ -375,7 +455,7 @@ const copyAll = () => copy(visibleRows(props.lines, () => false)
 
     <UButton
       v-if="!isAtEnd && lines.length"
-      :label="newCount ? `Jump to latest (${newCount.toLocaleString('en')} new)` : 'Jump to latest'"
+      :label="newCount && !isSearching ? `Jump to latest (${newCount.toLocaleString('en')} new)` : 'Jump to latest'"
       icon="i-lucide-arrow-down"
       size="xs"
       class="absolute bottom-3 left-1/2 -translate-x-1/2 shadow-lg"
@@ -388,11 +468,11 @@ const copyAll = () => copy(visibleRows(props.lines, () => false)
       :end="width"
       v-bind="lookOf(hoveredRow)"
       :lines="lines"
-      :title-of="id => nodeOf(id)?.title ?? 'Deleted node'"
+      :title-of="titleOf"
       :details-of="detailsOf"
       @pointerenter="stay"
       @pointerleave="leave"
-      @go-to="goToLine"
+      @go-to="isSearching ? goToResult($event) : goToLine($event)"
       @view="viewed = $event"
     />
     <UModal
