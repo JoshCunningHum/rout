@@ -43,7 +43,8 @@ export default defineConfig({
           { text: 'Pipeline', link: '/design/pipeline' },
           { text: 'Running', link: '/design/running' },
           { text: 'Tools', link: '/design/tools' },
-          { text: 'Settings', link: '/design/settings' }
+          { text: 'Settings', link: '/design/settings' },
+          { text: 'Releasing', link: '/design/releasing' }
         ]
       },
       {

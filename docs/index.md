@@ -17,6 +17,7 @@
 - [Pipeline](./design/pipeline.md): checking and optimizing a space, and turning it into a script
 - [Running](./design/running.md): the background process, live spaces, the panic key and logs
 - [Settings](./design/settings.md): safety, mouse, typing and input
+- [Releasing](./design/releasing.md): writing, building and checking a release
 
 ## Plans
 

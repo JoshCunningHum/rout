@@ -255,7 +255,7 @@ The Karabiner column is a first estimate to check that the design fits. Building
 
 ### AHK output
 
-`just selftest` writes a script that checks all of this on Windows, and the Windows build runs it for every push.
+`just selftest` writes a script that checks all of this on Windows, and [`just check-windows`](./releasing.md#just-check-windows) runs it.
 
 The translator is in `app/lib/translators/ahk`. A script is the shared library (`runtime/*.ahk`), one class for each space, and one
 line that starts them:
