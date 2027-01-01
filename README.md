@@ -7,6 +7,16 @@ and finding images or text on the screen.
 
 > **This is an early version.** The app hasn't been tried on Windows yet.
 
+![A space in rout: a key starts a loop that calls a function](docs/images/canvas.png)
+
+**Functions** with their own values for each call:
+
+![The form of a function call, with a value for each parameter](docs/images/function-call.png)
+
+**Variables** of different types, in one place:
+
+![The variables menu, with a number, a position, a region, a color, a dictionary and a list](docs/images/variables.png)
+
 ## What works, and what doesn't yet
 
 | | |
