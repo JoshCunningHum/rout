@@ -22,10 +22,10 @@ import type { Connection, SpaceEditor, WireEnd } from '~/composables/use-space-e
 import { applyEdit, detailsState, goToTargets, type DetailsEdit } from '~/lib/details'
 import { FORM_GAP, FORM_MARGIN, GRID, NODE_SIZE } from '~/constants/nodes'
 import { edgePointer } from '~/lib/editor/offscreen'
-import { callable, canBeFunction, canJoin, functionFor, parametersAround, scopeOf } from '~/lib/editor/functions'
+import { callable, canBeFunction, canJoin, functionFor, functionOf, parametersAround, pointTops, scopeOf } from '~/lib/editor/functions'
 import { groupAt, groupBoxes, groupsAround, isBox, isOn, isWithin, outermost, withContents } from '~/lib/editor/groups'
-import { around, snap, type Guide } from '~/lib/editor/snapping'
-import { findSeam, hiddenPoints, nodeHeight, stackOf, type Box, type Seam } from '~/lib/editor/stacks'
+import { around, level, levelGuide, snap, type Ends, type Guide } from '~/lib/editor/snapping'
+import { findSeam, hiddenPoints, nodeHeight, pointOn, stackOf, type Box, type Point, type Seam } from '~/lib/editor/stacks'
 import { fragmentFromText, fragmentToText, type Fragment } from '~/lib/editor/clipboard'
 import { startingTriggers } from '~/lib/editor/triggers'
 import { wirePath } from '~/lib/editor/wires'
@@ -358,13 +358,65 @@ function isInView(box: Box) {
   return left < width.value && top < height.value && left + box.width * zoom > 0 && top + box.height * zoom > 0
 }
 
+// Where the end of a wire is. The box of a function can be another one while something in it is dragged.
+function endOf(edge: GraphEdge, type: 'source' | 'target', boxes = props.editor.boxes): Point | undefined {
+  const [id, handleId] = type === 'source' ? [edge.source, edge.sourceHandle] : [edge.target, edge.targetHandle]
+  const { nodes, positions, summaryContext } = props.editor
+  const box = boxes.get(id)
+  const called = functionOf(id, nodes)
+  if (called && box) {
+    const top = pointTops(called, box.height).get(handleId)
+    const isLeft = called.points.find(point => point.id === handleId)?.direction === 'in'
+    return top === undefined ? undefined : { x: box.x + (isLeft ? 0 : box.width), y: box.y + top }
+  }
+  const node = nodes.get(id)
+  const at = node && positions.get(id)
+  const point = at && pointOn(node, type, handleId, summaryContext)
+  return point && { x: at.x + point.x, y: at.y + point.y }
+}
+
+// The wires from what is dragged to something else. Copies don't have those.
+function endsOf(by: Point): Ends[] {
+  if (!settings.value.levelPoints || duplicating) return []
+  const { edges, nodes, positions, summaryContext } = props.editor
+  const wires = [...edges.values()].filter(({ source, target }) => dragged.has(source) !== dragged.has(target))
+  if (!wires.length) return []
+  // A function around what is dragged can change its size along with it.
+  const boxes = groupBoxes(nodes, (id) => {
+    const { x, y } = isBox(nodes.get(id)) ? nodes.get(id)!.position : positions.get(id)!
+    return dragged.has(id) ? { x: x + by.x, y: y + by.y } : { x, y }
+  }, summaryContext)
+  return wires.flatMap((edge) => {
+    const [mine, theirs] = dragged.has(edge.source)
+      ? [endOf(edge, 'source'), endOf(edge, 'target', boxes)]
+      : [endOf(edge, 'target'), endOf(edge, 'source', boxes)]
+    return mine && theirs ? [{ mine: { x: mine.x + by.x, y: mine.y + by.y }, theirs }] : []
+  })
+}
+
+// Of a function that stays where it is.
+function levelPoint(id: string, pointId: string, top: number): number {
+  const box = props.editor.boxes.get(id)
+  if (!settings.value.levelPoints || !box) return top
+  const ends = [...props.editor.edges.values()].flatMap((edge): Ends[] => {
+    const isSource = edge.source === id && edge.sourceHandle === pointId
+    if (!isSource && (edge.target !== id || edge.targetHandle !== pointId)) return []
+    const [mine, theirs] = [endOf(edge, isSource ? 'source' : 'target'), endOf(edge, isSource ? 'target' : 'source')]
+    return mine && theirs ? [{ mine: { x: mine.x, y: box.y + top }, theirs }] : []
+  })
+  const straight = level(ends, SNAP_REACH / flow.viewport.value.zoom)
+  guides.value = straight ? [levelGuide(straight)] : []
+  return straight ? straight.theirs.y - box.y : top
+}
+
 // The same way for everything that is dragged, so it stays one piece.
 function snapped(by: { x: number, y: number }): { x: number, y: number, guides: Guide[] } {
   const { snapToGrid: grid, lineUp } = settings.value
   const boxes = [...dragged].filter(id => props.editor.nodes.has(id)).map(drawnBox)
-  if ((!grid && !lineUp) || !boxes.length) return { ...by, guides: [] }
+  const ends = endsOf(by)
+  if ((!grid && !lineUp && !ends.length) || !boxes.length) return { ...by, guides: [] }
   const box = around(boxes)
-  const more = snap({ ...box, x: box.x + by.x, y: box.y + by.y }, others, { grid, lineUp, reach: SNAP_REACH / flow.viewport.value.zoom })
+  const more = snap({ ...box, x: box.x + by.x, y: box.y + by.y }, others, { grid, lineUp, reach: SNAP_REACH / flow.viewport.value.zoom }, ends)
   return { x: by.x + more.x, y: by.y + more.y, guides: more.guides }
 }
 
@@ -1004,7 +1056,11 @@ provide(CanvasKey, {
   readableIn: id => [...props.editor.variables.values(), ...parametersAround(id, props.editor.nodes)],
   editPoint: (id, pointId, change, dragging) =>
     props.editor.updatePoint(id, pointId, change, dragging ? { mergeKey: `move-point:${pointId}` } : undefined),
-  seal: () => props.editor.seal(),
+  levelPoint,
+  seal() {
+    guides.value = []
+    props.editor.seal()
+  },
   summaryContext: props.editor.summaryContext
 })
 

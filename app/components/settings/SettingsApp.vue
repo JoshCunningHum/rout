@@ -4,7 +4,7 @@ const open = defineModel<boolean>('open', { required: true })
 const settings = useAppSettings()
 
 const sections = [
-  { id: 'canvas', label: 'Canvas', icon: 'i-lucide-magnet', keywords: 'snapping snap grid line up align nodes drag move' }
+  { id: 'canvas', label: 'Canvas', icon: 'i-lucide-magnet', keywords: 'snapping snap grid line up align nodes points wires straight level drag move' }
 ]
 </script>
 
@@ -31,6 +31,15 @@ const sections = [
         <USwitch
           v-model="settings.lineUp"
           aria-label="Line up with other nodes"
+        />
+      </SettingsRow>
+      <SettingsRow
+        label="Line up connected points"
+        note="Dragged nodes, and the points of functions, snap to where a wire to them is straight. This comes before the others."
+      >
+        <USwitch
+          v-model="settings.levelPoints"
+          aria-label="Line up connected points"
         />
       </SettingsRow>
     </template>

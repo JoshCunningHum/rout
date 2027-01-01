@@ -45,6 +45,8 @@ export interface CanvasContext {
   resizeGroup: (id: string, box: Box) => void
   // While dragging, the changes are one step to undo until seal().
   editPoint: (id: string, pointId: string, change: Partial<Pick<FunctionPoint, 'label' | 'offset'>>, dragging?: boolean) => void
+  // How far from the top of its function a dragged point goes, which can be level with what it's wired to.
+  levelPoint: (id: string, pointId: string, top: number) => number
   seal: () => void
   resizeComment: (id: string, box: { x: number, y: number, width: number, height: number }) => void
   // Where the nodes are, for wires that go around them.

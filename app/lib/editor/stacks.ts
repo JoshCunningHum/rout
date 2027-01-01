@@ -78,6 +78,18 @@ export function nodeHeight(node: CanvasNode, context: SummaryContext): number {
   return NODE_SIZE.title + (rows ? rows * NODE_SIZE.row + NODE_SIZE.end : 0)
 }
 
+// Where a point is on the node, from its top left. Nothing when it doesn't have that point. The points of a function are in
+// functions.ts.
+export function pointOn(node: CanvasNode, type: 'source' | 'target', handleId: string, context: SummaryContext): Point | undefined {
+  const points = type === 'source' ? nodeOutputs(node, context) : nodeInputs(node, context)
+  const index = points.findIndex(({ id }) => id === handleId)
+  if (index < 0) return
+  const x = type === 'source' ? NODE_SIZE.width : 0
+  if (!namesPoints(node, points.length)) return { x, y: NODE_SIZE.title / 2 }
+  const above = definitionOf(node.kind).summary(node as never, context) ? 1 : 0
+  return { x, y: NODE_SIZE.title + (above + index + 0.5) * NODE_SIZE.row }
+}
+
 // Where each node is drawn. The first node's position places a stack, and the others follow below it, so
 // their own saved positions don't count.
 export function drawnPositions(nodes: Nodes, links: StackLinks, context: SummaryContext): Map<string, Point> {

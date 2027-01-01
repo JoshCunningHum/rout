@@ -50,8 +50,9 @@ function onMove(event: PointerEvent) {
   // A click often moves the mouse a little.
   if (!moving.moved && Math.abs(by) < 3) return
   moving.moved = true
-  const top = moving.top + by / viewport.value.zoom
-  const offset = Math.round(Math.max(0, Math.min(100, top / props.height * 100)) * 10) / 10
+  const top = canvas.levelPoint(props.node.id, moving.id, moving.top + by / viewport.value.zoom)
+  // Fine enough to end up on the same pixel as the point it's level with.
+  const offset = Math.round(Math.max(0, Math.min(100, top / props.height * 100)) * 1000) / 1000
   canvas.editPoint(props.node.id, moving.id, { offset }, true)
 }
 
