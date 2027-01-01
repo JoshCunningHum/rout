@@ -153,7 +153,7 @@ export const writtenIn = (steps: readonly Step[]): Set<string> =>
 
 // A variable that nothing sets always has its first value.
 function fillFixed(program: Program): Program {
-  const { variables, overrides, entries, steps } = program
+  const { variables, overrides, entries, watches, steps } = program
   const isInScript = scriptsUse(program)
   const written = writtenIn(steps)
   const values = new Map(variables.flatMap((variable): [string, Value][] => {
@@ -162,7 +162,7 @@ function fillFixed(program: Program): Program {
     return isPlain && !written.has(id) && !isInScript(variable) ? [[id, literal(type, initial as string | number | boolean)]] : []
   }))
   if (!values.size) return program
-  return { ...program, ...fill({ ...(overrides && { overrides }), entries, steps }, values) }
+  return { ...program, ...fill({ ...(overrides && { overrides }), entries, watches, steps }, values) }
 }
 
 // A parameter that gets the same plain value from every call, and from every trigger inside of the function, unless something
@@ -317,9 +317,13 @@ function dropUnused(program: Program): Program {
     }
   }
 
+  const kept = program.steps.filter(({ id }) => reached.has(id))
+  const seen = new Set([...program.entries.flatMap(({ trigger, guard }) => [trigger.id, ...watchesIn(guard?.condition)]),
+    ...kept.flatMap(({ action }) => action.kind === 'seen' ? [action.watchId] : [])])
   const result = {
     ...program,
-    steps: program.steps.filter(({ id }) => reached.has(id)),
+    watches: program.watches.filter(({ nodeId }) => seen.has(nodeId)),
+    steps: kept,
     functions: program.functions.filter(({ id }) => entered.has(id)).map(item => ({
       ...item,
       entries: Object.fromEntries(Object.entries(item.entries).filter(([entry]) => entered.get(item.id)!.has(entry)))
@@ -328,10 +332,15 @@ function dropUnused(program: Program): Program {
   return { ...result, variables: usedVariables(result) }
 }
 
-function usedVariables({ variables, overrides, entries, steps }: Program) {
+function watchesIn(condition: Condition | undefined): string[] {
+  if (condition?.kind === 'onScreen') return [condition.nodeId]
+  return condition?.kind === 'group' ? condition.conditions.flatMap(watchesIn) : []
+}
+
+function usedVariables({ variables, overrides, entries, watches, steps }: Program) {
   const isInScript = scriptsUse({ steps })
   // By id, so this also finds the ones that something is saved to.
-  const text = JSON.stringify([overrides, entries, steps])
+  const text = JSON.stringify([overrides, entries, watches, steps])
   return variables.filter(variable => text.includes(JSON.stringify(variable.id)) || isInScript(variable))
 }
 

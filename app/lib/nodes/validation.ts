@@ -8,6 +8,7 @@ import { tryRegex } from '~/lib/regex'
 import type { CanvasNode, Condition, SwitchNode, TextMatch, Value, ValueType, Variable, WindowMatch } from '~/types/space'
 import { isDrawn } from './detection'
 import { allFields, parameterFields, soughtNames, type NodeField } from './registry'
+import { findOf, isDetection } from './sought'
 import { conditionText, formulaText } from './values'
 import type { ReadVariable } from './variables'
 
@@ -167,9 +168,11 @@ function rowProblems(node: CanvasNode, variables: Variables): string[] {
 }
 
 function drawingProblems(node: CanvasNode): string[] {
-  if (node.kind !== 'detectImage') return []
-  const names = soughtNames(node)
-  return node.images.flatMap((image, index) => isDrawn(image) ? [] : [`${names.length > 1 ? `${names[index]}: ` : ''}Draw what to find on a screenshot`])
+  if (!isDetection(node)) return []
+  const find = findOf(node)
+  if (find.kind !== 'detectImage') return []
+  const names = soughtNames(find)
+  return find.images.flatMap((image, index) => isDrawn(image) ? [] : [`${names.length > 1 ? `${names[index]}: ` : ''}Draw what to find on a screenshot`])
 }
 
 // Everything wrong in a node, one line each. `parameters` are those of the function it calls.

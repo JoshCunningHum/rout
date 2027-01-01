@@ -127,7 +127,7 @@ export function reachOf(flow: Flow): Reach {
   const leads = (id: string) => led.has(id)
 
   const triggers = startingTriggers(flow.nodes.values(), flow.edges).filter(({ id }) => leads(id))
-  const { ports, nodes } = follow(flow, triggers.map(({ id }) => flow.next(id, 'out')))
+  const { ports, nodes } = follow(flow, triggers.flatMap(({ id }) => flow.out(id).map(({ target, targetHandle }) => ({ id: target, handle: targetHandle }))))
 
   // The triggers and their guards. The set also goes over what is added on the way.
   const starts = new Set(triggers.map(({ id }) => id))

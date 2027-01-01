@@ -5,6 +5,7 @@ import { tokenAt, tryParse } from '~/lib/formula/parse'
 import { bareKey, splitKeys } from '~/lib/keys'
 import { converted } from '~/lib/nodes/conditions'
 import { allFields, definitionOf, nodeInputs, nodeTitle, type NodeField, type SummaryContext } from '~/lib/nodes/registry'
+import { isDetection, isFind, soughtIn } from '~/lib/nodes/sought'
 import { formulaProblem, nodeProblems, patternProblem, variableProblems, windowsProblem } from '~/lib/nodes/validation'
 import { conditionText, formulaText, stripBrackets, windowText } from '~/lib/nodes/values'
 import { unknownKeys } from '~/lib/translators/ahk/keys'
@@ -110,7 +111,7 @@ function withoutSpaces(text: string): string {
 }
 
 function alwaysGives(condition: Condition): boolean | undefined {
-  if (condition.kind === 'group' || condition.kind === 'activeWindow') return
+  if (condition.kind === 'group' || condition.kind === 'activeWindow' || condition.kind === 'onScreen') return
   const expression = tryParse(conditionText(condition))
   return expression?.kind === 'literal' && typeof expression.value === 'boolean' ? expression.value : undefined
 }
@@ -145,6 +146,7 @@ function takesTime(node: CanvasNode): boolean {
     case 'triggerKey':
     case 'triggerMouse':
     case 'triggerTime':
+    case 'triggerScreen':
     case 'focusWindow':
     case 'detectImage':
     case 'detectPixel':
@@ -236,7 +238,11 @@ export function problemsOf(graph: SpaceGraph, flow: Flow, reach: Reach, reachabl
     if (isDown(node) && released(node).some(input => !goesUp.has(input))) {
       warn('staysDown', node.id, node.kind === 'click' ? 'Nothing lets go of this button' : 'Nothing lets go of these keys')
     }
-    if (node.kind === 'detectImage' && !formulaText(node.region).trim()) warn('wholeScreen', node.id, 'This looks at a whole screen, which is slow')
+    if (isDetection(node) && soughtIn(node) !== 'pixel' && !formulaText(node.region).trim()) {
+      const isWatched = starts.has(node.id) || (isFind(node) && reach.leads(node.id))
+      if (isWatched) warn('wholeScreen', node.id, 'This keeps looking at a whole screen, which is slow')
+      else if (soughtIn(node) === 'image') warn('wholeScreen', node.id, 'This looks at a whole screen, which is slow')
+    }
     if (node.kind === 'runCommand' && usesVariable(formulaText(node.command))) {
       warn('variableInCommand', node.id, 'What is in the variable runs as part of the command')
     }

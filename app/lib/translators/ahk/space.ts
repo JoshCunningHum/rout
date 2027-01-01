@@ -3,11 +3,13 @@ import { writtenIn } from '~/lib/analyzer/optimize'
 import { variablesIn } from '~/lib/analyzer/values'
 import { splitKeys } from '~/lib/keys'
 import { fromOrigin } from '~/lib/nodes/coordinates'
-import type { OverlayPlace, Variable } from '~/types/space'
+import { soughtNames } from '~/lib/nodes/registry'
+import { isDetection, soughtIn, soughtList } from '~/lib/nodes/sought'
+import type { ImageToFind, OverlayPlace, Sought, Variable } from '~/types/space'
 import type { ScriptPicture, TranslateOptions, Translation } from '../translator'
-import { ACTIONS, placeOf, type ActionContext } from './actions'
+import { ACTIONS, placeOf, soughtCode, type ActionContext } from './actions'
 import { createDetails, LONGEST_WRITTEN } from './details'
-import { hotkeyOf, mouseHotkeyOf, scheduleCode } from './keys'
+import { hotkeyOf, intervalCode, mouseHotkeyOf, scheduleCode } from './keys'
 import { comment, quoted, uniqueNames } from './text'
 import { createWriter, keptCode, literalCode, matchCode, windowsCode, type Writer } from './values'
 
@@ -40,7 +42,8 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
   const parameterNames = uniqueNames(program.parameters.map(({ name }) => name), 'p_')
   const parameters = new Map(program.parameters.map((variable, index) => [variable.id, { variable, key: parameterNames[index]! }]))
   for (const [id, { variable, key }] of parameters) variablesById.set(id, { variable, name: `flow.parameters.${key}` })
-  const write = createWriter([...program.variables, ...program.parameters], new Map([...variablesById].map(([id, { name }]) => [id, name])))
+  const write = createWriter([...program.variables, ...program.parameters], new Map([...variablesById].map(([id, { name }]) => [id, name])),
+    (nodeId, output) => `this.${watchOf(nodeId)}.Is(${whichOf(nodeId, output)})`)
 
   const used = variablesIn(program.steps).union(writtenIn(program.steps))
   // Nothing when no step needs any. A live script has all of them, for the log, and a formula can always have a mistake in it.
@@ -61,6 +64,39 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
     return exits.get(id)!
   }
   const linkCode = (link: Link) => quoted(!link ? '' : 'exit' in link ? `exit ${exitOf(link.exit)}` : steps.get(link.step)!)
+
+  // What keeps looking at the screen. Nodes that look for the same share it.
+
+  const pictures: ScriptPicture[] = []
+  function addPicture({ screenshotId, target }: ImageToFind) {
+    // The same picture is only there once.
+    const same = pictures.find(picture => picture.screenshotId === screenshotId && JSON.stringify(picture.target) === JSON.stringify(target))
+    if (same) return same
+    const picture = { file: `${space.id.replace(/\W/g, '_')}-${pictures.length + 1}.png`, screenshotId: screenshotId!, target: target! }
+    pictures.push(picture)
+    return picture
+  }
+  const captureOf = (sought: Sought) => program.overrides?.capture?.[sought]
+
+  const watches: { code: string, nodeIds: string[] }[] = []
+  const watchNames = new Map<string, string>()
+  function watchOf(nodeId: string): string {
+    if (!watchNames.has(nodeId)) {
+      const { node, every } = program.watches.find(watch => watch.nodeId === nodeId)!
+      const { tool, goal, region } = soughtCode(node, { write, addPicture })
+      const code = `RoutTool.Watching(RoutTool.${tool}Options(${goal}), ${region}, ${quoted(captureOf(soughtIn(node)) ?? '')}, ${write.value(every, 'number')})`
+      let index = watches.findIndex(watch => watch.code === code)
+      if (index < 0) index = watches.push({ code, nodeIds: [] }) - 1
+      watches[index]!.nodeIds.push(nodeId)
+      watchNames.set(nodeId, `w${index + 1}`)
+    }
+    return watchNames.get(nodeId)!
+  }
+  // Counted from 1, and 0 when it isn't there.
+  function whichOf(nodeId: string, output: string): number {
+    const { node } = program.watches.find(watch => watch.nodeId === nodeId)!
+    return soughtList(node).items.findIndex(({ id }) => id === output) + 1
+  }
 
   // Guards
 
@@ -93,7 +129,6 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
 
   // Steps
 
-  const pictures: ScriptPicture[] = []
   const usedPaths: string[] = []
   const scripts: string[] = []
   const told = new Map<string, string[]>()
@@ -109,14 +144,9 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
       settings,
       to: output => linkCode(next[output]),
       variable: id => variablesById.get(id)!,
-      addPicture({ screenshotId, target }) {
-        // The same picture is only there once.
-        const same = pictures.find(picture => picture.screenshotId === screenshotId && JSON.stringify(picture.target) === JSON.stringify(target))
-        if (same) return same
-        const picture = { file: `${space.id.replace(/\W/g, '_')}-${pictures.length + 1}.png`, screenshotId: screenshotId!, target: target! }
-        pictures.push(picture)
-        return picture
-      },
+      addPicture,
+      watch: watchOf,
+      captureOf,
       addPath(pathId) {
         if (!usedPaths.includes(pathId)) usedPaths.push(pathId)
         return `this.p${usedPaths.indexOf(pathId) + 1}`
@@ -153,8 +183,25 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
     return [`${name} := RoutPath(${quoted(fromOrigin(origin) || 'window')}, ${rate})`, ...parts.map(part => `${name}.Add(${quoted(part)})`)]
   })
 
-  function startOf({ trigger }: Entry): string {
-    if (trigger.kind === 'triggerTime') return `schedule: ${scheduleCode(trigger.schedule)}`
+  // A formula is worked out again for each interval.
+  const intervals: string[] = []
+  function everyOf(code: string, isFixed: boolean, nodeId: string): string {
+    if (isFixed) return code
+    const name = `e${intervals.length + 1}`
+    intervals.push(`static ${name}() => ${code} ${about([nodeId])}`)
+    return `ObjBindMethod(this, ${quoted(name)})`
+  }
+
+  function startOf({ trigger, output }: Entry): string {
+    if (trigger.kind === 'triggerTime') {
+      const { kind, every } = trigger.schedule
+      return `schedule: ${scheduleCode(trigger.schedule, kind === 'every' ? everyOf(intervalCode(every, write), every.amount.kind === 'literal', trigger.id) : '')}`
+    }
+    if (trigger.kind === 'triggerScreen') {
+      const names = soughtNames(trigger)
+      const which = whichOf(trigger.id, output!)
+      return `watch: ${quoted(watchOf(trigger.id))}, which: ${which}${names.length > 1 ? `, name: ${quoted(names[which - 1]!)}` : ''}`
+    }
     const rest = trigger.kind === 'triggerKey' ? splitKeys(trigger.keys).slice(1).map(press => quoted(hotkeyOf(press))) : []
     return `key: ${quoted(keyOf(trigger)!)}${rest.length ? `, rest: [${rest.join(', ')}]` : ''}`
   }
@@ -247,6 +294,8 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
       ...varLines,
       ...rules,
       ...checks,
+      ...intervals,
+      ...watches.flatMap(({ code, nodeIds }, index) => [`static o${index + 1}() => ${code} ${about(nodeIds)}`, `static w${index + 1} := RoutWatch(this, ${quoted(`o${index + 1}`)})`]),
       ...methods
     ]),
     ...scriptLines,
@@ -257,6 +306,6 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
     liveCode: classOf(liveMethods),
     about: aboutLines,
     pictures,
-    needsRoutd: program.steps.some(({ action }) => action.kind === 'detectImage' || action.kind === 'detectText')
+    needsRoutd: program.watches.length > 0 || program.steps.some(({ action }) => isDetection(action))
   }
 }

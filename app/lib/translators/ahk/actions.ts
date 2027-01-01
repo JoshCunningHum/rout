@@ -2,10 +2,11 @@ import type { ScriptSettings } from '~/constants/script-settings'
 import type { Action } from '~/lib/analyzer/program'
 import { splitKeys } from '~/lib/keys'
 import { soughtNames } from '~/lib/nodes/registry'
+import { findOf, soughtIn, soughtList, type FindNode } from '~/lib/nodes/sought'
 import { formulaText } from '~/lib/nodes/values'
-import type { ImageToFind, NodeKind, NodeOf, Value, Variable } from '~/types/space'
+import type { ImageToFind, NodeKind, NodeOf, Sought, Value, Variable } from '~/types/space'
 import type { ScriptPicture } from '../translator'
-import { buttonOf, heldKeys, hotkeyOf, modifierNames, mouseHotkeyOf, scheduleCode } from './keys'
+import { buttonOf, heldKeys, hotkeyOf, intervalCode, modifierNames, mouseHotkeyOf, scheduleCode } from './keys'
 import { quoted } from './text'
 import { keptCode, windowsCode, type Writer } from './values'
 
@@ -20,6 +21,10 @@ export interface ActionContext {
   // The variable itself and how it's reached, such as `this.v_health`.
   variable: (id: string) => { variable: Variable, name: string }
   addPicture: (image: ImageToFind) => ScriptPicture
+  // The name of what watches the screen for this node, such as `w1`.
+  watch: (nodeId: string) => string
+  // Nothing for the standard way.
+  captureOf: (sought: Sought) => 'duplication' | undefined
   // How a recorded path is reached, such as `this.p1`.
   addPath: (pathId: string) => string
   // The same for the code of a script node, such as `this.c1`.
@@ -52,19 +57,44 @@ function save(id: string | undefined, code: string, { variable, saved }: ActionC
   return id ? [`  ${variable(id).name} := ${code}`, ...saved(id)] : []
 }
 
-// `outputs` has one for each thing it looked for.
-const found = (search: string, saves: string[], { to }: ActionContext, outputs = ['found']) => [
-  `found := ${search}`,
-  'if !found',
-  `  return ${to('notFound')}`,
-  ...saves.map(line => line.trim()),
-  new Set(outputs.map(to)).size === 1 ? `return ${to(outputs[0]!)}` : `return [${outputs.map(to).join(', ')}][found.which]`
-]
+// What to look for and where, for `RoutTool`. The same for one search and for a watch.
+export function soughtCode(node: FindNode, { write, addPicture }: Pick<ActionContext, 'write' | 'addPicture'>) {
+  const region = node.region ? write.value(node.region, 'region') : '""'
+  switch (node.kind) {
+    case 'detectImage': {
+      const images = node.images.map(image => `{ file: ${quoted(addPicture(image).file)}, tolerance: ${write.value(image.tolerance, 'number')} }`)
+      return { tool: 'Image', goal: `[${images.join(', ')}]`, region }
+    }
+    // Patterns as they were typed, not formulas.
+    case 'detectText': return { tool: 'Text', goal: `${listCode(node.texts.map(({ text }) => formulaText(text)))}, ${node.matchCase}`, region }
+    case 'detectPixel': {
+      const pixels = node.pixels.map(({ color, tolerance }) => `{ color: ${write.value(color, 'color')}, tolerance: ${write.value(tolerance, 'number')} }`)
+      return { tool: 'Pixel', goal: `[${pixels.join(', ')}]`, region: node.where === 'point' ? `RoutTool.Point(${write.value(node.at, 'position')})` : region }
+    }
+  }
+}
 
-// The log says which of several it found.
-const namesCode = (node: NodeOf<'detectImage' | 'detectText'>) => {
+const SEARCHES = { Image: 'FindImage', Text: 'ReadText', Pixel: 'FindPixel' } as const
+
+function lookFor(node: FindNode, context: ActionContext): string[] {
+  const { to } = context
+  const { tool, goal, region } = soughtCode(node, context)
+  // The log says which of several it found.
   const names = soughtNames(node)
-  return names.length > 1 ? `, ${listCode(names)}` : ''
+  const way = context.captureOf(soughtIn(node))
+  const rest = [names.length > 1 ? listCode(names) : way && '""', way && quoted(way)].filter(Boolean)
+  const outputs = soughtList(node).items.map(({ id }) => to(id))
+  const saves = [
+    ...(node.kind === 'detectText' ? save(node.saveTextTo, 'found.text', context) : []),
+    ...save(node.savePositionTo, 'found.at', context)
+  ]
+  return [
+    `found := RoutTool.${SEARCHES[tool as keyof typeof SEARCHES]}(${['flow', goal, region, node.waitTimeoutMS, ...rest].join(', ')})`,
+    'if !found',
+    `  return ${to('notFound')}`,
+    ...saves.map(line => line.trim()),
+    new Set(outputs).size === 1 ? `return ${outputs[0]}` : `return [${outputs.join(', ')}][found.which]`
+  ]
 }
 
 // What can fail, such as `RoutWindow.Focus`. Without anything connected to that, the mistake ends the flow.
@@ -105,7 +135,17 @@ export const ACTIONS: { [Kind in Action['kind']]?: Lines<Kind> } = {
     return [`return ${call('WaitFor', quoted(first!), String(waitTimeoutMS), undefined, undefined, rest.length ? listCode(rest) : undefined)} ? ${to('out')} : ""`]
   },
 
-  triggerTime: ({ schedule, waitTimeoutMS }, { to }) => [`return flow.WaitForTime(${scheduleCode(schedule)}, ${waitTimeoutMS}) ? ${to('out')} : ""`],
+  triggerTime({ schedule, waitTimeoutMS }, { write, to }) {
+    const interval = schedule.kind === 'every' ? intervalCode(schedule.every, write) : ''
+    return [`return flow.WaitForTime(${scheduleCode(schedule, interval)}, ${waitTimeoutMS}) ? ${to('out')} : ""`]
+  },
+
+  triggerScreen: (node, context) => lookFor(findOf(node), context),
+
+  seen({ watchId, savePositionTo, saveTextTo }, context) {
+    const saves = [...save(saveTextTo, 'found.text', context), ...save(savePositionTo, 'found.at', context)]
+    return [`if found := this.${context.watch(watchId)}.found {`, ...saves.map(line => `  ${line.trim()}`), '}', `return ${context.to('out')}`]
+  },
 
   triggerMouse(node, { write, to }) {
     const place = placeOf(node, write)
@@ -207,28 +247,9 @@ export const ACTIONS: { [Kind in Action['kind']]?: Lines<Kind> } = {
 
   script: ({ code }, { to, addScript }) => [...(code.trim() ? [`${addScript(code)}(this.vars)`] : []), `return ${to('out')}`],
 
-  detectPixel(node, context) {
-    const { write } = context
-    const search = `RoutScreen.FindPixel(flow, ${write.value(node.at, 'position')}, ${write.value(node.color, 'color')}, ${write.value(node.tolerance, 'number')}, ${node.waitTimeoutMS})`
-    return found(search, save(node.savePositionTo, 'found.at', context), context)
-  },
-
-  detectImage(node, context) {
-    const { write, addPicture } = context
-    const region = node.region ? write.value(node.region, 'region') : '""'
-    const images = node.images.map(image => `{ file: ${quoted(addPicture(image).file)}, tolerance: ${write.value(image.tolerance, 'number')} }`)
-    const search = `RoutTool.FindImage(flow, [${images.join(', ')}], ${region}, ${node.waitTimeoutMS}${namesCode(node)})`
-    return found(search, save(node.savePositionTo, 'found.at', context), context, node.images.map(({ id }) => id))
-  },
-
-  detectText(node, context) {
-    const { write } = context
-    const region = node.region ? write.value(node.region, 'region') : '""'
-    // Patterns as they were typed, not formulas.
-    const patterns = listCode(node.texts.map(({ text }) => formulaText(text)))
-    const search = `RoutTool.ReadText(flow, ${patterns}, ${node.matchCase}, ${region}, ${node.waitTimeoutMS}${namesCode(node)})`
-    return found(search, [...save(node.saveTextTo, 'found.text', context), ...save(node.savePositionTo, 'found.at', context)], context, node.texts.map(({ id }) => id))
-  }
+  detectPixel: lookFor,
+  detectImage: lookFor,
+  detectText: lookFor
 }
 
 export const supports = (kind: NodeKind) => kind in ACTIONS || ['switch', 'goTo', 'function', 'functionCall', 'group', 'comment'].includes(kind)

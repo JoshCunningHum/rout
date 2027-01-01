@@ -10,7 +10,8 @@ import { canDrop, drawnPositions, dropChanges, hiddenPoints, nodeHeight, stackLi
 import { withPlainCases } from '~/lib/nodes/conditions'
 import { createNode, nodeInputs, nodeOutputs, nodeTitle, type SummaryContext } from '~/lib/nodes/registry'
 import { variableProblems } from '~/lib/nodes/validation'
-import { isDetection, setupsOf, withSetups, type Screenshot } from '~/lib/nodes/detection'
+import { setupsOf, withSetups, type Screenshot } from '~/lib/nodes/detection'
+import { isDetection, soughtIn } from '~/lib/nodes/sought'
 import { picturesOf, screenshotIdsOf, withPictures } from '~/lib/nodes/pictures'
 import type { MousePath } from '~/lib/recording/paths'
 import { newVariable } from '~/lib/nodes/variables'
@@ -365,7 +366,7 @@ export function useSpaceEditor(graph: SpaceGraph, {
     nodes = nodes.map((node) => {
       // Copied from another space, which has the screenshot.
       if (isDetection(node)) {
-        return withSetups(node, setupsOf(node).map(setup => state.screenshots.has(setup.screenshotId ?? '') ? setup : {}))
+        node = withSetups(node, setupsOf(node).map(setup => state.screenshots.has(setup.screenshotId ?? '') ? setup : {}))
       }
       // The same goes for the pictures of positions, and for a path.
       node = withPictures(node, id => state.screenshots.has(id) ? id : undefined)
@@ -795,7 +796,7 @@ export function useSpaceEditor(graph: SpaceGraph, {
     ])
   }
 
-  // For one of the images of a node, or for all of its texts. Taking it again keeps what to find, unless the size is different.
+  // For one of the images of a node, or for all of its texts or pixels. Taking it again keeps what to find, unless the size is different.
   function addScreenshot(id: string, screenshot: Screenshot, index = 0) {
     const node = state.nodes.get(id)
     if (!node || !isDetection(node)) return
@@ -817,7 +818,9 @@ export function useSpaceEditor(graph: SpaceGraph, {
       state.screenshots = new Map([...state.screenshots, [screenshot.id, screenshot]])
       unsavedScreenshots.push(screenshot)
     }
-    const picked = { ...setPath(node, path, value), ...(color && { color }), pictures: { ...picturesOf(node), [path]: screenshot?.id } } as CanvasNode
+    const isForFirst = color && isDetection(node) && soughtIn(node) === 'pixel'
+    const withColor = isForFirst ? setPath(node, 'pixels.0.color', color) : node
+    const picked = { ...setPath(withColor, path, value), pictures: { ...picturesOf(node), [path]: screenshot?.id } } as CanvasNode
     commit('Pick position', [nodeChange(node, withPictures(picked, id => id))])
   }
 

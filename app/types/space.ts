@@ -95,6 +95,8 @@ export type Condition
     | Compare
     | { kind: 'activeWindow', windows: WindowMatch[] }
     | { kind: 'group', match: 'all' | 'any' | 'none', conditions: Condition[] }
+    // Only in a program: what a node before a trigger sees now. `output` is the one of that node. See lib/analyzer/program.ts.
+    | { kind: 'onScreen', nodeId: string, output: string, label: string }
 
 // The id is also the output's handle, so renaming or reordering rows never moves a wire.
 export interface Branch {
@@ -176,7 +178,8 @@ export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'
 // in the computer's own time zone.
 export interface Schedule {
   kind: 'every' | 'daily' | 'once'
-  every: { amount: number, unit: 'seconds' | 'minutes' | 'hours' }
+  // Worked out again for each interval.
+  every: { amount: Value, unit: 'milliseconds' | 'seconds' | 'minutes' | 'hours' }
   // `18:00`
   daily: { time: string, weekdays: Weekday[] }
   // `2027-01-31T18:00`, or empty until one is picked.
@@ -185,6 +188,24 @@ export interface Schedule {
 
 export interface TriggerTimeNode extends TriggerBase<'triggerTime'> {
   schedule: Schedule
+}
+
+// Starts when one of the things it looks for appears, and again after that was gone. Only the lists and fields of `look` count.
+// The others are kept, so switching back restores them. See docs/design/detection.md, On the screen.
+export interface TriggerScreenNode extends TriggerBase<'triggerScreen'>, ScreenshotSetup, Placed {
+  look: Sought
+  // In ms, from one look to the next.
+  every: Value
+  images: ImageToFind[]
+  texts: TextToFind[]
+  pixels: PixelToFind[]
+  // For images and texts, the whole screen when missing.
+  region?: Value
+  where: DetectPixelNode['where']
+  at: Value
+  matchCase: boolean
+  savePositionTo?: string
+  saveTextTo?: string
 }
 
 // Actions. See docs/design/actions.md.
@@ -341,6 +362,8 @@ export interface ScriptNode extends NodeBase<'script'> {
 
 // Detection. See docs/design/detection.md. `screenshotId` and `target` come with screenshots.
 
+export type Sought = 'image' | 'text' | 'pixel'
+
 // Set up on a screenshot. See lib/nodes/detection.ts.
 export interface ScreenshotSetup {
   screenshotId?: string
@@ -376,10 +399,20 @@ export interface DetectImageNode extends DetectionBase<'detectImage'> {
   region?: Value
 }
 
-export interface DetectPixelNode extends DetectionBase<'detectPixel'>, Placed {
-  at: Value
+export interface PixelToFind {
+  id: string
+  label?: string
   color: Value
   tolerance: Value
+}
+
+// Its screenshot is only there to take colors from, so there is never a `target`.
+export interface DetectPixelNode extends DetectionBase<'detectPixel'>, Placed, ScreenshotSetup {
+  pixels: PixelToFind[]
+  // All of them are looked for at `at`, or anywhere in `region`. The other one is kept.
+  where: 'point' | 'area'
+  at: Value
+  region?: Value
 }
 
 export interface DetectTextNode extends DetectionBase<'detectText'>, ScreenshotSetup {
@@ -478,6 +511,9 @@ export interface SpaceOverrides {
   clearLog?: true
   // While a flow is running, a note on the main screen says so.
   overlay?: OverlayPlace
+  // How pictures of the screen are taken for what is looked for. The standard way when missing. See docs/design/detection.md,
+  // Capturing.
+  capture?: Partial<Record<Sought, 'duplication'>>
 }
 
 export type OverlayPlace = 'topLeft' | 'top' | 'topRight' | 'bottomLeft' | 'bottom' | 'bottomRight'
@@ -486,6 +522,7 @@ export type CanvasNode
   = | TriggerKeyNode
     | TriggerMouseNode
     | TriggerTimeNode
+    | TriggerScreenNode
     | ClickNode
     | DragNode
     | MoveMouseNode

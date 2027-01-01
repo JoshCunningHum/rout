@@ -1,4 +1,5 @@
 import { splitKeys } from '~/lib/keys'
+import type { Writer } from './values'
 import type { KeyModifier, MouseButton, Schedule, Weekday } from '~/types/space'
 
 // Neovim's notation as AHK writes it. See docs/design/node-structure.md, Keyboard.
@@ -70,11 +71,19 @@ export const mouseHotkeyOf = (button: MouseButton, modifiers: readonly KeyModifi
 
 // As AHK counts them.
 const DAYS: Record<Weekday, number> = { sun: 1, mon: 2, tue: 3, wed: 4, thu: 5, fri: 6, sat: 7 }
-const UNITS = { seconds: 1000, minutes: 60_000, hours: 3_600_000 }
+const UNITS = { milliseconds: 1, seconds: 1000, minutes: 60_000, hours: 3_600_000 }
+
+// In ms.
+export function intervalCode({ amount, unit }: Schedule['every'], write: Pick<Writer, 'value'>): string {
+  if (amount.kind === 'literal') return String(Number(amount.value) * UNITS[unit])
+  const code = write.value(amount, 'number')
+  return unit === 'milliseconds' ? code : `(${code}) * ${UNITS[unit]}`
+}
 
 // For `RoutClock`.
-export function scheduleCode({ kind, every, daily, once }: Schedule): string {
-  if (kind === 'every') return `{ every: ${every.amount * UNITS[every.unit]} }`
+export function scheduleCode(schedule: Schedule, interval: string): string {
+  const { kind, daily, once } = schedule
+  if (kind === 'every') return `{ every: ${interval} }`
   if (kind === 'daily') return `{ daily: "${daily.time.replace(/\D/g, '')}", days: "${daily.weekdays.map(day => DAYS[day]).sort().join('')}" }`
   const digits = once.replace(/\D/g, '').slice(0, 14)
   return `{ once: "${digits && digits.padEnd(14, '0')}" }`

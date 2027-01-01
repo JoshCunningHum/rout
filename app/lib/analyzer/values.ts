@@ -43,7 +43,8 @@ export function toValue(source: string | Expression, variables: Variables, wante
 // The same for a condition. `left` stands in for the left side of a comparison.
 export function toCondition(condition: Condition, variables: Variables, left?: Value): Condition {
   switch (condition.kind) {
-    case 'activeWindow': return condition
+    case 'activeWindow':
+    case 'onScreen': return condition
     case 'group': return { ...condition, conditions: condition.conditions.map(inner => toCondition(inner, variables)) }
     case 'formula': return { kind: 'formula', value: toValue(conditionText(condition), variables, 'boolean') }
     case 'compare':

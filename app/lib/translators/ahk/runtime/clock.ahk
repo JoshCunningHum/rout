@@ -1,10 +1,31 @@
-; When a time trigger is due. A schedule is `{ every: 30000 }`, `{ daily: "1800", days: "23456" }` with 1 for
+; When a time trigger is due. A schedule is `{ every: 30000 }`, also with a function that gives the ms, `{ daily: "1800", days: "23456" }` with 1 for
 ; Sunday, or `{ once: "20270131180000" }`.
 class RoutClock {
   __New(schedule) {
     this.schedule := schedule
+    this.latest := 1000
+    this.isWrong := false
     ; In ms of `Rout.Ticks` for `every`, and otherwise as AHK writes a time. Nothing when it never comes.
-    this.next := schedule.HasOwnProp("every") ? Rout.Ticks() + schedule.every : this.FindNext()
+    this.next := schedule.HasOwnProp("every") ? Rout.Ticks() + this.Interval() : this.FindNext()
+  }
+
+  ; Asked for each interval, since its formula can give something else by then.
+  Interval() {
+    every := this.schedule.every
+    if IsObject(every) {
+      try {
+        every := every()
+        this.latest := every
+        this.isWrong := false
+      } catch Any as problem {
+        ; Said once, until it works again. It goes on with the interval it had.
+        if !this.isWrong
+          Rout.Report("The interval of a time trigger", problem)
+        this.isWrong := true
+        every := this.latest
+      }
+    }
+    return Max(every, 10)
   }
 
   FindNext() {
@@ -37,7 +58,8 @@ class RoutClock {
       if late < 0
         return false
       ; What was missed isn't made up for.
-      this.next += this.schedule.every * (1 + Floor(late / this.schedule.every))
+      interval := this.Interval()
+      this.next += interval * (1 + Floor(late / interval))
       return true
     }
     late := DateDiff(A_Now, this.next, "Seconds")

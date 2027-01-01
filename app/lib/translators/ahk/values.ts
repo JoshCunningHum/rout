@@ -107,7 +107,8 @@ const MAKES = ['list', 'dictionary', 'pair', 'position', 'region']
 export type Writer = ReturnType<typeof createWriter>
 
 // `names` has how each variable is reached, such as `this.v_health`.
-export function createWriter(variables: readonly Variable[], names: ReadonlyMap<string, string>) {
+// `isSeen` writes whether a watch sees something, which only the guards of a space ask.
+export function createWriter(variables: readonly Variable[], names: ReadonlyMap<string, string>, isSeen?: (nodeId: string, output: string) => string) {
   const types = new Map<string, FormulaType>(variables.map(({ id, type }) => [id, type]))
 
   // Shared values are worked out the first time they are needed, in a variable of the method.
@@ -262,6 +263,7 @@ export function createWriter(variables: readonly Variable[], names: ReadonlyMap<
     function conditionCode(condition: Condition): Code {
       switch (condition.kind) {
         case 'formula': return write(condition.value, 'boolean')
+        case 'onScreen': return whole(isSeen!(condition.nodeId, condition.output))
         case 'activeWindow': return whole(`RoutScreen.IsActive(${windowsCode(condition.windows)})`)
         case 'compare': return operationCode(condition.operator, [condition.left, condition.right], condition.matchCase)
         case 'group': {

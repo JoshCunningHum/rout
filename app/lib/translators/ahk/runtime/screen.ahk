@@ -115,20 +115,6 @@ class RoutScreen {
     return "#" StrLower(SubStr(PixelGetColor(Round(at.x), Round(at.y)), 3))
   }
 
-  ; Nothing when the color isn't there in time. `tolerance` goes from 0 to 100 (anything), as for images.
-  static FindPixel(flow, position, color, tolerance, wait) {
-    most := Floor(765 * Min(Max(tolerance, 0), 100) / 100)
-    isThere := flow.LookFor(wait, 10, () => RoutScreen.Difference(RoutScreen.PixelColor(position), color) <= most)
-    return isThere ? { at: RoutValue.Settled(position) } : ""
-  }
-
-  static Difference(a, b) {
-    result := 0
-    loop 3
-      result += Abs(RoutValue.PartOfColor(a, A_Index) - RoutValue.PartOfColor(b, A_Index))
-    return result
-  }
-
   ; The active window, or another one by its id
 
   static Title(id := "A") {

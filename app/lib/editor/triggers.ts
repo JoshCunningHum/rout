@@ -1,3 +1,4 @@
+import { isFind } from '~/lib/nodes/sought'
 import type { CanvasNode, GraphEdge, SpaceGraph } from '~/types/space'
 
 // Which triggers start a flow. The others are in the middle of one, which waits there. See
@@ -7,7 +8,8 @@ export type TriggerNode = Extract<CanvasNode, { waitTimeoutMS: number, kind: `tr
 
 export const isTrigger = (node: CanvasNode): node is TriggerNode => node.kind.startsWith('trigger')
 
-export const isGuard = (node: CanvasNode | undefined) => node?.kind === 'if' || node?.kind === 'switch'
+// What can decide whether a trigger works. A Find node in front of one keeps looking in the background.
+export const isGuard = (node: CanvasNode | undefined) => node?.kind === 'if' || node?.kind === 'switch' || (!!node && isFind(node))
 
 // From top to bottom, as on the canvas. `at` is where a node is drawn.
 export function startingTriggers(

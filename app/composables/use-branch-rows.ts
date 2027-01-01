@@ -1,7 +1,8 @@
-import { newImage } from '~/lib/nodes/detection'
+import { newImage, newPixel } from '~/lib/nodes/detection'
 import { nodeOutputs } from '~/lib/nodes/registry'
+import { findOf, isDetection, soughtList } from '~/lib/nodes/sought'
 import { draft, emptyCondition } from '~/lib/nodes/values'
-import type { Branch, CanvasNode, Case, Condition, ImageToFind, TextToFind, Value } from '~/types/space'
+import type { Branch, CanvasNode, Case, Condition, ImageToFind, PixelToFind, TextToFind, Value } from '~/types/space'
 
 export interface BranchRow {
   id: string
@@ -14,7 +15,7 @@ export interface BranchRow {
   value?: Value
 }
 
-type Row = Branch | Case | ImageToFind | TextToFind
+type Row = Branch | Case | ImageToFind | TextToFind | PixelToFind
 
 // The branches of an If, the cases of a Switch, or what a detection node looks for, in the order they are checked. Both
 // the form and the dialog edit them. See docs/design/conditions.md.
@@ -25,8 +26,7 @@ export function useBranchRows(node: () => CanvasNode) {
     const current = node()
     if (current.kind === 'if') return { path: 'branches', items: current.branches }
     if (current.kind === 'switch') return { path: 'cases', items: current.cases }
-    if (current.kind === 'detectImage') return { path: 'images', items: current.images }
-    if (current.kind === 'detectText') return { path: 'texts', items: current.texts }
+    if (isDetection(current)) return soughtList(current)
     return { path: '', items: [] }
   })
 
@@ -59,8 +59,10 @@ export function useBranchRows(node: () => CanvasNode) {
     const id = crypto.randomUUID()
     const current = node()
     if (current.kind === 'switch') return { id, comparand: draft(), matchCase: false }
-    if (current.kind === 'detectImage') return newImage(current)
-    return current.kind === 'detectText' ? { id } : { id, condition: emptyCondition() }
+    if (!isDetection(current)) return { id, condition: emptyCondition() }
+    const find = findOf(current)
+    if (find.kind === 'detectImage') return newImage(find)
+    return find.kind === 'detectPixel' ? newPixel(find) : { id }
   }
 
   function remove(index: number) {

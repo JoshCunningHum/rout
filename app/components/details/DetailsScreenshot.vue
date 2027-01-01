@@ -12,11 +12,16 @@ const props = defineProps<{
   // Variables, only to look at.
   places?: PlaceOnShot[]
   active: 'region' | 'target'
+  // What to find is the color of a pixel, so it's clicked instead of drawn.
+  picksColor?: boolean
+  // Where that is.
+  pixel?: Point | null
 }>()
 const emit = defineEmits<{
   region: [box: PickBox]
   // `isNew` when it was drawn, rather than moved or resized.
   target: [box: PickBox, isNew: boolean]
+  pixel: [at: Point, color: string]
 }>()
 
 const shot = computed(() => props.screenshot.shot)
@@ -99,6 +104,19 @@ const whole = computed<PickBox>(() => ({ left: 0, top: 0, right: shot.value.widt
 // What to find is always inside where to look.
 const limits = computed(() => props.active === 'target' && props.region && !props.isCalculated ? props.region : whole.value)
 
+async function pickColor(event: MouseEvent) {
+  if (!picture.value || !stage.value) return
+  const { left, top } = stage.value.getBoundingClientRect()
+  const x = clamp(Math.floor((event.clientX - left) / scale.value), 0, shot.value.width - 1)
+  const y = clamp(Math.floor((event.clientY - top) / scale.value), 0, shot.value.height - 1)
+  // Without its color profile, since a script sees the plain numbers too.
+  const pixel = await createImageBitmap(picture.value, x, y, 1, 1, { colorSpaceConversion: 'none' })
+  const canvas = new OffscreenCanvas(1, 1).getContext('2d')!
+  canvas.drawImage(pixel, 0, 0)
+  const color = [...canvas.getImageData(0, 0, 1, 1).data.slice(0, 3)].map(part => part.toString(16).padStart(2, '0')).join('')
+  emit('pixel', { x, y }, `#${color}`)
+}
+
 let drag: { start: Point, change: (to: Point) => PickBox, isNew: boolean } | null = null
 // While dragging.
 const changed = shallowRef<PickBox | null>(null)
@@ -110,6 +128,7 @@ function edgeAt(event: MouseEvent): Point {
 
 function onPress(event: PointerEvent, from?: PickBox, sides?: (keyof PickBox)[]) {
   if (event.button !== 0) return
+  if (props.picksColor && props.active === 'target') return void pickColor(event)
   const start = edgeAt(event)
   const corner = { x: limits.value.left, y: limits.value.top }
   const back = { x: -corner.x, y: -corner.y }
@@ -208,6 +227,12 @@ function styleOf({ left, top, right, bottom }: PickBox) {
           class="pointer-events-none absolute outline-2 outline-inverted"
           :style="styleOf(shown.target)"
           data-target
+        />
+        <div
+          v-if="pixel"
+          class="pointer-events-none absolute size-4 -translate-1/2 rounded-full border-2 border-white outline-2 outline-black/60"
+          :style="{ left: `${(pixel.x + 0.5) * scale}px`, top: `${(pixel.y + 0.5) * scale}px` }"
+          data-pixel
         />
         <PickerBox
           v-if="shown[active] && !(isCalculated && active === 'region')"

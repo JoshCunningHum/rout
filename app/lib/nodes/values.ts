@@ -53,6 +53,7 @@ export function conditionText(condition: Condition): string {
 
 // What to call a condition where there is little room. Empty for a block, which is too long for that.
 export function conditionLabel(condition: Condition): string {
+  if (condition.kind === 'onScreen') return condition.label
   if (condition.kind !== 'activeWindow') return conditionText(condition).trim()
   const windows = condition.windows.map(windowText).filter(Boolean)
   return windows.length ? `${windows.join(' or ')} is active` : ''

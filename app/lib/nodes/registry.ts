@@ -1,7 +1,8 @@
 import type { NodeCategory } from '~/constants/nodes'
 import type { FormulaType } from '~/lib/formula/functions'
-import type { CanvasNode, DetectImageNode, DetectTextNode, FunctionNode, FunctionPoint, KeyModifier, MouseButton, NodeKind, NodeOf, Value, ValueType, Variable } from '~/types/space'
-import { newSchedule, scheduleText, WEEKDAYS } from './schedule'
+import type { CanvasNode, FunctionNode, FunctionPoint, KeyModifier, MouseButton, NodeKind, NodeOf, Value, ValueType, Variable } from '~/types/space'
+import { LEAST_MS, newSchedule, scheduleText, WEEKDAYS } from './schedule'
+import { findOf, isAtPoint, isDetection, soughtIn, soughtList, type DetectionNode } from './sought'
 import { conditionLabel, conditionSummary, draft, emptyCondition, screenText, valueText, windowText } from './values'
 import { literalText } from './variables'
 
@@ -53,7 +54,7 @@ export interface NodeField {
     | 'parameters'
     // What a recording kept.
     | 'mousePath' | 'timings'
-    // The images or texts to look for, and the dialog to set them up in.
+    // The images, texts or pixels to look for, and the dialog to set them up in.
     | 'detectionSetup'
   // For numbers.
   min?: number
@@ -123,7 +124,7 @@ export interface NodeDefinition<Node extends CanvasNode = CanvasNode> {
   parts?: (node: Node) => SummaryPart[]
   fields: NodeField[]
   // The ones of each item in a list, with the name of that item. `detectionSetup` shows them.
-  itemFields?: (node: Node) => { name: string, field: NodeField }[]
+  itemFields?: (node: Node) => { name: string, fields: NodeField[] }[]
 }
 
 const IN = (): NodeOutput[] => [{ id: 'in', label: 'In' }]
@@ -133,25 +134,42 @@ const outOrFailed = (): NodeOutput[] => [
   { id: 'failed', label: 'Failed', tone: 'failure' }
 ]
 const NOT_FOUND: NodeOutput = { id: 'notFound', label: 'Not found', tone: 'failure' }
-const foundOrNot = (): NodeOutput[] => [{ id: 'found', label: 'Found', tone: 'success' }, NOT_FOUND]
 
-// What each image or text of a detection node is called.
-export function soughtNames(node: DetectImageNode | DetectTextNode): string[] {
-  return node.kind === 'detectImage'
-    ? node.images.map(({ label }, index) => label || `Image ${index + 1}`)
-    : node.texts.map(({ label, text }) => label || valueText(text) || 'Any text')
+// What each image, text or pixel of a detection node is called.
+export function soughtNames(node: DetectionNode): string[] {
+  const find = findOf(node)
+  if (find.kind === 'detectImage') return find.images.map(({ label }, index) => label || `Image ${index + 1}`)
+  if (find.kind === 'detectText') return find.texts.map(({ label, text }) => label || valueText(text) || 'Any text')
+  return find.pixels.map(({ label, color }, index) => label || valueText(color) || `Pixel ${index + 1}`)
 }
 
-// One for each, in the order they are looked for.
-function foundOutputs(node: DetectImageNode | DetectTextNode): NodeOutput[] {
-  const items = node.kind === 'detectImage' ? node.images : node.texts
-  const names = items.length === 1 ? ['Found'] : soughtNames(node)
-  return [...items.map(({ id }, index): NodeOutput => ({ id, label: names[index]!, tone: 'success' })), NOT_FOUND]
+// One for each, in the order they are looked for. A trigger only goes on when something is found.
+function foundOutputs(node: DetectionNode): NodeOutput[] {
+  const { items } = soughtList(node)
+  const names = items.length === 1 ? [items[0]!.label || 'Found'] : soughtNames(node)
+  const found = items.map(({ id }, index): NodeOutput => ({ id, label: names[index]!, tone: 'success' }))
+  return node.kind === 'triggerScreen' ? found : [...found, NOT_FOUND]
 }
 
-// The same field for each item in a list.
-const forEach = (items: { label?: string }[], list: string, word: string, field: NodeField) =>
-  items.map(({ label }, index) => ({ name: label || `${word} ${index + 1}`, field: { ...field, path: `${list}.${index}.${field.path}` } }))
+// The same fields for each item in the list.
+const SOUGHT = { images: 'Image', texts: 'Text', pixels: 'Pixel' }
+function soughtFields(node: DetectionNode) {
+  const { path: list, items } = soughtList(node)
+  return items.map(({ label }, index) => ({
+    name: label || `${SOUGHT[list]} ${index + 1}`,
+    fields: ITEM_FIELDS[list].map((field): NodeField => ({ ...field, path: `${list}.${index}.${field.path}` }))
+  }))
+}
+
+// The colors, the texts, and where. Several of them are named by the outputs.
+function soughtParts(node: DetectionNode): SummaryPart[] {
+  const find = findOf(node)
+  const only = find.kind === 'detectText' ? find.texts.map(({ text }) => text) : find.kind === 'detectPixel' ? find.pixels.map(({ color }) => color) : []
+  return [
+    ...(only.length === 1 ? words(valueText(only[0])) : []),
+    ...(isAtPoint(node) ? placed('at', 'at', 'at' in node ? node.at : undefined) : words(prefixed('in', node.region)))
+  ]
+}
 
 // In the order they have on the border.
 const pointsOf = (node: FunctionNode | undefined, direction: FunctionPoint['direction']): NodeOutput[] =>
@@ -193,9 +211,25 @@ const holdField: NodeField = { path: 'holdMs', label: 'Hold (ms)', input: 'numbe
 const gapField: NodeField = { path: 'gapMs', label: 'Gap (ms)', input: 'numberFormula', min: 0, step: 10, optional: true }
 const hasNoTimings = (node: CanvasNode) => !('timings' in node && node.timings)
 const timeoutField: NodeField = { path: 'waitTimeoutMS', label: 'Wait up to (ms)', input: 'number', min: -1, help: '-1 waits forever, 0 doesn\'t wait' }
+const isEvery = (holds: (unit: NodeOf<'triggerTime'>['schedule']['every']['unit']) => boolean) => (node: CanvasNode) =>
+  node.kind === 'triggerTime' && node.schedule.kind === 'every' && holds(node.schedule.every.unit)
 const setupField: NodeField = { path: 'setup', label: 'Setup', input: 'detectionSetup' }
 const regionField: NodeField = { path: 'region', label: 'Where to look', input: 'region', optional: true }
 const toleranceField: NodeField = { path: 'tolerance', label: 'Tolerance (0 to 100)', input: 'numberFormula', min: 0, max: 100 }
+const ITEM_FIELDS: Record<keyof typeof SOUGHT, NodeField[]> = {
+  images: [toleranceField],
+  texts: [{ path: 'text', label: 'Text to find (regex)', input: 'regex', optional: true }],
+  pixels: [{ path: 'color', label: 'Color', input: 'color' }, toleranceField]
+}
+const looksFor = (...kinds: string[]) => (node: CanvasNode) => isDetection(node) && kinds.includes(soughtIn(node))
+// For a pixel, either a point or an area.
+const pixelPlaceFields: NodeField[] = [
+  { path: 'where', label: 'Where', input: 'choice', options: choices({ point: 'Point', area: 'Area' }), when: looksFor('pixel') },
+  { path: 'at', label: 'At', input: 'position', when: node => isDetection(node) && isAtPoint(node) },
+  { path: 'region', label: 'Where to look', input: 'region', when: node => looksFor('pixel')(node) && !isAtPoint(node as DetectionNode) }
+]
+const matchCaseField: NodeField = { path: 'matchCase', label: 'Match case', input: 'switch', when: looksFor('text') }
+const saveTextField: NodeField = { path: 'saveTextTo', label: 'Save text to', input: 'variable', creates: 'text', optional: true, when: looksFor('text') }
 const savePositionField: NodeField = { path: 'savePositionTo', label: 'Save position to', input: 'variable', creates: 'position', optional: true }
 
 // `Ctrl + Shift + Left`
@@ -283,13 +317,47 @@ export const NODES: { [Kind in NodeKind]: NodeDefinition<NodeOf<Kind>> } = {
     summary: node => scheduleText(node.schedule),
     fields: [
       { path: 'schedule.kind', label: 'When', input: 'choice', options: choices({ every: 'Every', daily: 'Daily', once: 'Once' }) },
-      { path: 'schedule.every.amount', label: 'Every', input: 'number', min: 1, when: node => node.kind === 'triggerTime' && node.schedule.kind === 'every' },
-      { path: 'schedule.every.unit', label: 'Unit', input: 'choice', options: choices({ seconds: 'Seconds', minutes: 'Minutes', hours: 'Hours' }), when: node => node.kind === 'triggerTime' && node.schedule.kind === 'every' },
+      { path: 'schedule.every.amount', label: 'Every', input: 'numberFormula', min: 1, when: isEvery(unit => unit !== 'milliseconds') },
+      { path: 'schedule.every.amount', label: 'Every', input: 'numberFormula', min: LEAST_MS, step: 10, when: isEvery(unit => unit === 'milliseconds') },
+      { path: 'schedule.every.unit', label: 'Unit', input: 'choice', options: choices({ milliseconds: 'ms', seconds: 'Seconds', minutes: 'Minutes', hours: 'Hours' }), when: isEvery(() => true) },
       { path: 'schedule.daily.time', label: 'At', input: 'time', required: 'Pick a time', when: node => node.kind === 'triggerTime' && node.schedule.kind === 'daily' },
       { path: 'schedule.daily.weekdays', label: 'On', input: 'choice', multiple: true, required: 'Pick at least one day', options: choices(WEEKDAYS), when: node => node.kind === 'triggerTime' && node.schedule.kind === 'daily' },
       { path: 'schedule.once', label: 'On', input: 'dateTime', when: node => node.kind === 'triggerTime' && node.schedule.kind === 'once' },
       timeoutField
     ]
+  },
+
+  triggerScreen: {
+    label: 'On screen',
+    icon: 'i-lucide-scan-eye',
+    category: 'trigger',
+    keywords: 'trigger image text pixel color detect appear watch start',
+    defaults: () => ({
+      look: 'image',
+      every: draft('100'),
+      images: [{ id: 'found', tolerance: draft('10') }],
+      texts: [{ id: 'found' }],
+      pixels: [{ id: 'found', color: draft(), tolerance: draft('10') }],
+      where: 'point',
+      at: draft(),
+      matchCase: false,
+      waitTimeoutMS: -1
+    }),
+    inputs: IN,
+    outputs: foundOutputs,
+    ...inParts(soughtParts),
+    fields: [
+      { path: 'look', label: 'Look for', input: 'choice', options: choices({ image: 'Image', text: 'Text', pixel: 'Pixel' }) },
+      setupField,
+      matchCaseField,
+      { ...regionField, when: looksFor('image', 'text') },
+      ...pixelPlaceFields,
+      { path: 'every', label: 'Look every (ms)', input: 'numberFormula', min: LEAST_MS, step: 10 },
+      timeoutField,
+      saveTextField,
+      savePositionField
+    ],
+    itemFields: soughtFields
   },
 
   click: {
@@ -411,24 +479,19 @@ export const NODES: { [Kind in NodeKind]: NodeDefinition<NodeOf<Kind>> } = {
     outputs: foundOutputs,
     summary: node => prefixed('in', node.region),
     fields: [setupField, regionField, timeoutField, savePositionField],
-    itemFields: node => forEach(node.images, 'images', 'Image', toleranceField)
+    itemFields: soughtFields
   },
   detectPixel: {
     label: 'Find pixel',
     icon: 'i-lucide-pipette',
     category: 'detection',
     keywords: 'detect color screen',
-    defaults: () => ({ at: draft(), color: draft(), tolerance: draft('10'), waitTimeoutMS: 0 }),
+    defaults: () => ({ pixels: [{ id: 'found', color: draft(), tolerance: draft('10') }], where: 'point', at: draft(), waitTimeoutMS: 0 }),
     inputs: IN,
-    outputs: foundOrNot,
-    ...inParts(node => [...words(valueText(node.color)), ...placed('at', 'at', node.at)]),
-    fields: [
-      { path: 'at', label: 'At', input: 'position' },
-      { path: 'color', label: 'Color', input: 'color' },
-      toleranceField,
-      timeoutField,
-      savePositionField
-    ]
+    outputs: foundOutputs,
+    ...inParts(soughtParts),
+    fields: [setupField, ...pixelPlaceFields, timeoutField, savePositionField],
+    itemFields: soughtFields
   },
   detectText: {
     label: 'Find text',
@@ -438,17 +501,9 @@ export const NODES: { [Kind in NodeKind]: NodeDefinition<NodeOf<Kind>> } = {
     defaults: () => ({ texts: [{ id: 'found' }], matchCase: false, waitTimeoutMS: 0 }),
     inputs: IN,
     outputs: foundOutputs,
-    // The outputs say what several texts are.
     summary: node => joined(node.texts.length === 1 ? valueText(node.texts[0]!.text) : '', prefixed('in', node.region)),
-    fields: [
-      setupField,
-      { path: 'matchCase', label: 'Match case', input: 'switch' },
-      regionField,
-      timeoutField,
-      { path: 'saveTextTo', label: 'Save text to', input: 'variable', creates: 'text', optional: true },
-      savePositionField
-    ],
-    itemFields: node => forEach(node.texts, 'texts', 'Text', { path: 'text', label: 'Text to find (regex)', input: 'regex', optional: true })
+    fields: [setupField, matchCaseField, regionField, timeoutField, saveTextField, savePositionField],
+    itemFields: soughtFields
   },
 
   wait: {
@@ -825,7 +880,7 @@ export function definitionOf(kind: NodeKind): NodeDefinition {
 export function allFields(node: Pick<CanvasNode, 'kind'>): NodeField[] {
   const { fields, itemFields } = definitionOf(node.kind)
   const items = itemFields?.(node as CanvasNode) ?? []
-  return [...fields, ...items.map(({ name, field }) => items.length > 1 ? { ...field, label: `${name}: ${field.label}` } : field)]
+  return [...fields, ...items.flatMap(({ name, fields }) => items.length > 1 ? fields.map(field => ({ ...field, label: `${name}: ${field.label}` })) : fields)]
 }
 
 // On the canvas and in the log. A call has the color of its function.

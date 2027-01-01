@@ -88,6 +88,10 @@ const moving = { motion: z.enum(['jump', 'glide', 'path']), pathId: reference.op
 const sought = { id, label: text.optional() }
 const setup = { screenshotId: reference.optional(), target: box.optional() }
 const placed = { pictures: z.object({ at: reference.optional(), from: reference.optional(), to: reference.optional() }).optional() }
+const images = z.array(z.object({ ...sought, ...setup, tolerance: value })).min(1).refine(hasOwnIds, 'Two images have the same id')
+const texts = z.array(z.object({ ...sought, text: value.optional() })).min(1).refine(hasOwnIds, 'Two texts have the same id')
+const pixels = z.array(z.object({ ...sought, color: value, tolerance: value })).min(1).refine(hasOwnIds, 'Two pixels have the same id')
+const where = z.enum(['point', 'area'])
 const transfer = { ...base, from: value, to: value, overwrite: z.boolean() }
 const color = z.enum(['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink']).optional()
 
@@ -98,10 +102,26 @@ const NODE_FIELDS: { [Kind in NodeKind]: Omit<Fields<NodeOf<Kind>>, 'kind'> } = 
     ...trigger,
     schedule: z.object({
       kind: z.enum(['every', 'daily', 'once']),
-      every: z.object({ amount: number, unit: z.enum(['seconds', 'minutes', 'hours']) }),
+      every: z.object({ amount: value, unit: z.enum(['milliseconds', 'seconds', 'minutes', 'hours']) }),
       daily: z.object({ time: text, weekdays: z.array(z.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])) }),
       once: text
     })
+  },
+  triggerScreen: {
+    ...trigger,
+    ...setup,
+    ...placed,
+    look: z.enum(['image', 'text', 'pixel']),
+    every: value,
+    images,
+    texts,
+    pixels,
+    region: value.optional(),
+    where,
+    at: value,
+    matchCase: z.boolean(),
+    savePositionTo: reference.optional(),
+    saveTextTo: reference.optional()
   },
   click: {
     ...base, ...placed, button, count: value, at: value.optional(), modifiers, mode: z.enum(['click', 'down', 'up']), holdMs: value.optional(), gapMs: value.optional()
@@ -120,18 +140,20 @@ const NODE_FIELDS: { [Kind in NodeKind]: Omit<Fields<NodeOf<Kind>>, 'kind'> } = 
   typeText: { ...base, text: value, gapMs: value.optional(), method: z.enum(['type', 'paste']) },
   detectImage: {
     ...base,
-    images: z.array(z.object({ ...sought, ...setup, tolerance: value })).min(1).refine(hasOwnIds, 'Two images have the same id'),
+    images,
     waitTimeoutMS: number,
     savePositionTo: reference.optional(),
     region: value.optional()
   },
-  detectPixel: { ...base, ...placed, waitTimeoutMS: number, savePositionTo: reference.optional(), at: value, color: value, tolerance: value },
+  detectPixel: {
+    ...base, ...placed, ...setup, waitTimeoutMS: number, savePositionTo: reference.optional(), pixels, where, at: value, region: value.optional()
+  },
   detectText: {
     ...base,
     ...setup,
     waitTimeoutMS: number,
     savePositionTo: reference.optional(),
-    texts: z.array(z.object({ ...sought, text: value.optional() })).min(1).refine(hasOwnIds, 'Two texts have the same id'),
+    texts,
     region: value.optional(),
     matchCase: z.boolean(),
     saveTextTo: reference.optional()
@@ -208,6 +230,8 @@ function withoutLoose(graph: SpaceGraph): SpaceGraph {
   }
 }
 
+const way = z.literal('duplication').optional()
+
 const graph = z.object({
   version: z.literal(GRAPH_VERSION),
   variables: z.array(variable).refine(hasOwnIds, 'Two variables have the same id'),
@@ -222,7 +246,8 @@ const graph = z.object({
     clickRegion: value.optional(),
     leaveOutLog: z.literal(true).optional(),
     clearLog: z.literal(true).optional(),
-    overlay: z.enum(['topLeft', 'top', 'topRight', 'bottomLeft', 'bottom', 'bottomRight']).optional()
+    overlay: z.enum(['topLeft', 'top', 'topRight', 'bottomLeft', 'bottom', 'bottomRight']).optional(),
+    capture: z.object({ image: way, text: way, pixel: way }).optional()
   }).optional()
 } satisfies Fields<SpaceGraph>)
   .refine(graph => hasOwnIds([...graph.variables, ...graph.nodes.flatMap(node => node.kind === 'function' ? node.parameters ?? [] : [])]), 'Two variables have the same id')

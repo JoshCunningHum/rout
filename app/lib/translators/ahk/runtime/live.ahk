@@ -104,7 +104,9 @@ class RoutLive {
     if !RoutLive.isOn
       return
     about := RoutLive.AboutOf(flow, flow.start.name)
-    RoutLive.Log("start", "info", flow, about, 0, "", RoutLive.More(flow, about))
+    trigger := flow.start.trigger
+    text := trigger.HasOwnProp("watch") ? flow.start.space.%trigger.watch%.Says(trigger) : ""
+    RoutLive.Log("start", "info", flow, about, 0, text, RoutLive.More(flow, about))
   }
 
   static Ended(flow, ms) {
@@ -151,8 +153,19 @@ class RoutLive {
   static Found(flow, values) {
     if !RoutLive.isOn
       return
+    RoutLive.FellBack(values)
     for name, value in values
       flow.found .= (flow.found = "" ? "" : ",") RoutLive.Json(name) ":" RoutLive.Brief(value)
+  }
+
+  ; Says once why a picture was taken in the standard way instead.
+  static FellBack(values) {
+    static said := Map()
+    reason := values.Get("instead", "")
+    if !RoutLive.isOn || reason = "" || said.Has(reason)
+      return
+    said[reason] := 1
+    RoutLive.Log("space", "warning", "", "", 0, "Desktop Duplication can't be used, so pictures are taken in the standard way: " reason)
   }
 
   static Brief(value) {

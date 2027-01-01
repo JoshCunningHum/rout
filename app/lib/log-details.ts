@@ -24,7 +24,7 @@ export interface LogDetails {
   window?: { app: string, title: string }
   told: (LoggedPart & { value: Result })[]
   // What routd says about a search.
-  found: Partial<Record<'found' | 'x' | 'y' | 'score' | 'match' | 'text' | 'which' | 'ms', string>>
+  found: Partial<Record<'found' | 'x' | 'y' | 'score' | 'match' | 'text' | 'which' | 'ms' | 'capture' | 'capturems' | 'instead', string>>
   picture?: { url: string, marks: PictureMarks }
   // There was a picture, but newer ones took its place.
   isPictureGone: boolean
@@ -91,6 +91,8 @@ export function factsOf({ told, found, picture }: LogDetails): LogFacts {
   if (found.found === '1' && found.score) facts.notes.push(`Score ${found.score}`)
   if (closest !== undefined) facts.notes.push(`The closest${which === undefined ? '' : ` is image ${which + 1}. It`} scores ${closest}. A tolerance of ${toleranceFor(closest)} would find it.`)
   else if (found.found === '0' && picture && !place && found.text === undefined) facts.notes.push('Nothing looks like it')
+  if (found.capturems) facts.notes.push(`Picture taken in ${found.capturems} ms by ${found.capture === 'duplication' ? 'Desktop Duplication' : 'the standard way'}`)
+  if (found.instead) facts.notes.push(`Desktop Duplication can't be used: ${found.instead}`)
   return facts
 }
 

@@ -8,28 +8,19 @@ class RoutPipe {
     handle := RoutPipe.Open(flow)
     if !handle
       return ""
-    list := ""
-    for option in options
-      list .= (A_Index > 1 ? "," : "") RoutLive.Json(String(option))
-    request := '{"arguments":[' list '],"plain":true}`n'
-    sent := Buffer(StrPut(request, "UTF-8"))
-    StrPut(request, sent, "UTF-8")
-    received := Buffer(0)
+    reader := { handle: handle, received: Buffer(0) }
+    answer := ""
     from := Rout.Ticks()
     ; routd stops looking when the pipe closes, so the panic key ends a search too.
     try {
-      if !DllCall("WriteFile", "Ptr", handle, "Ptr", sent, "UInt", sent.Size - 1, "UInt*", &count := 0, "Ptr", 0)
+      if !RoutPipe.Send(handle, options)
         return ""
-      ; An empty line is the end of the answer. Without one, routd has closed the pipe.
-      while received.Size < 2 || NumGet(received, received.Size - 2, "UShort") != 0x0A0A {
-        if !DllCall("PeekNamedPipe", "Ptr", handle, "Ptr", 0, "UInt", 0, "Ptr", 0, "UInt*", &available := 0, "Ptr", 0)
-          break
-        if available {
-          size := received.Size
-          received.Size := size + available
-          if !DllCall("ReadFile", "Ptr", handle, "Ptr", received.Ptr + size, "UInt", available, "UInt*", &count := 0, "Ptr", 0)
+      while !answer {
+        count := RoutPipe.Read(reader)
+        if count {
+          answer := RoutPipe.Take(reader)
+          if count < 0
             break
-          received.Size := size + count
           continue
         }
         flow.Check()
@@ -39,14 +30,11 @@ class RoutPipe {
     } finally {
       DllCall("CloseHandle", "Ptr", handle)
     }
-    ; The end of the text.
-    received.Size += 1
-    NumPut("UChar", 0, received, received.Size - 1)
-    values := RoutTool.ValuesIn(StrGet(received, "UTF-8"))
-    return values.Has("code") ? { code: Integer(values.Delete("code")), values: values } : ""
+    return answer
   }
 
-  static Open(flow) {
+  ; Without a flow, it only tries once.
+  static Open(flow := "") {
     deadline := Rout.Ticks() + 50
     loop {
       ; To read and write. routd may see who asks, but can't act as them.
@@ -54,10 +42,53 @@ class RoutPipe {
       if handle != -1
         return handle
       ; It's there, but is just letting someone else in.
-      if A_LastError != 231 || Rout.Ticks() >= deadline
+      if A_LastError != 231 || !flow || Rout.Ticks() >= deadline
         return 0
       flow.Check()
       Sleep 0
     }
+  }
+
+  static Send(handle, options) {
+    list := ""
+    for option in options
+      list .= (A_Index > 1 ? "," : "") RoutLive.Json(String(option))
+    request := '{"arguments":[' list '],"plain":true}`n'
+    sent := Buffer(StrPut(request, "UTF-8"))
+    StrPut(request, sent, "UTF-8")
+    return DllCall("WriteFile", "Ptr", handle, "Ptr", sent, "UInt", sent.Size - 1, "UInt*", &count := 0, "Ptr", 0)
+  }
+
+  ; Adds what is there to what was `received`, without waiting. Gives how much that was, and -1 when routd has closed the pipe.
+  static Read(reader) {
+    if !DllCall("PeekNamedPipe", "Ptr", reader.handle, "Ptr", 0, "UInt", 0, "Ptr", 0, "UInt*", &available := 0, "Ptr", 0)
+      return -1
+    if !available
+      return 0
+    received := reader.received
+    size := received.Size
+    received.Size := size + available
+    isRead := DllCall("ReadFile", "Ptr", reader.handle, "Ptr", received.Ptr + size, "UInt", available, "UInt*", &count := 0, "Ptr", 0)
+    received.Size := size + (isRead ? count : 0)
+    return isRead ? count : -1
+  }
+
+  ; Takes out the newest whole answer, and the older ones with it. Each ends with an empty line.
+  static Take(reader) {
+    received := reader.received
+    at := received.Size - 2
+    while at >= 0 && NumGet(received, at, "UShort") != 0x0A0A
+      at -= 1
+    if at < 0
+      return ""
+    left := Buffer(received.Size - at - 2)
+    if left.Size
+      DllCall("RtlMoveMemory", "Ptr", left, "Ptr", received.Ptr + at + 2, "UPtr", left.Size)
+    ; The end of the text.
+    NumPut("UChar", 0, received, at)
+    answers := StrSplit(StrGet(received, "UTF-8"), "`n`n")
+    reader.received := left
+    values := RoutTool.ValuesIn(answers[-1])
+    return values.Has("code") ? { code: Integer(values.Delete("code")), values: values } : ""
   }
 }

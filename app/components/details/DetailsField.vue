@@ -4,7 +4,8 @@ import { open as openFile, save as saveFile } from '@tauri-apps/plugin-dialog'
 import { checkFormula } from '~/lib/formula/check'
 import { getPath } from '~/lib/editor/paths'
 import { positionText, readRegion, regionText } from '~/lib/nodes/coordinates'
-import { isDetection, type Screenshot } from '~/lib/nodes/detection'
+import type { Screenshot } from '~/lib/nodes/detection'
+import { isDetection, soughtIn } from '~/lib/nodes/sought'
 import { definitionOf, type NodeField } from '~/lib/nodes/registry'
 import { draft, formulaText } from '~/lib/nodes/values'
 import { fieldProblem, fieldRule } from '~/lib/nodes/validation'
@@ -85,7 +86,7 @@ function setPicked(picked: Picked, screenshot?: Screenshot) {
     path: props.field.path as keyof PositionPictures,
     value: text,
     // The color to look for is most likely the one that is there now.
-    color: props.node.kind === 'detectPixel' ? draft(picked.color) : undefined,
+    color: isDetection(props.node) && soughtIn(props.node) === 'pixel' ? draft(picked.color) : undefined,
     screenshot
   })
 }
@@ -198,7 +199,7 @@ function setTarget(id: unknown) {
   <UFormField
     v-else
     :label="field.label"
-    :help="field.help"
+    :help="field.path === 'waitTimeoutMS' && details.state.isGate ? 'Not used in front of a trigger' : field.help"
     :error="problem"
     size="sm"
     :orientation="field.input === 'switch' ? 'horizontal' : 'vertical'"

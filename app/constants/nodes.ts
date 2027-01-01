@@ -1,5 +1,5 @@
 // Version written to new graphs (SpaceGraph.version). See lib/spaces/upgrade.ts.
-export const GRAPH_VERSION = 2
+export const GRAPH_VERSION = 3
 
 // The dots of the background are two of these apart, and an arrow key moves nodes by one. In px.
 export const GRID = 10

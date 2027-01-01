@@ -2,8 +2,10 @@ import type { SpaceEditor } from '~/composables/use-space-editor'
 import { isBox } from '~/lib/editor/groups'
 import { setPath } from '~/lib/editor/paths'
 import { allParameters, callable, functionAround, functionOf, parametersAround, parametersOf, scopeOf } from '~/lib/editor/functions'
+import { isGuard, startingTriggers } from '~/lib/editor/triggers'
 import { converted } from '~/lib/nodes/conditions'
-import { isDetection, setupsOf, type Screenshot } from '~/lib/nodes/detection'
+import { setupsOf, type Screenshot } from '~/lib/nodes/detection'
+import { isDetection, isFind, soughtIn } from '~/lib/nodes/sought'
 import { nodeInputs, nodeTitle } from '~/lib/nodes/registry'
 import { pathText } from '~/lib/recording/paths'
 import { emptyValue, newVariable, type ReadVariable } from '~/lib/nodes/variables'
@@ -32,6 +34,10 @@ export interface DetailsState {
   functions: { id: string, label: string }[]
   // What detection is set up on.
   screenshots: Screenshot[]
+  // How its type of detection takes pictures, when that isn't the standard way.
+  capture?: 'duplication'
+  // Whether it's in front of a trigger that starts a flow, and looks in the background.
+  isGate: boolean
   // How long its recorded path is. The path itself can be too large to pass around.
   path?: string
 }
@@ -51,7 +57,7 @@ export type GraphEdit
     | { type: 'removePoint', id: string, pointId: string }
     // Makes a call use another function.
     | { type: 'setFunction', id: string, functionId: string }
-    // For the image with this place in the list, or else for the first. Texts share one.
+    // By its place in `setupsOf`, or else for the first.
     | { type: 'addScreenshot', id: string, screenshot: Screenshot, index?: number }
     // In a node that shows its positions, with the color there for one that looks for it.
     | { type: 'pickPosition', id: string, path: keyof PositionPictures, value: Value, color?: Value, screenshot?: Screenshot }
@@ -93,8 +99,22 @@ export function detailsState(editor: SpaceEditor, nodeId: string | null, spaceId
       ? callable(node.parentId, editor.nodes).map(called => ({ id: called.id, label: nodeTitle(called) }))
       : [],
     path: pathOf(editor, node),
+    capture: node && isDetection(node) ? editor.overrides.capture?.[soughtIn(node)] : undefined,
+    isGate: !!node && isFind(node) && isGate(node.id, editor),
     screenshots: node && isDetection(node) ? [...new Set(setupsOf(node).flatMap(({ screenshotId }) => editor.screenshots.get(screenshotId ?? '') ?? []))] : []
   }
+}
+
+// Whether only guards are before it, and it leads to a trigger.
+function isGate(id: string, { nodes, edges }: SpaceEditor): boolean {
+  const wires = [...edges.values()]
+  const starting = new Set(startingTriggers(nodes.values(), wires).map(trigger => trigger.id))
+  const seen = new Set([id])
+  for (const at of seen) {
+    if (starting.has(at)) return true
+    if (isGuard(nodes.get(at))) wires.forEach(({ source, target }) => source === at && seen.add(target))
+  }
+  return false
 }
 
 function pathOf({ paths }: SpaceEditor, node: CanvasNode | null) {

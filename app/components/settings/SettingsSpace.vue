@@ -4,7 +4,7 @@ import { applyEdit, detailsState } from '~/lib/details'
 import { readRegion, regionText } from '~/lib/nodes/coordinates'
 import { draft, formulaText } from '~/lib/nodes/values'
 import type { Picked } from '~/lib/picker/messages'
-import type { OverlayPlace, SpaceOverrides, TextMatch, WindowMatch } from '~/types/space'
+import type { OverlayPlace, Sought, SpaceOverrides, TextMatch, WindowMatch } from '~/types/space'
 
 // The settings that belong to one space. They're part of its graph, so undo covers them.
 const props = defineProps<{ editor: SpaceEditor }>()
@@ -18,6 +18,7 @@ const sections = [
   { id: 'unexpected', label: 'Unexpected windows', icon: 'i-lucide-shield-alert', keywords: 'safety stop title allow deny' },
   { id: 'region', label: 'Click region', icon: 'i-lucide-scan', keywords: 'safety area mouse outside' },
   { id: 'overlay', label: 'Overlay', icon: 'i-lucide-picture-in-picture-2', keywords: 'flow running show screen position corner' },
+  { id: 'capture', label: 'Screen capture', icon: 'i-lucide-monitor-dot', keywords: 'detection image text pixel picture duplication gdi lag speed' },
   { id: 'log', label: 'Log', icon: 'i-lucide-scroll-text', keywords: 'logs clear empty flow' },
   { id: 'export', label: 'Export', icon: 'i-lucide-upload', keywords: 'file log logs pictures share' }
 ]
@@ -48,6 +49,15 @@ const PLACES: { value: OverlayPlace, label: string }[] = [
   { value: 'bottom', label: 'Bottom' },
   { value: 'bottomRight', label: 'Bottom right' }
 ]
+
+const SOUGHT: { value: Sought, label: string }[] = [{ value: 'image', label: 'Images' }, { value: 'text', label: 'Text' }, { value: 'pixel', label: 'Pixels' }]
+const WAYS = [{ value: 'standard', label: 'Standard' }, { value: 'duplication', label: 'Desktop Duplication' }]
+
+function setCapture(sought: Sought, way: string) {
+  const { [sought]: _, ...others } = props.editor.overrides.capture ?? {}
+  const capture = { ...others, ...(way === 'duplication' && { [sought]: 'duplication' as const }) }
+  props.editor.setOverrides({ capture: Object.keys(capture).length ? capture : undefined })
+}
 
 const region = computed(() => props.editor.overrides.clickRegion)
 
@@ -192,6 +202,26 @@ function onPick(picked: Picked) {
           @update:model-value="editor.setOverrides({ overlay: $event as OverlayPlace })"
         />
       </SettingsRow>
+    </template>
+
+    <template #capture>
+      <SettingsRow
+        v-for="{ value, label } in SOUGHT"
+        :key="value"
+        :label="label"
+      >
+        <USelect
+          :model-value="editor.overrides.capture?.[value] ?? 'standard'"
+          :items="WAYS"
+          size="sm"
+          class="w-52"
+          :aria-label="`How to capture the screen for ${label.toLowerCase()}`"
+          @update:model-value="setCapture(value, $event)"
+        />
+      </SettingsRow>
+      <p class="text-xs text-muted">
+        Desktop Duplication copies less, which can be lighter on a game. Where Windows doesn't allow it, the standard way is used, and the log says so.
+      </p>
     </template>
 
     <template #log>

@@ -20,7 +20,7 @@ const isFormula = (value: unknown): value is Value =>
 
 // The formulas of a node, with the names they have in its form.
 function fieldsOf(action: Action, nodeId: string, nameOf: (id: string) => string | undefined): Field[] {
-  if (action.kind === 'if') return []
+  if (action.kind === 'if' || action.kind === 'seen') return []
   if (action.kind === 'call') {
     return Object.entries(action.values ?? {}).map(([id, value]) => ({ key: `${nodeId} ${id}`, label: `$${nameOf(id)}`, value }))
   }

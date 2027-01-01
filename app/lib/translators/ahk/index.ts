@@ -13,7 +13,7 @@ function obstacles({ entries, steps }: Program, paths: MousePaths): Obstacle[] {
   const actions = [...entries.map(({ trigger }) => trigger), ...steps.map(({ action }) => action)]
   return [
     ...actions.flatMap((action): Obstacle[] => {
-      if (action.kind === 'if' || action.kind === 'call') return []
+      if (action.kind === 'if' || action.kind === 'call' || action.kind === 'seen') return []
       const nodeId = action.id
       if (!supports(action.kind)) return [{ nodeId, message: 'This can\'t be translated yet' }]
       if ((action.kind === 'moveMouse' || action.kind === 'drag') && action.motion === 'path' && !paths.has(action.pathId ?? '')) {

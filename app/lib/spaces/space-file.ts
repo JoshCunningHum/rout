@@ -1,5 +1,6 @@
 import { GRAPH_VERSION } from '~/constants/nodes'
-import { isDetection, setupsOf, withSetups, type Screenshot } from '~/lib/nodes/detection'
+import { setupsOf, withSetups, type Screenshot } from '~/lib/nodes/detection'
+import { isDetection } from '~/lib/nodes/sought'
 import { getPath } from '~/lib/editor/paths'
 import { withPlainCases } from '~/lib/nodes/conditions'
 import { picturesOf, withPictures } from '~/lib/nodes/pictures'
@@ -51,17 +52,16 @@ export async function toFile(space: SpaceToExport, cut: (screenshotId: string, t
   }
 
   async function withPicture(node: CanvasNode): Promise<CanvasNode> {
-    if (!isDetection(node)) {
-      const ids = new Map<string, string>()
-      for (const [path, id] of Object.entries(picturesOf(node))) {
-        const screenshot = screenshotOf(id)
-        // An empty field doesn't show its picture.
-        if (!screenshot || !formulaText(getPath(node, path) as Value | undefined)) continue
-        const { width, height } = screenshot.shot
-        ids.set(path, (await add(screenshot, { left: 0, top: 0, right: width, bottom: height })).id)
-      }
-      return withPictures(node, (_, path) => ids.get(path))
+    const ids = new Map<string, string>()
+    for (const [path, id] of Object.entries(picturesOf(node))) {
+      const screenshot = screenshotOf(id)
+      // An empty field doesn't show its picture.
+      if (!screenshot || !formulaText(getPath(node, path) as Value | undefined)) continue
+      const { width, height } = screenshot.shot
+      ids.set(path, (await add(screenshot, { left: 0, top: 0, right: width, bottom: height })).id)
     }
+    node = withPictures(node, (_, path) => ids.get(path))
+    if (!isDetection(node)) return node
     const setups: ScreenshotSetup[] = []
     for (const { screenshotId, target } of setupsOf(node)) {
       const screenshot = target && screenshotOf(screenshotId)
@@ -118,7 +118,7 @@ export function withNewIds({ space, pictures, paths }: SpaceFile) {
   const [pictureIds, pathIds] = [ids(pictures), ids(paths)]
   const nodes = space.graph.nodes.map((node): CanvasNode => {
     if (isDetection(node)) {
-      return withSetups(node, setupsOf(node).map(({ screenshotId, target }) => {
+      node = withSetups(node, setupsOf(node).map(({ screenshotId, target }) => {
         const id = pictureIds.get(screenshotId ?? '')
         return id && target ? { screenshotId: id, target } : {}
       }))

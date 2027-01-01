@@ -99,6 +99,7 @@ export function writtenCondition(condition: Condition, nameOf: NameOf, shared: r
   switch (condition.kind) {
     case 'formula': return writtenValue(condition.value, nameOf, shared)
     case 'activeWindow': return conditionLabel(condition)
+    case 'onScreen': return condition.label
     case 'compare': {
       const [left, right] = [condition.left, condition.right].map(value => writtenValue(value, nameOf, shared))
       return `${left} ${condition.operator} ${right}${condition.matchCase ? ' (match case)' : ''}`
@@ -123,7 +124,7 @@ function asTyped<Source>(source: Source, nameOf: NameOf): Source {
   if (['literal', 'variable', 'operation'].includes(String(kind)) || (kind === 'call' && 'args' in source)) {
     return draft(writtenValue(source as unknown as Value, nameOf)) as Source
   }
-  if (['formula', 'activeWindow', 'compare'].includes(String(kind)) || (kind === 'group' && 'conditions' in source)) {
+  if (['formula', 'activeWindow', 'compare', 'onScreen'].includes(String(kind)) || (kind === 'group' && 'conditions' in source)) {
     return emptyCondition(writtenCondition(source as unknown as Condition, nameOf)) as Source
   }
   return mapInside(source, inner => asTyped(inner, nameOf))
@@ -199,7 +200,7 @@ export function outlineOf(program: Program, nodes: ReadonlyMap<string, CanvasNod
       ]
     }
     if (action.kind === 'end') return []
-    if (action.kind === 'loop' || action.kind.startsWith('detect')) return nodeOutputs(action as CanvasNode, context).map(({ id, label }) => way(label, id))
+    if (action.kind === 'loop' || action.kind.startsWith('detect') || action.kind === 'triggerScreen') return nodeOutputs(action as CanvasNode, context).map(({ id, label }) => way(label, id))
     if (action.kind === 'call') {
       const ids = Object.keys(next)
       return ids.length > 1 ? ids.map(id => way(pointName(action.functionId, id), id)) : straight(next[ids[0] ?? ''], number + 1, functionId)
@@ -225,6 +226,10 @@ export function outlineOf(program: Program, nodes: ReadonlyMap<string, CanvasNod
         text: [entry, ...values].filter(Boolean).join(', '),
         isFormula: values.length > 0
       }
+    }
+    if (action.kind === 'seen') {
+      const saved = [action.savePositionTo, action.saveTextTo].flatMap(id => id ? [`$${nameOf(id) ?? '?'}`] : [])
+      return { icon: definitionOf(node!.kind).icon, title: nodeTitle(node!, context), text: `saves ${saved.join(' and ')}`, isFormula: false }
     }
     const about = describe(action)
     if (!action.kind.startsWith('trigger') || !('waitTimeoutMS' in action)) return about

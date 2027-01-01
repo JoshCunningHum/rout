@@ -1,13 +1,14 @@
-import { clamp, findBox, originOn, shiftBox, type PickBox, type Shot } from '~/lib/picker/geometry'
+import { clamp, findBox, originOn, shiftBox, type PickBox, type Point, type Shot } from '~/lib/picker/geometry'
 import { toValue, valuesIn } from '~/lib/analyzer/values'
 import { EvaluateError, evaluate, hasCurrent, textOf, valueOf, type Values, type Vector } from '~/lib/formula/evaluate'
 import { FormulaError } from '~/lib/formula/parse'
-import type { DetectImageNode, DetectTextNode, ImageToFind, ScreenshotSetup, Value, Variable } from '~/types/space'
-import { readRegion, regionText } from './coordinates'
-import { formulaText } from './values'
+import type { ImageToFind, PixelToFind, ScreenshotSetup, Value, Variable } from '~/types/space'
+import { positionText, readPosition, readRegion, regionText } from './coordinates'
+import { findOf, soughtIn, type DetectionNode } from './sought'
+import { draft, formulaText } from './values'
 import type { ReadVariable } from './variables'
 
-// Setting up image and text detection on a screenshot. See docs/design/detection.md.
+// Setting up what to look for on a screenshot. See docs/design/detection.md.
 
 // The picture itself is a file. See src-tauri/src/screenshots.rs.
 export interface Screenshot {
@@ -17,27 +18,32 @@ export interface Screenshot {
   source: string
 }
 
-export type DetectionNode = DetectImageNode | DetectTextNode
+// What its screenshots are for: each image has one, while all texts or pixels share one. A trigger has both, the shared one last.
+export function setupsOf(node: DetectionNode): ScreenshotSetup[] {
+  if (node.kind === 'detectImage') return node.images
+  return node.kind === 'triggerScreen' ? [...node.images, node] : [node]
+}
 
-export const isDetection = (node: { kind: string }): node is DetectionNode => node.kind === 'detectImage' || node.kind === 'detectText'
-
-// What its screenshots are for: each image has one, while all texts share one.
-export const setupsOf = (node: DetectionNode): ScreenshotSetup[] => node.kind === 'detectImage' ? node.images : [node]
+// Which of them it is for the item with this place in the list.
+export const setupIndex = (node: DetectionNode, item: number) => soughtIn(node) === 'image' ? item : setupsOf(node).length - 1
 
 // With others, in the same order.
-export function withSetups(node: DetectionNode, setups: readonly ScreenshotSetup[]): DetectionNode {
+export function withSetups<Node extends DetectionNode>(node: Node, setups: readonly ScreenshotSetup[]): Node {
   const change = <Item extends ScreenshotSetup>({ screenshotId: _, target: __, ...rest }: Item, next: ScreenshotSetup = {}) =>
     ({ ...rest, ...(next.screenshotId && { screenshotId: next.screenshotId }), ...(next.target && { target: next.target }) }) as Item
-  return node.kind === 'detectImage'
-    ? { ...node, images: node.images.map((image, index) => change(image, setups[index])) }
-    : change(node, setups[0])
+  const images = 'images' in node ? { images: node.images.map((image, index) => change(image, setups[index])) } : {}
+  return { ...(node.kind === 'detectImage' ? node : change(node as Node & ScreenshotSetup, setups.at(-1))), ...images }
 }
 
 // Every image starts as different as the last one may be, on the same screenshot.
-export function newImage({ images }: DetectImageNode): ImageToFind {
+export function newImage({ images }: { images: ImageToFind[] }): ImageToFind {
   const { screenshotId, tolerance } = images.at(-1)!
   return { id: crypto.randomUUID(), ...(screenshotId && { screenshotId }), tolerance }
 }
+
+// A pixel only copies how different it may be.
+export const newPixel = ({ pixels }: { pixels: PixelToFind[] }): PixelToFind =>
+  ({ id: crypto.randomUUID(), color: draft(), tolerance: pixels.at(-1)!.tolerance })
 
 // Where to look, on the screenshot. Null when it's somewhere else, or not known.
 export function regionOn(shot: Shot, region: TestRegion | null | undefined): PickBox | null {
@@ -95,6 +101,13 @@ export function regionFrom(shot: Shot, box: PickBox, before: string): string {
   return regionText(shiftBox(box, { x: known.box.left - found.box.left, y: known.box.top - found.box.top }), known.from)
 }
 
+// The same for a point.
+export function positionFrom(shot: Shot, { x, y }: Point, before: string): string {
+  const known = readPosition(before)
+  const origin = known && originOn(shot, known.from)
+  return origin ? positionText(x - origin.x, y - origin.y, known.from) : positionText(x, y, shot.name)
+}
+
 export function isInside(box: PickBox, around: PickBox): boolean {
   return box.left >= around.left && box.top >= around.top && box.right <= around.right && box.bottom <= around.bottom
 }
@@ -112,19 +125,31 @@ export interface TestRegion {
   from: string
 }
 
-export type DetectionTest
-  = | { kind: 'detectImage', images: { screenshotId: string, target: PickBox, tolerance: number }[], region: TestRegion | null }
-    | { kind: 'detectText', patterns: string[], matchCase: boolean, region: TestRegion | null }
+export type DetectionTest = { region: TestRegion | null, capture?: 'duplication' } & (
+  | { kind: 'image', images: { screenshotId: string, target: PickBox, tolerance: number }[] }
+  | { kind: 'text', patterns: string[], matchCase: boolean }
+  | { kind: 'pixel', pixels: { color: string, tolerance: number }[] }
+)
 
 export interface DetectionAnswer {
   found: boolean
-  values: Partial<Record<'x' | 'y' | 'score' | 'text' | 'match' | 'which' | 'ms', string>>
+  values: Partial<Record<'x' | 'y' | 'score' | 'text' | 'match' | 'which' | 'ms' | 'each' | 'capture' | 'capturems' | 'instead', string>>
 }
+
+// How one of the things to look for did, in `each`. The same as `Each` in routd's search.rs.
+export interface ItemAnswer {
+  found: boolean
+  score?: number
+  at?: [number, number]
+  text?: string
+}
+
+export const eachOf = ({ values: { each } }: DetectionAnswer): ItemAnswer[] => each ? JSON.parse(each) as ItemAnswer[] : []
 
 // A formula gets the `current` values of the variables, or else what they start with. These throw an Error that says why
 // the result can't be used.
 
-function work(what: string, formula: Value | undefined, wanted: 'region' | 'number', variables: readonly Variable[], current: Values) {
+function work(what: string, formula: Value | undefined, wanted: 'region' | 'number' | 'position' | 'color', variables: readonly Variable[], current: Values) {
   try {
     return evaluate(formulaText(formula), variables, wanted, current)
   } catch (error) {
@@ -134,7 +159,15 @@ function work(what: string, formula: Value | undefined, wanted: 'region' | 'numb
 }
 
 // Null is everywhere.
-export function regionOf({ region }: DetectionNode, variables: readonly Variable[], current: Values = {}): TestRegion | null {
+export function regionOf(node: DetectionNode, variables: readonly Variable[], current: Values = {}): TestRegion | null {
+  const find = findOf(node)
+  if (find.kind === 'detectPixel' && find.where === 'point') {
+    if (!formulaText(find.at).trim()) throw new Error('Pick where the pixel is first')
+    const { numbers, from } = work('At', find.at, 'position', variables, current) as Vector
+    const [x, y] = numbers.map(Math.round) as [number, number]
+    return { box: { left: x, top: y, right: x + 1, bottom: y + 1 }, from: from === 'window' ? '' : from }
+  }
+  const { region } = find
   const written = formulaText(region).trim()
   if (!written) return null
   const { numbers, from } = work('Where to look', region, 'region', variables, current) as Vector
@@ -144,25 +177,45 @@ export function regionOf({ region }: DetectionNode, variables: readonly Variable
 }
 
 export const isDrawn = ({ screenshotId, target }: ScreenshotSetup) => !!(screenshotId && target)
-export const isReady = (node: DetectionNode) => node.kind === 'detectText' || node.images.every(isDrawn)
+// What is missing before it can be tested.
+export function missingIn(node: DetectionNode): string | undefined {
+  const find = findOf(node)
+  if (find.kind === 'detectImage') return find.images.every(isDrawn) ? undefined : 'Draw what to find first'
+  return find.kind === 'detectPixel' && find.pixels.some(({ color }) => !formulaText(color).trim()) ? 'Pick a color first' : undefined
+}
 
-export function testOf(node: DetectionNode, variables: readonly Variable[], current: Values = {}): DetectionTest {
-  const region = regionOf(node, variables, current)
-  if (node.kind === 'detectText') {
-    return { kind: node.kind, patterns: node.texts.map(({ text }) => formulaText(text)), matchCase: node.matchCase, region }
-  }
-  const images = node.images.map(({ screenshotId, target, tolerance: written }) => {
-    if (!screenshotId || !target) throw new Error('Draw what to find first')
+export function testOf(node: DetectionNode, variables: readonly Variable[], current: Values = {}, way?: 'duplication'): DetectionTest {
+  const missing = missingIn(node)
+  if (missing) throw new Error(missing)
+  const find = findOf(node)
+  const shared = { region: regionOf(node, variables, current), ...(way && { capture: way }) }
+  const toleranceOf = (written: Value) => {
     const tolerance = work('Tolerance', written, 'number', variables, current) as number
     if (!(tolerance >= 0 && tolerance <= 100)) throw new Error(`The tolerance has to be from 0 to 100, and ${formulaText(written)} is ${tolerance}`)
-    return { screenshotId, target, tolerance }
-  })
-  return { kind: node.kind, images, region }
+    return tolerance
+  }
+  switch (find.kind) {
+    case 'detectText': return { kind: 'text', patterns: find.texts.map(({ text }) => formulaText(text)), matchCase: find.matchCase, ...shared }
+    case 'detectImage': return {
+      kind: 'image',
+      images: find.images.map(({ screenshotId, target, tolerance }) => ({ screenshotId: screenshotId!, target: target!, tolerance: toleranceOf(tolerance) })),
+      ...shared
+    }
+    case 'detectPixel': return {
+      kind: 'pixel',
+      pixels: find.pixels.map(({ color, tolerance }) => ({ color: work('Color', color, 'color', variables, current) as string, tolerance: toleranceOf(tolerance) })),
+      ...shared
+    }
+  }
 }
 
 // What the variables in it were for a test. Without `current`, the space wasn't running.
 export function usedValues(node: DetectionNode, variables: readonly ReadVariable[], current: Values | null): string[] {
-  const formulas = [node.region, ...(node.kind === 'detectImage' ? node.images.map(({ tolerance }) => tolerance) : [])].map(formulaText).filter(text => text.trim())
+  const find = findOf(node)
+  const values = find.kind === 'detectPixel'
+    ? [find.where === 'point' ? find.at : find.region, ...find.pixels.flatMap(({ color, tolerance }) => [color, tolerance])]
+    : [find.region, ...(find.kind === 'detectImage' ? find.images.map(({ tolerance }) => tolerance) : [])]
+  const formulas = values.map(formulaText).filter(text => text.trim())
   const ids = new Set(formulas.flatMap((text) => {
     try {
       return [...valuesIn(toValue(text, variables))]
@@ -183,7 +236,8 @@ export function usedValues(node: DetectionNode, variables: readonly ReadVariable
 }
 
 export function placeText({ box: { left, top, right, bottom }, from }: TestRegion): string {
-  return `(${left}, ${top}, ${right}, ${bottom}) ${from === '' ? 'in the focused window' : from === 'desktop' ? 'on the desktop' : `on the screen ${from}`}`
+  const numbers = right - left === 1 && bottom - top === 1 ? [left, top] : [left, top, right, bottom]
+  return `(${numbers.join(', ')}) ${from === '' ? 'in the focused window' : from === 'desktop' ? 'on the desktop' : `on the screen ${from}`}`
 }
 
 // The smallest whole tolerance that a score passes.

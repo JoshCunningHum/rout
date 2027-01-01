@@ -1,4 +1,4 @@
-//! Trying out image and text detection from its setup dialog, with the same `routd` commands a finished
+//! Trying out detection from its setup dialog, with the same `routd` commands a finished
 //! script uses. See docs/design/tools.md.
 
 use crate::{
@@ -43,18 +43,36 @@ pub struct TestImage {
 }
 
 #[derive(Deserialize)]
-#[serde(tag = "kind", rename_all_fields = "camelCase")]
-pub enum Test {
-    #[serde(rename = "detectImage")]
+pub struct TestPixel {
+    color: String,
+    tolerance: f64,
+}
+
+#[derive(Deserialize)]
+pub struct Test {
+    #[serde(flatten)]
+    goal: Goal,
+    region: Option<Region>,
+    /// How to take the picture, as `routd` calls it. The standard way when missing.
+    capture: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+enum Goal {
     Image {
         images: Vec<TestImage>,
-        region: Option<Region>,
     },
-    #[serde(rename = "detectText")]
     Text {
         patterns: Vec<String>,
         match_case: bool,
-        region: Option<Region>,
+    },
+    Pixel {
+        pixels: Vec<TestPixel>,
     },
 }
 
@@ -72,9 +90,9 @@ pub async fn test_detection(app: AppHandle, window: WebviewWindow, test: Test) -
         // The files stay until this is done.
         let mut targets = Vec::new();
         let mut arguments: Vec<OsString>;
-        let region = match test {
-            Test::Image { images, region } => {
-                arguments = vec!["find-image".into(), "--closest".into()];
+        match test.goal {
+            Goal::Image { images } => {
+                arguments = vec!["find-image".into()];
                 for (index, image) in images.into_iter().enumerate() {
                     let screenshot = file_of(&app, &image.screenshot_id)?;
                     let file = Cut::new(&screenshot, image.target, index)?;
@@ -82,12 +100,10 @@ pub async fn test_detection(app: AppHandle, window: WebviewWindow, test: Test) -
                     arguments.extend(["--tolerance".into(), image.tolerance.to_string().into()]);
                     targets.push(file);
                 }
-                region
             }
-            Test::Text {
+            Goal::Text {
                 patterns,
                 match_case,
-                region,
             } => {
                 arguments = vec!["read-text".into()];
                 for pattern in patterns {
@@ -96,10 +112,20 @@ pub async fn test_detection(app: AppHandle, window: WebviewWindow, test: Test) -
                 if match_case {
                     arguments.push("--match-case".into());
                 }
-                region
             }
-        };
-        if let Some(Region { area, from }) = region {
+            Goal::Pixel { pixels } => {
+                arguments = vec!["find-pixel".into()];
+                for pixel in pixels {
+                    arguments.extend(["--color".into(), pixel.color.into()]);
+                    arguments.extend(["--tolerance".into(), pixel.tolerance.to_string().into()]);
+                }
+            }
+        }
+        arguments.push("--closest".into());
+        if let Some(way) = test.capture {
+            arguments.extend(["--capture".into(), way.into()]);
+        }
+        if let Some(Region { area, from }) = test.region {
             let place = match from.as_str() {
                 "" => "window".to_string(),
                 "desktop" => from,
@@ -254,6 +280,26 @@ mod tests {
             Err("The region is empty".to_string())
         );
         assert!(read_answer(None, "").is_err());
+    }
+
+    #[test]
+    fn reads_what_to_test() {
+        let test: Test = serde_json::from_str(
+            r##"{"kind":"pixel","pixels":[{"color":"#ff8800","tolerance":5}],"region":{"box":{"left":1,"top":2,"right":3,"bottom":4},"from":"main"},"capture":"duplication"}"##,
+        )
+        .unwrap();
+        assert!(matches!(&test.goal, Goal::Pixel { pixels } if pixels[0].tolerance == 5.0));
+        assert_eq!(test.region.unwrap().from, "main");
+        let test = r#"{"kind":"text","patterns":["a"],"matchCase":true,"region":null}"#;
+        let test: Test = serde_json::from_str(test).unwrap();
+        assert!(matches!(
+            test.goal,
+            Goal::Text {
+                match_case: true,
+                ..
+            }
+        ));
+        assert_eq!(test.capture, None);
     }
 
     #[test]

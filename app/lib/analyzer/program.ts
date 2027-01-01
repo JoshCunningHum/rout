@@ -3,12 +3,13 @@ import { getPath, setPath } from '~/lib/editor/paths'
 import type { TriggerNode } from '~/lib/editor/triggers'
 import { workedOut } from '~/lib/formula/evaluate'
 import { converted, newGroup } from '~/lib/nodes/conditions'
-import { allFields, nodeTitle } from '~/lib/nodes/registry'
+import { allFields, nodeOutputs, nodeTitle } from '~/lib/nodes/registry'
+import { findOf, isFind, soughtIn, type DetectionNode, type FindNode } from '~/lib/nodes/sought'
 import { fieldRule } from '~/lib/nodes/validation'
 import { formulaText } from '~/lib/nodes/values'
 import type { CanvasNode, Condition, FunctionNode, IfNode, SpaceGraph, SpaceOverrides, SwitchNode, Value, Variable, WindowMatch, WorkedVariable } from '~/types/space'
 import type { Flow, Port, Reach } from './reach'
-import { fill, startingValue, toCondition, toValue } from './values'
+import { fill, literal, startingValue, toCondition, toValue } from './values'
 
 // What the analyzer hands to a translator: only steps and links, with every formula as a tree. See
 // docs/design/pipeline.md, Program.
@@ -27,6 +28,8 @@ export type Action
   = | Exclude<CanvasNode, { kind: 'if' | 'switch' | 'goTo' | 'function' | 'functionCall' | 'group' | 'comment' }>
     | { kind: 'if', shared: Shared[], branches: { id: string, condition: Condition }[] }
     | { kind: 'call', functionId: string, entry: string, values?: ParameterValues }
+    // Before the first step of a flow: saves what a watch saw.
+    | { kind: 'seen', watchId: string, savePositionTo?: string, saveTextTo?: string }
 
 // What a call gives each parameter of the function, by its id.
 export type ParameterValues = Record<string, Value>
@@ -49,9 +52,20 @@ export interface Guard {
   condition: Condition
 }
 
+// A node that is looked for in the background: one before a trigger, or a trigger itself. A condition of the kind `onScreen`
+// has its id.
+export interface Watch {
+  nodeId: string
+  node: FindNode
+  // In ms.
+  every: Value
+}
+
 export interface Entry {
   nodeIds: string[]
   trigger: TriggerNode
+  // For a trigger with an entry for each output.
+  output?: string
   // Has to hold for the trigger to do anything.
   guard?: Guard
   first: Link
@@ -74,9 +88,13 @@ export interface Program {
   onlyIn?: WindowMatch[]
   overrides?: SpaceOverrides
   entries: Entry[]
+  watches: Watch[]
   steps: Step[]
   functions: ProgramFunction[]
 }
+
+// How often a node before a trigger looks.
+const GUARD_PACE = 100
 
 const FORMULAS = ['formula', 'numberFormula', 'position', 'region', 'color', 'program', 'path', 'formulas', 'condition']
 
@@ -124,8 +142,10 @@ function checksOf(node: IfNode | SwitchNode, variables: Variable[]): Extract<Act
 const all = (conditions: Condition[]) => conditions.length === 1 ? conditions[0]! : newGroup('all', conditions)
 
 // Every way through the guards before a trigger. One of them has to hold.
-function guardOf(id: string, flow: Flow, leads: Reach['leads'], readable: (id: string) => Variable[]): Guard | undefined {
+function guardOf(id: string, flow: Flow, leads: Reach['leads'], readable: (id: string) => Variable[]): (Guard & { seen: FindNode[] }) | undefined {
   const nodeIds = new Set<string>()
+  // Those that are on a way by something that is there.
+  const seen = new Set<FindNode>()
   const shared = new Map<string, Shared>()
 
   // Nothing when it always holds. `path` keeps guards in a circle from going around.
@@ -133,8 +153,14 @@ function guardOf(id: string, flow: Flow, leads: Reach['leads'], readable: (id: s
     const wires = flow.into(id).filter(({ source }) => leads(source) && !path.includes(source))
     if (!wires.length) return
     const ways = wires.map(({ source, sourceHandle }) => {
-      const node = flow.nodes.get(source) as IfNode | SwitchNode
+      const node = flow.nodes.get(source) as IfNode | SwitchNode | FindNode
       nodeIds.add(source)
+      if (isFind(node)) {
+        if (sourceHandle !== 'notFound') seen.add(node)
+        const label = `${nodeTitle(node)}: ${nodeOutputs(node).find(({ id }) => id === sourceHandle)?.label ?? 'Not found'}`
+        const earlier = before(source, [...path, source])
+        return all([...(earlier ? [earlier] : []), { kind: 'onScreen', nodeId: source, output: sourceHandle, label }])
+      }
       const checks = checksOf(node, readable(source))
       checks.shared.forEach(one => shared.set(one.id, one))
       // A lower row is only looked at when the ones above it don't hold.
@@ -151,7 +177,7 @@ function guardOf(id: string, flow: Flow, leads: Reach['leads'], readable: (id: s
   }
 
   const condition = before(id, [id])
-  return condition && { nodeIds: [...nodeIds], shared: [...shared.values()], condition }
+  return condition && { nodeIds: [...nodeIds], shared: [...shared.values()], condition, seen: [...seen] }
 }
 
 // Only for a graph without mistakes in what is reached.
@@ -215,17 +241,52 @@ export function programOf(graph: SpaceGraph, flow: Flow, reach: Reach): Program 
 
   // Nothing calls the function for a trigger inside of it, so the parameters have what they start with. That's known already,
   // and a guard has no flow to ask.
-  function entryOf(trigger: TriggerNode): Entry {
-    const parameters = workedOut(parametersAround(trigger.id, flow.nodes), readable(trigger.id))
-    const values = new Map(parameters.map(parameter => [parameter.id, startingValue(parameter)]))
-    return {
-      nodeIds: [trigger.id],
-      trigger: fill(withTrees(trigger, readable(trigger.id)), values),
-      guard: fill(guardOf(trigger.id, flow, reach.leads, readable), values),
-      first: linkTo(flow.next(trigger.id, 'out')),
-      ...(parameters.length && { values: Object.fromEntries(values) })
-    }
+  function startingValues(id: string) {
+    const parameters = workedOut(parametersAround(id, flow.nodes), readable(id))
+    return new Map(parameters.map(parameter => [parameter.id, startingValue(parameter)]))
   }
+
+  const watches = new Map<string, Watch>()
+  function watch(node: DetectionNode) {
+    const tree = fill(withTrees(node, readable(node.id)), startingValues(node.id))
+    watches.set(node.id, { nodeId: node.id, node: findOf(tree), every: tree.kind === 'triggerScreen' ? tree.every : literal('number', GUARD_PACE) })
+  }
+
+  // One for each output that leads somewhere.
+  function entriesOf(trigger: TriggerNode): Entry[] {
+    const values = startingValues(trigger.id)
+    const functionId = functionAround(trigger.id, flow.nodes)
+    const { seen = [], ...guard }: Partial<Guard & { seen: FindNode[] }> = guardOf(trigger.id, flow, reach.leads, readable) ?? {}
+    const sources = [...seen, ...(trigger.kind === 'triggerScreen' ? [trigger] : [])]
+    for (const id of guard.nodeIds ?? []) {
+      const node = flow.nodes.get(id)!
+      if (isFind(node)) watch(node)
+    }
+    if (trigger.kind === 'triggerScreen') watch(trigger)
+
+    const outputs = trigger.kind === 'triggerScreen' ? flow.out(trigger.id).map(({ sourceHandle }) => sourceHandle) : ['out']
+    return outputs.map((output) => {
+      let first = linkTo(flow.next(trigger.id, output))
+      for (const node of sources.toReversed()) {
+        const { savePositionTo } = node
+        const saveTextTo = 'saveTextTo' in node && soughtIn(node) === 'text' ? node.saveTextTo : undefined
+        if (!savePositionTo && !saveTextTo) continue
+        const id = [trigger.id, output, node.id, 'seen'].join(':')
+        const action: Action = { kind: 'seen', watchId: node.id, ...(savePositionTo && { savePositionTo }), ...(saveTextTo && { saveTextTo }) }
+        steps.push({ id, nodeIds: [node.id], action, next: { out: first }, ...(functionId && { functionId }) })
+        first = { step: id }
+      }
+      return {
+        nodeIds: [trigger.id],
+        trigger: fill(withTrees(trigger, readable(trigger.id)), values),
+        ...(trigger.kind === 'triggerScreen' && { output }),
+        guard: fill(guard.condition && guard as Guard, values),
+        first,
+        ...(values.size && { values: Object.fromEntries(values) })
+      }
+    })
+  }
+  const entries = reach.triggers.flatMap(entriesOf)
 
   const used = new Set(steps.map(({ functionId }) => functionId))
   return {
@@ -238,7 +299,8 @@ export function programOf(graph: SpaceGraph, flow: Flow, reach: Reach): Program 
         ...(graph.overrides.clickRegion && { clickRegion: toValue(formulaText(graph.overrides.clickRegion), variables, 'region') })
       }
     }),
-    entries: reach.triggers.map(entryOf),
+    entries,
+    watches: [...watches.values()],
     steps,
     functions: [...entered].map(([id, entries]) => ({ id, name: nodeTitle(flow.nodes.get(id)!), entries }))
   }

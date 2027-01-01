@@ -34,6 +34,10 @@ class Rout {
           RoutClock.Start(start)
           continue
         }
+        if trigger.HasOwnProp("watch") {
+          space.%trigger.watch%.starts.Push(start)
+          continue
+        }
         Rout.AddKey(trigger.key)
         Rout.triggers[trigger.key].Push(start)
       }
@@ -45,6 +49,7 @@ class Rout {
       Rout.Register(key, ObjBindMethod(Rout, "Press", key))
     }
     HotIf
+    RoutWatch.Start()
     if panicKey != ""
       ; The scripts of the other spaces have to see it too.
       Rout.Register(panicKey, ObjBindMethod(Rout, "Panic"), isLive ? "~$" : "$")

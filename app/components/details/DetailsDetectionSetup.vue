@@ -4,10 +4,11 @@ import type { ScreenshotSource } from '~/composables/use-detection'
 import type { Values } from '~/lib/formula/evaluate'
 import { getPath } from '~/lib/editor/paths'
 import { readRegion } from '~/lib/nodes/coordinates'
-import { escapePattern, isInside, isReady, placeText, placeVariables, regionFrom, regionOf, regionOn, testOf, toleranceFor, usedValues, type DetectionAnswer, type DetectionNode } from '~/lib/nodes/detection'
+import { eachOf, escapePattern, isInside, missingIn, placeText, placeVariables, positionFrom, regionFrom, regionOf, regionOn, setupIndex, setupsOf, testOf, toleranceFor, usedValues, type DetectionAnswer } from '~/lib/nodes/detection'
 import { definitionOf, nodeTitle, soughtNames } from '~/lib/nodes/registry'
+import { findOf, isAtPoint, soughtIn, type DetectionNode } from '~/lib/nodes/sought'
 import { draft, formulaText, screenText } from '~/lib/nodes/values'
-import type { PickBox } from '~/lib/picker/geometry'
+import type { PickBox, Point } from '~/lib/picker/geometry'
 import type { ScreenshotSetup, Value } from '~/types/space'
 
 // Where to look and what to find, drawn on a screenshot. See docs/design/detection.md, Setting one up.
@@ -19,19 +20,24 @@ const { screens, refreshScreens } = useScreens()
 const { busy, take, test, read } = useDetection()
 const { windows, refreshWindows } = useScreenPicker()
 
-// The images or texts. One of them is drawn at a time.
+// The images, texts or pixels. One of them is set up at a time.
 const { rows, set, add, remove, move } = useBranchRows(() => props.node)
-const word = computed(() => props.node.kind === 'detectImage' ? 'image' : 'text')
+const sought = computed(() => soughtIn(props.node))
+const WORDS = { image: { label: 'Image', add: 'Add an image' }, text: { label: 'Text', add: 'Add a text' }, pixel: { label: 'Pixel', add: 'Add a pixel' } }
+const words = computed(() => WORDS[sought.value])
+// A pixel at one place, so there is no area to draw.
+const isPoint = computed(() => isAtPoint(props.node))
 const names = computed(() => soughtNames(props.node))
 const chosenId = ref('')
 const chosen = computed(() => Math.max(0, rows.value.findIndex(({ id }) => id === chosenId.value)))
-const itemField = (index: number) => definitionOf(props.node.kind).itemFields!(props.node)[index]!.field
+const itemFields = (index: number) => definitionOf(props.node.kind).itemFields!(props.node)[index]?.fields ?? []
 
 const screenshotOf = ({ screenshotId }: ScreenshotSetup) => details.state.screenshots.find(({ id }) => id === screenshotId)
-const setup = computed<ScreenshotSetup>(() => props.node.kind === 'detectImage' ? props.node.images[chosen.value]! : props.node)
-const pictures = computed(() => props.node.kind === 'detectImage'
-  ? props.node.images.map(image => ({ screenshot: screenshotOf(image), target: image.target }))
-  : [])
+const setup = computed<ScreenshotSetup>(() => setupsOf(props.node)[setupIndex(props.node, chosen.value)]!)
+const pictures = computed(() => {
+  const find = findOf(props.node)
+  return find.kind === 'detectImage' ? find.images.map(image => ({ screenshot: screenshotOf(image), target: image.target })) : []
+})
 
 function openFor(id: string) {
   chosenId.value = id
@@ -44,10 +50,11 @@ function addOne() {
 }
 
 const screenshot = computed(() => screenshotOf(setup.value))
-const known = computed(() => readRegion(formulaText(props.node.region)))
+const known = computed(() => isPoint.value ? undefined : readRegion(formulaText(props.node.region)))
 // What the variables had at the last test. Until then, it's what they start with.
 const current = shallowRef<Values | null>(null)
-const region = computed(() => {
+// A point is an area of one pixel.
+const place = computed(() => {
   if (!screenshot.value) return null
   if (known.value) return regionOn(screenshot.value.shot, known.value)
   try {
@@ -57,12 +64,16 @@ const region = computed(() => {
     return null
   }
 })
-const target = computed(() => screenshot.value ? setup.value.target ?? null : null)
+const region = computed(() => isPoint.value ? null : place.value)
+const target = computed(() => screenshot.value && sought.value !== 'pixel' ? setup.value.target ?? null : null)
 const active = ref<'region' | 'target'>('region')
 const isOutside = computed(() => known.value && region.value && target.value && !isInside(target.value, region.value))
 
 // Also in the form behind this dialog.
-const fields = computed(() => [itemField(chosen.value), ...definitionOf(props.node.kind).fields.filter(({ path }) => path === 'matchCase')])
+const fields = computed(() => [
+  ...itemFields(chosen.value),
+  ...definitionOf(props.node.kind).fields.filter(({ path, when }) => ['matchCase', 'where', 'at'].includes(path) && (when?.(props.node) ?? true))
+])
 
 // Taking one
 
@@ -75,7 +86,7 @@ const sources = computed<SelectItem[]>(() => [
 watch(open, async (isOpen) => {
   if (!isOpen) return
   current.value = null
-  active.value = region.value ? 'target' : 'region'
+  active.value = region.value || isPoint.value ? 'target' : 'region'
   await Promise.all([refreshScreens(), refreshWindows()])
   // What the last one was taken from, if it's still there.
   const last = screenshot.value?.source
@@ -91,7 +102,7 @@ async function takeOne(onKey = false) {
     ? { source: 'window', windowId: Number(id), app: window?.app ?? '' }
     : { source: onKey ? 'key' : 'screens', screen: id }
   const taken = await take(source)
-  if (taken) details.edit({ type: 'addScreenshot', id: props.node.id, screenshot: taken, index: props.node.kind === 'detectImage' ? chosen.value : 0 })
+  if (taken) details.edit({ type: 'addScreenshot', id: props.node.id, screenshot: taken, index: setupIndex(props.node, chosen.value) })
 }
 
 // Drawing
@@ -102,16 +113,37 @@ function edit(values: { path: string, value: unknown }[]) {
 
 function setRegion(box: PickBox) {
   edit([{ path: 'region', value: draft(regionFrom(screenshot.value!.shot, box, formulaText(props.node.region))) }])
-  if (!target.value) active.value = 'target'
+  if (sought.value === 'pixel' ? !colorOf(chosen.value) : !target.value) active.value = 'target'
 }
+
+const colorOf = (index: number) => formulaText(getPath(props.node, `pixels.${index}.color`) as Value | undefined).trim()
+// Where the color of each pixel was taken from, while this is open.
+const takenAt = ref<Record<string, Point>>({})
+const pixel = computed(() => {
+  if (sought.value !== 'pixel' || !screenshot.value) return null
+  if (isPoint.value) return place.value && { x: place.value.left, y: place.value.top }
+  return takenAt.value[rows.value[chosen.value]!.id] ?? null
+})
+
+function setPixel(at: Point, color: string) {
+  takenAt.value[rows.value[chosen.value]!.id] = at
+  const before = formulaText('at' in props.node ? props.node.at : undefined)
+  const text = positionFrom(screenshot.value!.shot, at, before)
+  edit([
+    { path: `pixels.${chosen.value}.color`, value: draft(color) },
+    // The picture belongs to the old place.
+    ...(isPoint.value && text !== before ? [{ path: 'at', value: draft(text) }, { path: 'pictures', value: undefined }] : [])
+  ])
+}
+watch(() => setup.value.screenshotId, () => takenAt.value = {})
 
 // Shown while its text is being read.
 const reading = shallowRef<PickBox | null>(null)
 let lastRead = ''
 
 async function setTarget(box: PickBox, isNew: boolean) {
-  if (props.node.kind === 'detectImage') return edit([{ path: `images.${chosen.value}.target`, value: box }])
-  const { path } = itemField(chosen.value)
+  if (sought.value === 'image') return edit([{ path: `images.${chosen.value}.target`, value: box }])
+  const { path } = itemFields(chosen.value)[0]!
   reading.value = box
   const text = await read(screenshot.value!.id, box)
   reading.value = null
@@ -158,8 +190,8 @@ async function testNow() {
   const found = await test(spaceId, (values) => {
     current.value = values
     notes.value = usedValues(node, variables, values)
-    const plan = testOf(node, variables, values ?? {})
-    if (plan.region && !known.value) notes.value.unshift(`Looked ${placeText(plan.region)}`)
+    const plan = testOf(node, variables, values ?? {}, details.state.capture)
+    if (plan.region && !known.value && !isPoint.value) notes.value.unshift(`Looked ${placeText(plan.region)}`)
     return plan
   }, error => mistake.value = error)
   // It can have changed in the meantime.
@@ -168,15 +200,28 @@ async function testNow() {
 
 const result = computed(() => {
   if (!answer.value) return
-  const { found, values: { x, y, score, ms, text, which } } = answer.value
+  const { found, values: { x, y, ms, text, which, capture, capturems, instead } } = answer.value
   const name = names.value.length > 1 && which ? names.value[Number(which)] : undefined
-  const place = x && y ? `(${x}, ${y})` : ''
+  const way = capture === 'duplication' ? 'Desktop Duplication' : 'the standard way'
   return {
     found,
-    title: found ? `${name ? `${name} found` : 'Found'} at ${place}` : 'Not found',
+    title: found ? `${name ? `${name} found` : 'Found'} at (${x}, ${y})` : 'Not found',
+    // Every one of them, also those that come after the one that counts.
+    items: eachOf(answer.value).map((item, index) => ({
+      name: names.value[index] ?? '',
+      found: item.found,
+      // The first one in the list that is there.
+      counts: found && Number(which ?? 0) === index,
+      result: item.score === undefined ? item.found ? 'Found' : 'Not found' : `${item.score}%`,
+      about: [
+        item.at && `at (${item.at.join(', ')})`,
+        !item.found && item.score !== undefined && `a tolerance of ${toleranceFor(item.score)} would find it`
+      ].filter(Boolean).join(', '),
+      text: names.value.length > 1 ? item.text : undefined
+    })),
     lines: [
-      score && (found ? `Score ${score}` : `The closest${name ? ` is ${name}. It` : ''} scores ${score}, at ${place}. A tolerance of ${toleranceFor(Number(score))} would find it.`),
-      ms && `Took ${ms} ms`
+      ms && `Took ${ms} ms${capturems ? `, ${capturems} ms of it for the picture, by ${way}` : ''}`,
+      instead && `Desktop Duplication can't be used: ${instead}`
     ].filter(Boolean),
     text
   }
@@ -220,7 +265,7 @@ const result = computed(() => {
           @click="remove(index)"
         />
       </div>
-      <template v-if="node.kind === 'detectImage'">
+      <template v-if="sought === 'image'">
         <DetailsTargetPicture
           v-if="pictures[index]?.screenshot && pictures[index].target"
           :screenshot="pictures[index].screenshot"
@@ -239,12 +284,14 @@ const result = computed(() => {
         />
       </template>
       <DetailsField
+        v-for="field in itemFields(index)"
+        :key="field.path"
         :node="node"
-        :field="itemField(index)"
+        :field="field"
       />
     </div>
     <UButton
-      :label="`Add ${word === 'image' ? 'an image' : 'a text'}`"
+      :label="words.add"
       icon="i-lucide-plus"
       class="text-sm/4"
       size="sm"
@@ -266,7 +313,7 @@ const result = computed(() => {
   <UModal
     v-model:open="open"
     :title="nodeTitle(node)"
-    description="Draw where to look, and what to find in it."
+    :description="sought === 'pixel' ? 'Click the color to look for.' : 'Draw where to look, and what to find in it.'"
     :ui="{ content: 'h-[calc(100dvh-4rem)] max-w-[calc(100vw-4rem)]', body: 'min-h-0 flex-1' }"
   >
     <template #body>
@@ -279,9 +326,12 @@ const result = computed(() => {
           :target="reading ?? target"
           :active="active"
           :places="shownPlaces"
+          :picks-color="sought === 'pixel'"
+          :pixel="pixel"
           class="min-w-0 flex-1"
           @region="setRegion"
           @target="setTarget"
+          @pixel="setPixel"
         />
         <UEmpty
           v-else
@@ -292,7 +342,7 @@ const result = computed(() => {
 
         <div class="shrink-0 space-y-4 overflow-y-auto p-px sm:w-60">
           <UFormField
-            :label="word === 'image' ? 'Image' : 'Text'"
+            :label="words.label"
             size="sm"
           >
             <div class="flex gap-1">
@@ -301,7 +351,7 @@ const result = computed(() => {
                 :items="rows.map(({ id }, index) => ({ value: id, label: names[index] }))"
                 size="sm"
                 class="min-w-0 flex-1"
-                :aria-label="`The ${word} to draw`"
+                :aria-label="`The ${words.label.toLowerCase()} to set up`"
                 @update:model-value="chosenId = $event"
               />
               <UButton
@@ -309,10 +359,21 @@ const result = computed(() => {
                 size="sm"
                 color="neutral"
                 variant="outline"
-                :aria-label="`Add ${word === 'image' ? 'an image' : 'a text'}`"
+                :aria-label="words.add"
                 @click="addOne"
               />
             </div>
+          </UFormField>
+          <UFormField
+            label="Name"
+            size="sm"
+          >
+            <DetailsText
+              :key="rows[chosen]!.id"
+              :value="rows[chosen]!.label"
+              :placeholder="names[chosen]"
+              @edit="set(chosen, 'label', $event || undefined, true)"
+            />
           </UFormField>
           <UFormField
             label="Taken from"
@@ -355,6 +416,7 @@ const result = computed(() => {
 
           <template v-if="screenshot">
             <UTabs
+              v-if="!isPoint"
               v-model="active"
               :items="[{ value: 'region', label: 'Where to look' }, { value: 'target', label: 'What to find' }]"
               :content="false"
@@ -385,14 +447,14 @@ const result = computed(() => {
             variant="outline"
             block
             :loading="busy === 'test'"
-            :disabled="!!busy || !isReady(node)"
+            :disabled="!!busy || !!missingIn(node)"
             @click="testNow"
           />
           <p
-            v-if="!isReady(node)"
+            v-if="missingIn(node)"
             class="text-xs text-muted"
           >
-            Draw what to find first
+            {{ missingIn(node) }}
           </p>
           <p
             v-if="mistake"
@@ -412,6 +474,41 @@ const result = computed(() => {
             >
               {{ result.title }}
             </p>
+            <ul
+              v-if="result.items.length"
+              class="space-y-1"
+            >
+              <li
+                v-for="(item, index) in result.items"
+                :key="index"
+                class="rounded-md px-2 py-1 ring"
+                :class="item.counts ? 'bg-success/10 ring-success/50' : item.found ? 'ring-success/50' : 'ring-default'"
+                :data-item="item.found"
+              >
+                <div class="flex items-center gap-1.5">
+                  <UIcon
+                    :name="item.found ? 'i-lucide-check' : 'i-lucide-x'"
+                    class="size-3.5 shrink-0"
+                    :class="item.found ? 'text-success' : 'text-dimmed'"
+                  />
+                  <span class="min-w-0 flex-1 truncate text-default">{{ item.name }}</span>
+                  <span
+                    class="font-mono"
+                    :class="item.found && 'text-success'"
+                  >{{ item.result }}</span>
+                </div>
+                <p v-if="item.about">
+                  {{ item.about }}
+                </p>
+                <p
+                  v-if="item.text"
+                  class="truncate font-mono text-default"
+                  :title="item.text"
+                >
+                  {{ item.text }}
+                </p>
+              </li>
+            </ul>
             <p
               v-for="line in result.lines"
               :key="line"

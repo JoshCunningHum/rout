@@ -17,6 +17,7 @@ import sequence from './runtime/sequence.ahk?raw'
 import tools from './runtime/tools.ahk?raw'
 import values from './runtime/values.ahk?raw'
 import vars from './runtime/vars.ahk?raw'
+import watch from './runtime/watch.ahk?raw'
 import windows from './runtime/windows.ahk?raw'
 import { quoted } from './text'
 
@@ -28,7 +29,7 @@ export const HEADER = `#Requires AutoHotkey v2.0
 // routd starts and stops these itself, and has the only icon.
 const LIVE_HEADER = HEADER.replace('#SingleInstance Force', '#SingleInstance Off\n#NoTrayIcon')
 
-export const RUNTIME = [rout, flow, sequence, clock, motion, input, values, vars, screen, windows, tools, pipe, process, programs, files, overlay, live].map(text => text.trim()).join('\n\n')
+export const RUNTIME = [rout, flow, sequence, clock, motion, input, values, vars, screen, windows, tools, pipe, watch, process, programs, files, overlay, live].map(text => text.trim()).join('\n\n')
 
 export function bundle(translations: Translation[], { panicKey, sequenceGapMs }: ScriptSettings, { isLive = false } = {}): string {
   const names = translations.map(({ code }) => /^class (\w+)/m.exec(code)![1])
