@@ -43,8 +43,6 @@ async function build() {
   run(bun, 'scripts/licenses.ts')
   run(bun, 'scripts/build-routd.ts', '--release')
   run(bun, 'run', 'tauri', 'build', '--config', 'src-tauri/tauri.bundle.conf.json', '--config', 'src-tauri/tauri.bundle.windows.conf.json', '--bundles', 'nsis')
-  // From PowerShell 7, this has the folders of its modules. Windows PowerShell can't load those, and finds its own without it.
-  for (const name of Object.keys(process.env)) if (name.toLowerCase() === 'psmodulepath') Reflect.deleteProperty(process.env, name)
   run('powershell.exe', '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File', 'scripts/check-dlls.ps1')
 }
 

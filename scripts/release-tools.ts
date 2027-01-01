@@ -26,10 +26,14 @@ export function read(command: string, ...options: string[]): string {
   return stdout.trim()
 }
 
+// PowerShell 7 puts the folders of its modules in PSModulePath. Windows PowerShell can't load those, and finds its own without it.
+// Deleting it from process.env isn't enough, since Bun still gives it to what it starts.
+const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toLowerCase() !== 'psmodulepath'))
+
 // Shows what it prints.
 export function run(command: string, ...options: string[]) {
   console.log(`\n> ${command} ${options.join(' ')}`)
-  const { status, error } = spawnSync(command, options, { cwd: root, stdio: 'inherit' })
+  const { status, error } = spawnSync(command, options, { cwd: root, stdio: 'inherit', env })
   if (error || status !== 0) throw new Stop(`${command} ${options.join(' ')} failed${error ? `: ${error.message}` : ''}`)
 }
 
