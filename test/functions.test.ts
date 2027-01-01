@@ -341,3 +341,57 @@ describe('settings', () => {
     expect(editor.toGraph().overrides).toBeUndefined()
   })
 })
+
+describe('calls in a stack', () => {
+  let box: string, called: string
+  const stacked = () => [...editor.edges.values()].filter(edge => edge.stacked).length
+  const drop = (upper: string, lower: string) => editor.stack(lower, { upper })
+
+  beforeEach(() => {
+    wire(a, b)
+    wire(b, c)
+    box = editor.createFunction([b])!
+    called = call(box)
+  })
+
+  it('works with one input and one output', () => {
+    expect(labels(box)).toEqual(['in:in', 'out:out'])
+    once(() => drop(d, called))
+    const last = node(3000)
+    once(() => drop(called, last))
+    expect(stacked()).toBe(2)
+    expect(editor.positions.get(last)!.x).toBe(editor.positions.get(d)!.x)
+  })
+
+  it('does not work with other points, or for the function itself', () => {
+    expect(editor.canStackAt(box, { upper: d })).toBe(false)
+    editor.addPoint(box, 'out')
+    expect(editor.canStackAt(called, { upper: d })).toBe(false)
+    expect(editor.canStackAt(d, { upper: called })).toBe(false)
+  })
+
+  it.each(['in', 'out'] as const)('splits when the function gets another %s, and keeps the wires and places', (direction) => {
+    const last = node(3000)
+    drop(d, called)
+    drop(called, last)
+    const [wired, places] = [editor.edges.size, [d, called, last].map(id => editor.positions.get(id))]
+    once(() => editor.addPoint(box, direction))
+    expect(stacked()).toBe(0)
+    expect(editor.edges.size).toBe(wired)
+    expect([d, called, last].map(id => editor.positions.get(id))).toEqual(places)
+  })
+
+  it('splits when a point goes, and when it calls another function', () => {
+    const last = node(3000)
+    drop(d, called)
+    drop(called, last)
+    once(() => editor.removePoint(box, fn(box).points.find(({ direction }) => direction === 'out')!.id))
+    expect(stacked()).toBe(0)
+    editor.undo()
+    expect(stacked()).toBe(2)
+
+    const other = editor.add('function', { x: 5000, y: 0 })
+    once(() => editor.setFunction(called, other))
+    expect(stacked()).toBe(0)
+  })
+})
