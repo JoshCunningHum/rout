@@ -41,7 +41,9 @@ describe('summaries with a position', () => {
     ['drag', { from: at, to: at, motion: 'path', pathId: 'p' }, 'along a recorded path', []],
     ['moveMouse', { to: at }, 'to position(1, 2)', ['to']],
     ['scroll', { at }, 'down 1 at position(1, 2)', ['at']],
-    ['detectPixel', { at, color: draft('#ffffff') }, '#ffffff at position(1, 2)', ['at']]
+    ['detectPixel', { at, pixels: [{ id: 'found', color: draft('#ffffff'), tolerance: draft('10') }] }, '#ffffff at position(1, 2)', ['at']],
+    ['detectPixel', { at, where: 'area', region: draft('$spot') }, 'in $spot', []],
+    ['triggerScreen', { at, look: 'pixel' }, 'at position(1, 2)', ['at']]
   ] as [NodeKind, object, string, string[]][])('%s %j', (kind, change, text, paths) => {
     const node = made(kind, change)
     const { summary, parts } = definitionOf(kind)

@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { useSpaceEditor } from '~/composables/use-space-editor'
 import { applyEdit, detailsState } from '~/lib/details'
 import { readRegion } from '~/lib/nodes/coordinates'
-import { escapePattern, newImage, placeVariables, regionFrom, regionOf, regionOn, testOf, toleranceFor, usedValues, type Screenshot } from '~/lib/nodes/detection'
-import { createNode } from '~/lib/nodes/registry'
+import { eachOf, escapePattern, newImage, placeVariables, positionFrom, regionFrom, regionOf, regionOn, setupIndex, testOf, toleranceFor, usedValues, type Screenshot } from '~/lib/nodes/detection'
+import { createNode, nodeOutputs } from '~/lib/nodes/registry'
 import { draft } from '~/lib/nodes/values'
 import type { Shot } from '~/lib/picker/geometry'
 import { emptyGraph } from '~/lib/spaces/store'
@@ -26,6 +26,12 @@ describe('where to look', () => {
   ])('keeps what %s is measured from', (text) => {
     expect(regionOn(shot, readRegion(text))).toEqual(box)
     expect(regionFrom(shot, box, text)).toBe(text)
+  })
+
+  it('is the same for a point', () => {
+    expect(positionFrom(shot, { x: 110, y: 70 }, '[1, 2]')).toBe('position(10, 20)')
+    expect(positionFrom(shot, { x: 110, y: 70 }, 'position(1, 2, \'desktop\')')).toBe('position(1110, 70, \'desktop\')')
+    expect(positionFrom(shot, { x: 110, y: 70 }, '$spot')).toBe('position(110, 70, \'side\')')
   })
 
   it('is measured from the screenshot when there is nothing to keep', () => {
@@ -96,9 +102,9 @@ describe('testing', () => {
 
   it('says what to run', () => {
     expect(testOf(image({ images: images(), region: draft('region(1, 2, 3, 4, \'desktop\')') }), [])).toEqual({
-      kind: 'detectImage', images: [{ screenshotId: 'a', target, tolerance: 10 }], region: { box: { left: 1, top: 2, right: 3, bottom: 4 }, from: 'desktop' }
+      kind: 'image', images: [{ screenshotId: 'a', target, tolerance: 10 }], region: { box: { left: 1, top: 2, right: 3, bottom: 4 }, from: 'desktop' }
     })
-    expect(testOf(text({}), [])).toEqual({ kind: 'detectText', patterns: [''], matchCase: false, region: null })
+    expect(testOf(text({}), [])).toEqual({ kind: 'text', patterns: [''], matchCase: false, region: null })
     const texts = [{ id: 'a', text: { kind: 'literal' as const, type: 'text' as const, value: 'EXP' } }, { id: 'b' }]
     expect(testOf(text({ texts }), [])).toMatchObject({ patterns: ['EXP', ''] })
   })
@@ -125,6 +131,30 @@ describe('testing', () => {
       .toEqual(['With the values it has now: $pos is (1020, 30)', 'With the starting values of parameters: $close is 20'])
     expect(usedValues(text({}), variables, null)).toEqual([])
     expect(regionOf(text({ region: draft('$area') }), variables, { a: { type: 'region', numbers: [1, 2, 3, 4], from: 'window' } })).toEqual({ box: { left: 1, top: 2, right: 3, bottom: 4 }, from: '' })
+  })
+
+  it('looks at one point or in an area for pixels', () => {
+    const pixel = (values: object) => ({ ...createNode('detectPixel', at), ...values }) as NodeOf<'detectPixel'>
+    const pixels = [{ id: 'found', color: draft('#ff8800'), tolerance: draft('5') }]
+    expect(testOf(pixel({ pixels, at: draft('$pos') }), variables, {}, 'duplication')).toEqual({
+      kind: 'pixel', pixels: [{ color: '#ff8800', tolerance: 5 }], region: { box: { left: 100, top: 50, right: 101, bottom: 51 }, from: 'desktop' }, capture: 'duplication'
+    })
+    expect(testOf(pixel({ pixels, where: 'area', region: draft('[1, 2, 3, 4]') }), variables).region).toEqual({ box: { left: 1, top: 2, right: 3, bottom: 4 }, from: '' })
+    expect(() => testOf(pixel({ at: draft('$pos') }), variables)).toThrow('Pick a color first')
+    expect(() => testOf(pixel({ pixels }), variables)).toThrow('Pick where the pixel is first')
+    expect(usedValues(pixel({ pixels, at: draft('$pos') }), variables, null)).toEqual(['With starting values, since the space isn\'t running: $pos is (100, 50)'])
+  })
+
+  it('tests a trigger like the node that looks for the same', () => {
+    const trigger = { ...createNode('triggerScreen', at), images: images() } as NodeOf<'triggerScreen'>
+    expect(testOf(trigger, [])).toEqual(testOf(image({ images: images() }), []))
+    expect(testOf({ ...trigger, look: 'text' }, [])).toEqual(testOf(text({}), []))
+  })
+
+  it('reads how each of them did', () => {
+    const each = [{ found: true, score: 99.5, at: [3, 4] }, { found: false }]
+    expect(eachOf({ found: true, values: { each: JSON.stringify(each) } })).toEqual(each)
+    expect(eachOf({ found: false, values: {} })).toEqual([])
   })
 
   it('suggests a tolerance that is enough', () => {
@@ -226,6 +256,41 @@ describe('screenshots', () => {
   })
 })
 
+describe('the outputs of what is found', () => {
+  const names = (labels: (string | undefined)[]) => nodeOutputs({
+    ...createNode('detectPixel', at),
+    pixels: labels.map((label, index) => ({ id: `${index}`, label, color: draft('#ff8800'), tolerance: draft('10') }))
+  }).map(({ label }) => label)
+
+  it('are named after the label, also of a single one', () => {
+    expect(names([undefined])).toEqual(['Found', 'Not found'])
+    expect(names(['Play'])).toEqual(['Play', 'Not found'])
+    expect(names(['Play', undefined])).toEqual(['Play', '#ff8800', 'Not found'])
+  })
+})
+
+describe('the screenshots of a trigger', () => {
+  it('are one for each image, and one for the rest', async () => {
+    const deleteScreenshots = vi.fn().mockResolvedValue(undefined)
+    const editor = useSpaceEditor(emptyGraph(), { save: async () => {}, screenshots: [], saveScreenshot: async () => {}, deleteScreenshots })
+    const id = editor.add('triggerScreen', at)
+    const node = () => editor.nodes.get(id) as NodeOf<'triggerScreen'>
+    applyEdit(editor, { type: 'addScreenshot', id, screenshot: screenshot('a'), index: setupIndex(node(), 0) })
+    applyEdit(editor, { type: 'field', id, path: 'look', value: 'text' })
+    applyEdit(editor, { type: 'addScreenshot', id, screenshot: screenshot('b'), index: setupIndex(node(), 0) })
+    applyEdit(editor, { type: 'pickPosition', id, path: 'at', value: draft('[1, 2]'), screenshot: screenshot('c') })
+    expect(node()).toMatchObject({ images: [{ screenshotId: 'a' }], screenshotId: 'b', pictures: { at: 'c' } })
+    expect(detailsState(editor, id).screenshots.map(({ id }) => id)).toEqual(['a', 'b'])
+
+    const other = useSpaceEditor(emptyGraph(), { save: async () => {} })
+    const [pasted] = other.paste(editor.copy([id]), at)
+    const copy = other.nodes.get(pasted!) as NodeOf<'triggerScreen'>
+    expect([copy.images[0]!.screenshotId, copy.screenshotId, copy.pictures]).toEqual([undefined, undefined, undefined])
+    await editor.close()
+    expect(deleteScreenshots).not.toHaveBeenCalled()
+  })
+})
+
 describe('pictures of positions', () => {
   function setup(screenshots: Screenshot[] = []) {
     const saveScreenshot = vi.fn().mockResolvedValue(undefined)
@@ -262,11 +327,11 @@ describe('pictures of positions', () => {
     expect(node()).toMatchObject({ to: draft('[3, 4]'), pictures: { to: 'a' } })
   })
 
-  it('also takes the color for a pixel', () => {
+  it('also takes the color for the first pixel', () => {
     const { editor } = setup()
     const id = editor.add('detectPixel', at)
     applyEdit(editor, { type: 'pickPosition', id, path: 'at', value: draft('[1, 2]'), color: draft('#ff0000') })
-    expect(editor.nodes.get(id)).toMatchObject({ at: draft('[1, 2]'), color: draft('#ff0000') })
+    expect(editor.nodes.get(id)).toMatchObject({ at: draft('[1, 2]'), pixels: [{ id: 'found', color: draft('#ff0000') }] })
   })
 
   it('is only deleted on closing when no node uses it', async () => {

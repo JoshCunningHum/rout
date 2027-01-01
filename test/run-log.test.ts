@@ -117,7 +117,7 @@ describe('what a script logs', () => {
     node('setVariable', 'number', { variableId: 'n', value: draft('5') }),
     node('setVariable', 'text', { variableId: 't', value: draft('\'x\'') }),
     node('typeText', 'type', { text: draft('\'hunter2\'') }),
-    node('detectPixel', 'look', { at: draft('[1, 2]'), color: draft('#ff0000') }),
+    node('detectPixel', 'look', { at: draft('[1, 2]'), pixels: [{ id: 'found', color: draft('#ff0000'), tolerance: draft('10') }] }),
     node('log', 'log', { level: 'warning', message: draft('\'At \' + $health') })
   ]
   const edges = nodes.slice(1).map(({ id }, index) => ({ id: `e${index}`, source: nodes[index]!.id, sourceHandle: nodes[index]!.kind === 'detectPixel' ? 'found' : 'out', target: id, targetHandle: 'in' }))
@@ -139,7 +139,7 @@ describe('what a script logs', () => {
     const { liveCode } = translation!
     expect(liveCode).toContain('flow.Show(2, this.v_health)\n    this.v_health := flow.Show(1, 5)\n    flow.Show(3, this.v_health)')
     expect(liveCode).toContain('flow.Type(flow.Show(1, "hunter2"), ')
-    expect(liveCode).toContain('RoutScreen.FindPixel(flow, flow.Show(1, ')
+    expect(liveCode).toContain('RoutTool.FindPixel(flow, [{ color: flow.Show(1, ')
   })
 
   it('is only in a live script', () => {

@@ -95,11 +95,11 @@ describe('fields', () => {
   it('sets the point and color of a pixel as one step', () => {
     const editor = useSpaceEditor(emptyGraph(), { save: vi.fn().mockResolvedValue(undefined) })
     const id = editor.add('detectPixel', { x: 0, y: 0 })
-    applyEdit(editor, { type: 'fields', id, values: [{ path: 'at', value: draft('position(1, 2)') }, { path: 'color', value: draft('#ff0000') }] })
+    applyEdit(editor, { type: 'fields', id, values: [{ path: 'at', value: draft('position(1, 2)') }, { path: 'pixels.0.color', value: draft('#ff0000') }] })
     const node = () => editor.nodes.get(id) as NodeOf<'detectPixel'>
-    expect(node()).toMatchObject({ at: draft('position(1, 2)'), color: draft('#ff0000') })
+    expect(node()).toMatchObject({ at: draft('position(1, 2)'), pixels: [{ color: draft('#ff0000') }] })
     editor.undo()
-    expect(node()).toMatchObject({ at: draft(), color: draft() })
+    expect(node()).toMatchObject({ at: draft(), pixels: [{ color: draft() }] })
   })
 
   it('shows the area of a mouse trigger only when it has one', () => {

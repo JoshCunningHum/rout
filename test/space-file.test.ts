@@ -9,7 +9,7 @@ import { draft } from '~/lib/nodes/values'
 import { compareVersions, freeSpaceName, readFile, risksOf, toFile, withNewIds, type SpaceToExport } from '~/lib/spaces/space-file'
 import { createSqliteStore } from '~/lib/spaces/sqlite-store'
 import { emptyGraph } from '~/lib/spaces/store'
-import type { CanvasNode, NodeKind, SpaceGraph } from '~/types/space'
+import type { CanvasNode, NodeKind, NodeOf, SpaceGraph } from '~/types/space'
 
 const invoke = vi.hoisted(() => vi.fn())
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
@@ -69,6 +69,20 @@ describe('writing a file', () => {
     expect(pictures).toEqual([])
     expect(space.graph.nodes[0]).not.toHaveProperty('screenshotId')
     expect(paths).toEqual([])
+  })
+})
+
+describe('a trigger on the screen', () => {
+  it('has the pictures of its images and of its position', async () => {
+    const trigger = node('triggerScreen', 'look', { images: [{ id: 'found', screenshotId: 'shot', target, tolerance: draft('10') }], at: draft('[1, 2]'), pictures: { at: 'shot' } })
+    const file = again(await fileOf({ graph: graphOf([trigger], { overrides: { capture: { image: 'duplication' } } }) }))
+    expect(file.pictures).toHaveLength(2)
+    const { graph, pictures } = withNewIds(file)
+    expect(graph.overrides).toEqual({ capture: { image: 'duplication' } })
+    const ids = pictures.map(({ id }) => id)
+    const { images, pictures: places } = graph.nodes[0] as NodeOf<'triggerScreen'>
+    expect(ids).toEqual(expect.arrayContaining([images[0]!.screenshotId, places!.at]))
+    expect(images[0]!.screenshotId).not.toBe(places!.at)
   })
 })
 

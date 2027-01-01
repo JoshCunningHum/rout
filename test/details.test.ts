@@ -104,6 +104,19 @@ describe('what the panel is given', () => {
     expect(JSON.parse(JSON.stringify(state))).toEqual(state)
   })
 
+  it('knows whether a node is in front of a trigger', () => {
+    const editor = setup()
+    const [find, condition, key, after] = [editor.add('detectImage', at), editor.add('if', at), editor.add('triggerKey', at), editor.add('detectText', at)]
+    const connect = (source: string, sourceHandle: string, target: string) => editor.connect({ source, sourceHandle, target, targetHandle: 'in' })
+    connect(find, 'notFound', condition)
+    expect(detailsState(editor, find).isGate).toBe(false)
+    connect(condition, 'else', key)
+    connect(key, 'out', after)
+    expect([find, condition, after].map(id => detailsState(editor, id).isGate)).toEqual([true, false, false])
+    editor.setOverrides({ capture: { image: 'duplication' } })
+    expect([find, after].map(id => detailsState(editor, id).capture)).toEqual(['duplication', undefined])
+  })
+
   it('lists where a Go to can continue', () => {
     const editor = setup()
     const wait = editor.add('wait', at)

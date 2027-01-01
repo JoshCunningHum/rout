@@ -5,7 +5,7 @@ import { emptyGraph } from '~/lib/spaces/store'
 import type { CanvasNode, GraphEdge, NodeKind } from '~/types/space'
 
 // `a > b` is a wire. The first letter says what a node is.
-const KINDS: Record<string, NodeKind> = { k: 'triggerKey', m: 'triggerMouse', t: 'triggerTime', i: 'if', s: 'switch', c: 'click', f: 'function', g: 'goTo' }
+const KINDS: Record<string, NodeKind> = { k: 'triggerKey', m: 'triggerMouse', t: 'triggerTime', i: 'if', s: 'switch', c: 'click', f: 'function', g: 'goTo', d: 'detectImage', p: 'detectPixel', o: 'triggerScreen' }
 
 function starting(names: string, wires: string[] = [], change: (nodes: Map<string, CanvasNode>) => void = () => {}) {
   const nodes = new Map(names.split(' ').map((id, index) =>
@@ -32,6 +32,13 @@ describe('triggers that start a flow', () => {
     expect(starting('k1 i1 m1', ['k1 > i1', 'i1 > m1'])).toBe('k1')
     expect(starting('i1 c1 k1', ['i1 > k1', 'c1 > k1'])).toBe('')
     expect(starting('f1 k1', ['f1 > k1'])).toBe('')
+  })
+
+  it('can have something to find in front of it', () => {
+    expect(starting('d1 i1 p1 k1 o1', ['d1 > i1', 'i1 > p1', 'p1 > k1', 'd1 > o1'])).toBe('k1 o1')
+    expect(starting('k1 d1 k2', ['k1 > d1', 'd1 > k2'])).toBe('k1')
+    // A trigger isn't something to look for first.
+    expect(starting('o1 k1', ['o1 > k1'])).toBe('o1')
   })
 
   it('counts a Go to as a wire', () => {

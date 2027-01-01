@@ -43,6 +43,8 @@ describe('what is behind a line', () => {
     expect(facts([], { found: { found: '1', score: '97.4' } }, marks).notes).toEqual(['Score 97.4'])
     expect(facts([], { found: { found: '0' } }, { ...marks, found: [0, 0, 1, 1], closest: 83.2 }).notes).toEqual(['The closest scores 83.2. A tolerance of 17 would find it.'])
     expect(facts([], { found: { found: '0' } }, marks).notes).toEqual(['Nothing looks like it'])
+    expect(facts([], { found: { found: '1', capture: 'standard', capturems: '3.1', instead: 'the screen is rotated' } }, marks).notes)
+      .toEqual(['Picture taken in 3.1 ms by the standard way', 'Desktop Duplication can\'t be used: the screen is rotated'])
     // Text is there or it isn't.
     expect(facts([], { found: { found: '0', text: '' } }, marks).notes).toEqual([])
   })

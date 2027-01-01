@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { setPath } from '~/lib/editor/paths'
 import { fieldProblem, nodeProblems, variableProblems } from '~/lib/nodes/validation'
 import { newSchedule, scheduleText } from '~/lib/nodes/schedule'
-import { createNode, definitionOf, NODE_KINDS } from '~/lib/nodes/registry'
+import { allFields, createNode, definitionOf, NODE_KINDS } from '~/lib/nodes/registry'
 import { draft, emptyCondition } from '~/lib/nodes/values'
 import { emptyValue } from '~/lib/nodes/variables'
 import type { CanvasNode, NodeKind, ValueType, Variable } from '~/types/space'
@@ -12,8 +13,8 @@ const variables = [variable('variable1', 'text'), variable('health', 'number'), 
 const make = (kind: NodeKind, values: object) => ({ ...createNode(kind, { x: 0, y: 0 }), ...values }) as CanvasNode
 
 function problem(kind: NodeKind, path: string, value: unknown, others: object = {}) {
-  const field = definitionOf(kind).fields.find(field => field.path === path)!
-  return fieldProblem(make(kind, { ...others, [path]: value }), field, variables)
+  const node = setPath(make(kind, others), path, value)
+  return fieldProblem(node, allFields(node).find(field => field.path === path)!, variables)
 }
 
 const textProblems = (pattern: string) =>
@@ -35,7 +36,7 @@ describe('fields', () => {
     expect(nodeProblems(make('deletePath', {}), variables)).toEqual(['Path: Pick what to delete'])
   })
 
-  it.each(NODE_KINDS.filter(kind => !['detectImage', 'killProcess', 'deletePath'].includes(kind)))('a new %s has no mistakes', (kind) => {
+  it.each(NODE_KINDS.filter(kind => !['detectImage', 'triggerScreen', 'killProcess', 'deletePath'].includes(kind)))('a new %s has no mistakes', (kind) => {
     expect(nodeProblems(createNode(kind, { x: 0, y: 0 }), variables)).toEqual([])
   })
 
@@ -44,8 +45,8 @@ describe('fields', () => {
     ['click', 'count', draft('0'), 'Use 1 or more'],
     ['click', 'count', draft('$variable1'), 'This gives text, not a number'],
     ['detectImage', 'region', draft('$pos'), 'This gives a position, not a region'],
-    ['detectPixel', 'tolerance', draft('200'), 'Use 100 or less'],
-    ['detectPixel', 'color', draft('5'), 'This gives a number, not a color'],
+    ['detectPixel', 'pixels.0.tolerance', draft('200'), 'Use 100 or less'],
+    ['detectPixel', 'pixels.0.color', draft('5'), 'This gives a number, not a color'],
     ['typeText', 'text', draft('5'), 'This gives a number, not text'],
     ['openProgram', 'path', draft('5'), 'This gives a number, not text'],
     ['openProgram', 'workingDir', draft('5'), 'This gives a number, not text'],
@@ -88,7 +89,9 @@ describe('fields', () => {
 
   it('checks schedules', () => {
     const schedule = (change: object) => nodeProblems(make('triggerTime', { schedule: { ...newSchedule(), ...change } }), variables)
-    expect(schedule({ every: { amount: 0, unit: 'hours' } })).toEqual(['Every: Use 1 or more'])
+    expect(schedule({ every: { amount: draft('0'), unit: 'hours' } })).toEqual(['Every: Use 1 or more'])
+    expect(schedule({ every: { amount: draft('9'), unit: 'milliseconds' } })).toEqual(['Every: Use 10 or more'])
+    expect(schedule({ every: { amount: draft('$variable1'), unit: 'seconds' } })).toEqual(['Every: This gives text, not a number'])
     expect(schedule({ kind: 'daily', daily: { time: '25:00', weekdays: [] } })).toEqual(['At: Use a time such as 18:00', 'On: Pick at least one day'])
     expect(schedule({ kind: 'daily', daily: { time: '', weekdays: ['mon'] } })).toEqual(['At: Pick a time'])
     expect(schedule({ kind: 'once', once: 'soon' })).toEqual(['On: This isn\'t a date and time'])
@@ -164,7 +167,9 @@ describe('what a schedule is called', () => {
 
   it.each([
     [{}, 'Every 30 seconds'],
-    [{ every: { amount: 1, unit: 'hours' } }, 'Every hour'],
+    [{ every: { amount: draft('1'), unit: 'hours' } }, 'Every hour'],
+    [{ every: { amount: draft('250'), unit: 'milliseconds' } }, 'Every 250 ms'],
+    [{ every: { amount: draft('$pause'), unit: 'seconds' } }, 'Every $pause seconds'],
     [{ kind: 'daily' }, 'Every day at 18:00'],
     [{ kind: 'daily', daily: { time: '07:30', weekdays: ['fri', 'mon', 'wed', 'tue', 'thu'] } }, 'Mon to Fri at 07:30'],
     [{ kind: 'daily', daily: { time: '07:30', weekdays: ['sun', 'mon'] } }, 'Mon, Sun at 07:30'],

@@ -76,7 +76,8 @@ fn answers_others_while_one_waits_and_stops() {
         .unwrap();
     sleep(Duration::from_millis(500));
     assert!(waiting.try_wait().unwrap().is_none());
-    assert_eq!(routd.run("read-text --in game.png").0, Some(0));
+    let (code, answer) = routd.run("read-text --in game.png");
+    assert_eq!(code, Some(0), "{answer}");
     waiting.kill().unwrap();
     waiting.wait().unwrap();
 
@@ -88,4 +89,30 @@ fn answers_others_while_one_waits_and_stops() {
     }
     // There is nothing to stop anymore.
     assert_eq!(routd.run("quit").0, Some(0));
+}
+
+#[test]
+fn keeps_looking_until_nobody_listens() {
+    use std::io::{BufRead, BufReader};
+
+    let routd = Routd::new("c");
+    let mut watching = routd
+        .command("find-image --image button.png --in game.png --every 20")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut answer = String::new();
+    BufReader::new(watching.stdout.take().unwrap())
+        .read_line(&mut answer)
+        .unwrap();
+    assert!(answer.contains("260"), "{answer}");
+    // Still there, without saying the same again.
+    sleep(Duration::from_millis(200));
+    assert!(watching.try_wait().unwrap().is_none());
+    watching.kill().unwrap();
+    watching.wait().unwrap();
+    assert_eq!(
+        routd.run("find-image --image button.png --in game.png").0,
+        Some(0)
+    );
 }

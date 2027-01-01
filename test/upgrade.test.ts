@@ -12,6 +12,10 @@ const base = { enabled: true, position: { x: 0, y: 0 }, waitTimeoutMS: 0 }
 const ten = { kind: 'draft', text: '10' }
 const pattern = { kind: 'literal', type: 'text', value: 'EXP' }
 
+const spot = { kind: 'draft', text: '[1, 2]' }
+const orange = { kind: 'draft', text: '#ff8800' }
+const schedule = { kind: 'every', daily: { time: '18:00', weekdays: ['mon'] }, once: '' }
+
 // As version 1 saved it.
 const old = {
   version: 1,
@@ -20,7 +24,9 @@ const old = {
     { ...base, id: 'image', kind: 'detectImage', label: 'Button', screenshotId: 'picture-1', target, tolerance: ten, savePositionTo: 'spot' },
     { ...base, id: 'empty', kind: 'detectImage', tolerance: ten },
     { ...base, id: 'text', kind: 'detectText', text: pattern, matchCase: true, screenshotId: 'picture-1', target },
-    { ...base, id: 'any', kind: 'detectText', matchCase: false }
+    { ...base, id: 'any', kind: 'detectText', matchCase: false },
+    { ...base, id: 'pixel', kind: 'detectPixel', at: spot, color: orange, tolerance: ten },
+    { ...base, id: 'time', kind: 'triggerTime', schedule: { ...schedule, every: { amount: 5, unit: 'minutes' } } }
   ],
   edges: [
     { id: '1', source: 'image', sourceHandle: 'found', target: 'text', targetHandle: 'in' },
@@ -31,15 +37,18 @@ const nodes = [
   { ...base, id: 'image', kind: 'detectImage', label: 'Button', savePositionTo: 'spot', images: [{ id: 'found', screenshotId: 'picture-1', target, tolerance: ten }] },
   { ...base, id: 'empty', kind: 'detectImage', images: [{ id: 'found', tolerance: ten }] },
   { ...base, id: 'text', kind: 'detectText', matchCase: true, screenshotId: 'picture-1', target, texts: [{ id: 'found', text: pattern }] },
-  { ...base, id: 'any', kind: 'detectText', matchCase: false, texts: [{ id: 'found' }] }
+  { ...base, id: 'any', kind: 'detectText', matchCase: false, texts: [{ id: 'found' }] },
+  { ...base, id: 'pixel', kind: 'detectPixel', at: spot, where: 'point', pixels: [{ id: 'found', color: orange, tolerance: ten }] },
+  { ...base, id: 'time', kind: 'triggerTime', schedule: { ...schedule, every: { amount: { kind: 'draft', text: '5' }, unit: 'minutes' } } }
 ]
 
 describe('older spaces', () => {
   it('look for the same, with the same wires', () => {
     const graph = upgradeGraph(old as unknown as SpaceGraph)
     expect(graph).toEqual({ ...old, version: GRAPH_VERSION, nodes })
-    for (const node of graph.nodes) expect(nodeOutputs(node).map(({ id, label }) => [id, label])).toEqual([['found', 'Found'], ['notFound', 'Not found']])
+    for (const node of graph.nodes.filter(({ kind }) => kind !== 'triggerTime')) expect(nodeOutputs(node).map(({ id, label }) => [id, label])).toEqual([['found', 'Found'], ['notFound', 'Not found']])
     expect(upgradeGraph(graph)).toBe(graph)
+    expect(upgradeGraph({ ...old, version: 2 } as unknown as SpaceGraph)).toEqual(graph)
   })
 
   it('come from files', () => {

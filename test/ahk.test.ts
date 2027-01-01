@@ -140,14 +140,20 @@ describe('steps', () => {
     ['setVariable', { variableId: 'n', value: draft('5') }, ['this.v_n := 5', 'return ""']],
     ['triggerKey', { keys: '<C-a>', waitTimeoutMS: 2000 }, ['return flow.WaitFor("^a", 2000) ? "" : ""']],
     ['triggerKey', { keys: 'g<C-d>', waitTimeoutMS: -1 }, ['return flow.WaitFor("g", -1, , , ["^d"]) ? "" : ""']],
-    ['triggerTime', { schedule: { ...newSchedule(), every: { amount: 2, unit: 'minutes' } }, waitTimeoutMS: 500 },
+    ['triggerTime', { schedule: { ...newSchedule(), every: { amount: draft('2'), unit: 'minutes' } }, waitTimeoutMS: 500 },
       ['return flow.WaitForTime({ every: 120000 }, 500) ? "" : ""']],
+    ['triggerTime', { schedule: { ...newSchedule(), every: { amount: draft('$n'), unit: 'seconds' } }, waitTimeoutMS: 500 },
+      ['return flow.WaitForTime({ every: (this.v_n) * 1000 }, 500) ? "" : ""']],
     ['triggerMouse', { button: 'left', modifiers: [], where: 'outside', range: draft('[0, 0, 5, 5]'), waitTimeoutMS: -1 },
       ['return flow.WaitFor("LButton", -1, RoutRegion(0, 0, 5, 5), false) ? "" : ""']],
     ['detectText', { texts: [{ id: 'found', text: draft('HP: "\\d+"') }], matchCase: true, waitTimeoutMS: 100 },
       ['found := RoutTool.ReadText(flow, ["HP: `"\\d+`""], true, "", 100)', 'if !found', '  return ""', 'return ""']],
-    ['detectPixel', { at: draft('[1, 2]'), color: draft('#ff8800'), tolerance: draft('5'), waitTimeoutMS: 0 },
-      ['found := RoutScreen.FindPixel(flow, RoutPosition(1, 2), "#ff8800", 5, 0)', 'if !found', '  return ""', 'return ""']],
+    ['detectPixel', { at: draft('[1, 2]'), pixels: [{ id: 'found', color: draft('#ff8800'), tolerance: draft('5') }], waitTimeoutMS: 0 },
+      ['found := RoutTool.FindPixel(flow, [{ color: "#ff8800", tolerance: 5 }], RoutTool.Point(RoutPosition(1, 2)), 0)', 'if !found', '  return ""', 'return ""']],
+    ['detectPixel', { where: 'area', region: draft('[0, 0, 9, 9]'), pixels: [{ id: 'found', color: draft('#ff8800'), tolerance: draft('5') }], waitTimeoutMS: 0 },
+      ['found := RoutTool.FindPixel(flow, [{ color: "#ff8800", tolerance: 5 }], RoutRegion(0, 0, 9, 9), 0)', 'if !found', '  return ""', 'return ""']],
+    ['triggerScreen', { look: 'text', texts: [{ id: 'found', text: draft('EXP') }], region: draft('[0, 0, 9, 9]'), waitTimeoutMS: 500 },
+      ['found := RoutTool.ReadText(flow, ["EXP"], false, RoutRegion(0, 0, 9, 9), 500)', 'if !found', '  return ""', 'return ""']],
     ['focusWindow', { find: [{ exe: { compare: 'equals', text: 'game.exe', matchCase: false } }], waitTimeoutMS: 500 },
       ['RoutWindow.Focus(flow, [{ exe: ["equals", "game.exe", false] }], 500)', 'return ""']],
     ['openProgram', { path: draft('\'C:\\a b.exe\''), args: [draft('\'n\' + $n'), draft('\'x y\'')], waitForExit: true },
@@ -234,6 +240,63 @@ describe('scripts', () => {
     expect(code).toContain('{ key: "!XButton1", when: "g2", first: "s1" }')
     expect(code).toContain('static g1() => this.v_n > 1 ; i')
     expect(code).toContain('static g2() => this.g1() && RoutScreen.IsMouseAt(RoutRegion(0, 0, 5, 5), true) ; m')
+  })
+
+  const find: Spec = ['f', 'detectText', { texts: [{ id: 'found', text: draft('Ship') }, { id: 'b', text: draft('Base') }], region: draft('[0, 0, 9, 9]') }]
+  const options = 'RoutTool.Watching(RoutTool.TextOptions(["Ship", "Base"], false), RoutRegion(0, 0, 9, 9), "", 100)'
+
+  it('looks in the background for what is in front of a trigger', () => {
+    const specs: Spec[] = [find, key, ['m', 'triggerMouse', { button: '4' }], log('a')]
+    const { code, needsRoutd } = translated(specs, ['f.found > k', 'f.b > k', 'f.notFound > m', 'k > a', 'm > a'])
+    expect(code).toContain(`static o1() => ${options} ; f`)
+    expect(code).toContain('static w1 := RoutWatch(this, "o1")')
+    expect(code).toContain('static g1() => this.w1.Is(1) || this.w1.Is(2) ; f')
+    expect(code).toContain('static g2() => this.w1.Is(0) ; f')
+    expect(code).not.toContain('ReadText')
+    expect(needsRoutd).toBe(true)
+  })
+
+  it('combines it with conditions, and shares what looks for the same', () => {
+    const specs: Spec[] = [['i', 'if', rows('$n > 1')], find, ['g', 'detectText', find[2]], key, ['l', 'triggerKey', { keys: 'l' }], log('a'), ['s', 'setVariable', { variableId: 'n', value: draft('random(1, 2)') }]]
+    const { code } = translated(specs, ['i.r0 > f', 'f.found > k', 'g.found > l', 'k > a', 'l > a', 'a > s'])
+    expect(code).toContain('static g1() => this.v_n > 1 && this.w1.Is(1) ; ')
+    expect(code).toContain('static g2() => this.w1.Is(1) ; g')
+    expect(code).not.toContain('w2')
+  })
+
+  it('saves what was seen before the first step', () => {
+    const variables = [{ id: 't', name: 't', type: 'text' as const, initial: '' }, { id: 'p', name: 'p', type: 'position' as const, initial: { x: 0, y: 0, origin: { kind: 'window' as const } } }]
+    const saving: Spec = ['f', 'detectText', { ...find[2], saveTextTo: 't', savePositionTo: 'p' }]
+    const { code } = translated([saving, key, log('a', '$t + $p')], ['f.found > k', 'k > a'], { variables })
+    expect(code).toContain('when: "g1", first: "s2" }')
+    expect(code).toContain('    if found := this.w1.found {\n      this.v_t := found.text\n      this.v_p := found.at\n    }\n    return "s1"')
+    // Nothing was seen there.
+    expect(translated([saving, key, log('a')], ['f.notFound > k', 'k > a'], { variables }).code).not.toContain('.found {')
+  })
+
+  it('starts a flow for each thing that can appear', () => {
+    const { code } = translated([['x', 'triggerScreen', { ...find[2], look: 'text', every: draft('$n') }], log('a'), log('c')], ['x.found > a', 'x.b > c'])
+    expect(code).toContain('{ watch: "w1", which: 1, name: "Ship", when: "", first: "s2" }')
+    expect(code).toContain('{ watch: "w1", which: 2, name: "Base", when: "", first: "s1" }')
+    expect(code).toContain('RoutRegion(0, 0, 9, 9), "", this.v_n)')
+  })
+
+  it('takes pictures the way the space says', () => {
+    const { code } = translated([find, key, ['x', ...find.slice(1)] as unknown as Spec, log('a')], ['f.found > k', 'k > x', 'x.found > a'], { overrides: { capture: { text: 'duplication' } } })
+    expect(code).toContain('RoutRegion(0, 0, 9, 9), "duplication", 100)')
+    expect(code).toContain('0, ["Ship", "Base"], "duplication")')
+    const pixel: Spec = ['x', 'detectPixel', { at: draft('[1, 2]'), pixels: [{ id: 'found', color: draft('#ff8800'), tolerance: draft('5') }] }]
+    expect(translated([key, pixel], ['k > x'], { overrides: { capture: { pixel: 'duplication' } } }).code).toContain('RoutTool.Point(RoutPosition(1, 2)), 0, "", "duplication")')
+    expect(translated([key, pixel], ['k > x'], { overrides: { capture: { text: 'duplication' } } }).code).toContain('RoutTool.Point(RoutPosition(1, 2)), 0)')
+  })
+
+  it('works out an interval each time when it is a formula', () => {
+    const time = (amount: string, unit: string) =>
+      translated([['t', 'triggerTime', { schedule: { ...newSchedule(), every: { amount: draft(amount), unit } } }], log('a')], ['t > a']).code
+    expect(time('250', 'milliseconds')).toContain('{ schedule: { every: 250 }, when')
+    expect(time('$n', 'milliseconds')).toContain('{ schedule: { every: ObjBindMethod(this, "e1") }, when')
+    expect(time('$n', 'milliseconds')).toContain('static e1() => this.v_n ; t')
+    expect(time('$n + 1', 'seconds')).toContain('static e1() => (this.v_n + 1) * 1000 ; t')
   })
 
   it('has the other keys of a sequence, and the time of a time trigger', () => {
