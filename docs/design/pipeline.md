@@ -140,6 +140,7 @@ every edit.
 | Functions, steps and variables nothing uses | Left out |
 | `2 * 500` | `1000`. Only plain numbers, text, and true or false |
 | A variable that nothing sets | Its first value |
+| A parameter that gets the same plain value from every call | That value |
 | End | A step that nothing comes after |
 | A branch that can never match, such as `1 > 2` | Left out. An If with one way left becomes a link |
 | A trigger behind a guard that never holds | Left out |
@@ -151,7 +152,8 @@ between spaces.
 - **What can change stays:** `random()`, `mouse_position()` and any variable that something sets are never worked out, even when
   it's only set once.
 - **Mistakes stay:** dividing by zero still ends the flow when it gets there.
-- **Script nodes** can use variables as `vars.health`, so those count as used. With something like `vars.%name%`, all of them do.
+- **Script nodes** can use variables as `vars.health`, so those count as used. With something like `vars.%name%`, all of them do. Parameters aren't in
+  `vars`.
 - **Origins stay:** a joined wait keeps the ids of all its nodes, so logs and highlighting still work.
 
 ## Program

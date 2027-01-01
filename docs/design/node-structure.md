@@ -400,7 +400,18 @@ label. A call to a deleted function is an error, and has no points.
 **Replace with a call** puts a call where the box is and moves every outside wire to it, along with any Go to that
 continues there. The box then has no wires outside, and can go anywhere.
 
-Functions have no parameters. They read and write the space's variables.
+**Parameters** are what a call gives its function, such as where to click. Each has a name, a type and a starting value, and
+is edited in the form of the function like a variable.
+
+- A call has a field for each one. Left empty, the starting value is used. When a call switches to another function, values stay for
+  parameters with the same name.
+- Formulas directly in the function read them as `$name`. Nodes can't change them, and a function that is called from there doesn't see them.
+- Every call has its own values, so two flows in the same function never get in each other's way.
+- A flow that starts at a trigger inside of the function has the starting values.
+- A number next to the name of the box says how many there are, and hovering it lists them. They are also listed above the form of every node in
+  the function.
+
+A function can also read and write the space's variables, like any other node.
 
 ## Groups and comments
 

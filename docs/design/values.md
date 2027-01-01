@@ -124,7 +124,7 @@ Some useful combinations:
 
 The field works like a code editor:
 
-- `$` lists the space's variables, and letters list the functions. Each suggestion shows its type, and a box
+- `$` lists the space's variables and the [parameters](./node-structure.md#functions) of the function it's in, and letters list the functions. Each suggestion shows its type, and a box
   next to the list says what the highlighted function does.
 - Inside a function, a hint shows its parameters.
 - Mistakes are underlined while typing, with the reason.
@@ -139,7 +139,8 @@ the reason, and the node gets a red mark.
 - A plain number has to be within the field's limits. What a formula gives is only known when it runs.
 - A case of a Switch has to give the same type as the Switch's value.
 - "Save … to" needs a variable of the type that is saved.
-- A variable's name has letters, digits and `_`, doesn't start with a digit, and is used once.
+- A variable's name has letters, digits and `_`, doesn't start with a digit, and is used once. The same goes for parameters, but two functions
+  can use the same name.
 - Something empty isn't marked in the form. On the canvas, a field that is needed gets marked once the node isn't
   selected anymore.
 
