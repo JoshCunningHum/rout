@@ -16,6 +16,8 @@ class RoutLive {
     ; routd is next to the AutoHotkey that runs this.
     SplitPath A_AhkPath, , &folder
     RoutTool.program := folder "\routd.exe"
+    ; WM_APP and the number in routd's process.rs.
+    OnMessage 0x8000 + 0x126F, (*) => (RoutLive.SayValues(), 0)
   }
 
   static Say(line) {
@@ -49,6 +51,41 @@ class RoutLive {
     else
       RoutLive.Log("space", "error", "", "", 0, what ": " message)
     RoutLive.Say("error " RegExReplace(what ": " message, "\s+", " "))
+  }
+
+  ; What the variables have, for trying out a node in rout. `variables` of a space has the id, name and type of each.
+  static SayValues() {
+    line := ""
+    for space in Rout.spaces {
+      if !space.HasOwnProp("variables")
+        continue
+      for variable in space.variables {
+        value := space.%variable.name%
+        ; Only a list tells true and false from numbers.
+        if variable.type = "boolean" && value is Number
+          value := RoutValue.Truth(value)
+        line .= (line = "" ? "" : ",") RoutLive.Json(variable.id) ":" RoutLive.Json(value)
+      }
+    }
+    RoutLive.Say("values {" line "}")
+  }
+
+  static Json(value) {
+    switch RoutValue.TypeOf(value) {
+      case "number", "boolean": return RoutValue.Text(value)
+      case "text":
+        value := StrReplace(StrReplace(value, "\", "\\"), '"', '\"')
+        while RegExMatch(value, "[\x01-\x1F]", &found)
+          value := StrReplace(value, found[], Format("\u{:04x}", Ord(found[])))
+        return '"' value '"'
+      case "list":
+        items := ""
+        for item in value
+          items .= (A_Index > 1 ? "," : "") RoutLive.Json(item)
+        return "[" items "]"
+      default:
+        return '{"type":"' RoutValue.TypeOf(value) '","numbers":' RoutLive.Json(value.numbers) ',"from":' RoutLive.Json(value.from) "}"
+    }
   }
 
   ; The log. `about` of a space has what only that needs, by step: the `node`, the `ways` it can go on, and what it

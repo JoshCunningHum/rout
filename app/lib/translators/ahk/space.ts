@@ -169,6 +169,9 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
   const aboutLine = (name: string, nodeId: string, more: string[] = []) =>
     `${classNameOf(space.id)}.about[${quoted(name)}] := { ${[`node: ${quoted(nodeId)}`, ...more].join(', ')} }`
   const aboutLines = [
+    `${classNameOf(space.id)}.variables := []`,
+    ...program.variables.map(({ id, type }, index) =>
+      `${classNameOf(space.id)}.variables.Push({ id: ${quoted(id)}, name: ${quoted(variables[index]!)}, type: ${quoted(type)} })`),
     `${classNameOf(space.id)}.about := Map()`,
     ...program.entries.map(({ trigger }, index) => aboutLine(`t${index + 1}`, trigger.id)),
     ...program.steps.map(step => aboutLine(steps.get(step.id)!, step.nodeIds[0]!, [...(step.action.kind === 'call' ? ['isCall: true'] : []), ...waysOf(step), ...savedIn(step.action), ...messageOf(step.action)]))

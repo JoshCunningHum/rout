@@ -1,7 +1,7 @@
 //! What a script needs from the system. Spaces only run on Windows. The tests use a stand-in
 //! for AHK elsewhere.
 
-pub use system::{ask_to_exit, command, contain, folder, release};
+pub use system::{ask_for_values, ask_to_exit, command, contain, folder, release};
 
 #[cfg(windows)]
 mod system {
@@ -33,7 +33,8 @@ mod system {
                     MOUSEINPUT, SendInput,
                 },
                 WindowsAndMessaging::{
-                    EnumWindows, GetClassNameW, GetWindowThreadProcessId, PostMessageW, WM_CLOSE,
+                    EnumWindows, GetClassNameW, GetWindowThreadProcessId, PostMessageW, WM_APP,
+                    WM_CLOSE,
                 },
             },
         },
@@ -94,8 +95,19 @@ mod system {
 
     /// AHK exits when its hidden main window is closed, and lets go of its keys. False when there is no window yet.
     pub fn ask_to_exit(pid: u32) -> bool {
+        post(pid, WM_CLOSE)
+    }
+
+    /// The script answers with a line. The number is also in runtime/live.ahk.
+    pub fn ask_for_values(pid: u32) -> bool {
+        post(pid, WM_APP + 0x126F)
+    }
+
+    /// To the hidden main window of an AHK.
+    fn post(pid: u32, message: u32) -> bool {
         struct Search {
             pid: u32,
+            message: u32,
             found: bool,
         }
         unsafe extern "system" fn look(window: HWND, search: LPARAM) -> BOOL {
@@ -108,13 +120,17 @@ mod system {
                 let length = GetClassNameW(window, name.as_mut_ptr(), name.len() as i32);
                 let name = String::from_utf16_lossy(&name[..length.max(0) as usize]);
                 if pid == search.pid && name == "AutoHotkey" {
-                    search.found = PostMessageW(window, WM_CLOSE, 0, 0) != 0;
+                    search.found = PostMessageW(window, search.message, 0, 0) != 0;
                     return 0;
                 }
                 1
             }
         }
-        let mut search = Search { pid, found: false };
+        let mut search = Search {
+            pid,
+            message,
+            found: false,
+        };
         // SAFETY: `look` is only called until this returns.
         unsafe { EnumWindows(Some(look), (&raw mut search) as LPARAM) };
         search.found
@@ -198,6 +214,10 @@ mod system {
         false
     }
 
+    pub fn ask_for_values(_: u32) -> bool {
+        false
+    }
+
     pub fn release(_: &[u16]) {}
 }
 
@@ -245,7 +265,15 @@ exec sh "$2"
     }
 
     pub fn ask_to_exit(pid: u32) -> bool {
-        let sent = Command::new("kill").arg(pid.to_string()).status();
+        signal("-TERM", pid)
+    }
+
+    pub fn ask_for_values(pid: u32) -> bool {
+        signal("-USR1", pid)
+    }
+
+    fn signal(name: &str, pid: u32) -> bool {
+        let sent = Command::new("kill").args([name, &pid.to_string()]).status();
         sent.is_ok_and(|status| status.success())
     }
 

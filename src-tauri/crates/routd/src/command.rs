@@ -15,6 +15,7 @@ pub enum Command {
     Watch,
     Log(String),
     Clear(String),
+    Values(String),
     Search(Search),
 }
 
@@ -115,7 +116,8 @@ pub fn parse(arguments: &[String]) -> Result<Command> {
         ("watch", []) => return Ok(Command::Watch),
         ("log", [space]) => return Ok(Command::Log(space.clone())),
         ("clear", [space]) => return Ok(Command::Clear(space.clone())),
-        ("log" | "clear", _) => return Err(format!("{name} needs a space")),
+        ("values", [space]) => return Ok(Command::Values(space.clone())),
+        ("log" | "clear" | "values", _) => return Err(format!("{name} needs a space")),
         _ => {}
     }
     let mut options = Options::new(rest)?;
@@ -290,6 +292,7 @@ mod tests {
             "quit --wait 5",
             "run space",
             "stop",
+            "values",
             "status now",
         ] {
             assert!(parsed(line).is_err(), "{line}");

@@ -29,6 +29,7 @@ routd status       Say how every space is doing, as JSON
 routd watch        The same again after each change
 routd log SPACE    What a space did, as JSON, and then what it does
 routd clear SPACE  Forget what a space did
+routd values SPACE Say what the variables of a running space have, as JSON
 routd find-image   Find a picture on the screen
   --image FILE       What to find
   --tolerance N      How different it may be, from 0 (exact) to 100. 10 when missing

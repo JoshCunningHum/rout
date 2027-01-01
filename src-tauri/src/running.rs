@@ -205,6 +205,16 @@ pub fn clear_log(id: String) -> Result<()> {
     ask(&["clear".into(), id.into()]).map(drop)
 }
 
+/// What the variables of a running space have, as JSON.
+#[tauri::command(async)]
+pub fn space_values(id: String) -> Result<String> {
+    let mut answer = ask(&["values".into(), id.into()])?;
+    answer
+        .values
+        .remove("values")
+        .ok_or("routd didn't say the values".to_string())
+}
+
 /// The spaces go on without the app.
 pub fn stop_watching(app: &AppHandle) {
     let watcher = app.state::<Watcher>();

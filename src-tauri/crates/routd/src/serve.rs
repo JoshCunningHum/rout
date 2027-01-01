@@ -100,6 +100,9 @@ fn handle(mut stream: Stream, events: &Sender<Event>, tools: &Tools, spaces: &Ar
             spaces.stop(&space);
             Ok(Answer::done())
         }
+        Ok(Command::Values(space)) => spaces
+            .values(&space)
+            .map(|values| Answer::done().with("values", values)),
         Ok(Command::Suspend) => {
             spaces.suspend();
             Ok(Answer::done())

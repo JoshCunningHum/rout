@@ -57,6 +57,7 @@ pub fn run() {
             running::start_space,
             running::stop_space,
             running::set_slow,
+            running::space_values,
             running::forget_space,
             running::resume_spaces,
             running::watch_spaces,

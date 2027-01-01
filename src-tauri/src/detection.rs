@@ -56,7 +56,7 @@ pub enum Test {
 pub struct Answer {
     found: bool,
     /// As in docs/design/tools.md, Results.
-    values: HashMap<String, String>,
+    pub values: HashMap<String, String>,
 }
 
 /// Looks once, at the screen without rout's windows.

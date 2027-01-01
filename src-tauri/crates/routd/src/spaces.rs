@@ -1,7 +1,8 @@
 //! Runs the spaces that are turned on: one script for each, as a child process. See docs/design/running.md.
 //!
 //! A script says how it's doing in lines on its standard output: `ready MODIFIERS KEY` with the panic key,
-//! `held 160,65` with what it holds down, `error TEXT` when a flow ends by a mistake, `log` for log.rs, and `panic`.
+//! `held 160,65` with what it holds down, `error TEXT` when a flow ends by a mistake, `log` for log.rs, `values JSON` when it was
+//! asked for them, and `panic`.
 
 use crate::{command::Result, log::Logs, process};
 use serde::Serialize;
@@ -13,7 +14,7 @@ use std::{
     process::{Child, ExitStatus, Stdio},
     sync::{
         Arc, Condvar, Mutex, MutexGuard, PoisonError,
-        mpsc::{Receiver, RecvTimeoutError, channel},
+        mpsc::{Receiver, RecvTimeoutError, Sender, channel},
     },
     thread,
     time::{Duration, Instant},
@@ -22,6 +23,8 @@ use std::{
 const START_TIME: Duration = Duration::from_secs(15);
 /// After this, it's ended by force.
 const EXIT_TIME: Duration = Duration::from_millis(1500);
+/// For its values. A script is only slow to answer while it does something else.
+const ANSWER_TIME: Duration = Duration::from_secs(1);
 const LOOK_AGAIN: Duration = Duration::from_millis(50);
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -48,6 +51,8 @@ struct Run {
     pid: u32,
     /// Windows' numbers for the keys and buttons.
     held: Vec<u16>,
+    /// Whoever asked for the values of its variables. Those aren't kept.
+    asking: Vec<Sender<String>>,
     end: Option<End>,
 }
 
@@ -213,6 +218,27 @@ impl Spaces {
         });
     }
 
+    /// What the variables of a running space have right now, as JSON.
+    pub fn values(&self, id: &str) -> Result<String> {
+        let (pid, answer) = {
+            let mut inner = locked(&self.inner);
+            let space = inner.spaces.get_mut(id);
+            let run = space
+                .filter(|space| space.state == State::Running)
+                .and_then(|space| space.run.as_mut())
+                .ok_or("The space isn't running")?;
+            let (sender, answer) = channel();
+            run.asking.push(sender);
+            (run.pid, answer)
+        };
+        if !process::ask_for_values(pid) {
+            return Err("The space can't be asked for its values".to_string());
+        }
+        answer
+            .recv_timeout(ANSWER_TIME)
+            .map_err(|_| "The space didn't say its values in time".to_string())
+    }
+
     /// Whether there is something that `routd` has to stay for.
     pub fn is_busy(&self) -> bool {
         locked(&self.inner)
@@ -278,6 +304,7 @@ impl Spaces {
                     process: Arc::clone(&process),
                     pid,
                     held: Vec::new(),
+                    asking: Vec::new(),
                     end: None,
                 });
                 let (spaces, id) = (Arc::clone(self), id.to_string());
@@ -427,6 +454,12 @@ impl Spaces {
             }
             "held" => {
                 run.held = rest.split(',').filter_map(|key| key.parse().ok()).collect();
+                return;
+            }
+            "values" => {
+                for asking in run.asking.drain(..) {
+                    let _ = asking.send(rest.to_string());
+                }
                 return;
             }
             "error" => {
