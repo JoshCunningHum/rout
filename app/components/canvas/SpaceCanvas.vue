@@ -24,6 +24,7 @@ import { FORM_GAP, FORM_MARGIN, GRID, NODE_SIZE } from '~/constants/nodes'
 import { edgePointer } from '~/lib/editor/offscreen'
 import { callable, canBeFunction, canJoin, functionFor, scopeOf } from '~/lib/editor/functions'
 import { groupAt, groupBoxes, groupsAround, isBox, isOn, isWithin, outermost, withContents } from '~/lib/editor/groups'
+import { around, snap, type Guide } from '~/lib/editor/snapping'
 import { findSeam, hiddenPoints, nodeHeight, stackOf, type Box, type Seam } from '~/lib/editor/stacks'
 import { fragmentFromText, fragmentToText, type Fragment } from '~/lib/editor/clipboard'
 import { startingTriggers } from '~/lib/editor/triggers'
@@ -305,13 +306,24 @@ let dragged = new Set<string>()
 // make room for the ghost.
 let targets: (Box & { id: string })[][] = []
 
+// What it can line up with. Groups around it change along with it, so they don't count.
+let others: Box[] = []
+const settings = useAppSettings()
+const guides = shallowRef<Guide[]>([])
+let snapFrame = 0
+const SNAP_REACH = 6
+
 const heightOf = (id: string) => nodeHeight(props.editor.nodes.get(id)!, props.editor.summaryContext)
 
 function onDragStart({ event, nodes }: NodeDragEvent<FlowNode>) {
   dragged = withContents(nodes.map(node => node.id), props.editor.nodes, props.editor.links)
   duplicating = event.altKey
+  const { nodes: all, positions, links } = props.editor
+  const isAround = (id: string) => [...dragged].some(inside => isWithin(inside, id, all))
+  others = settings.value.lineUp
+    ? [...all.keys()].filter(id => (duplicating || !dragged.has(id)) && !isAround(id)).map(drawnBox).filter(isInView)
+    : []
   if (!duplicating) {
-    const { nodes: all, positions, links } = props.editor
     targets = [...all.keys()]
       .filter(id => !dragged.has(id) && !links.above.has(id) && !isBox(all.get(id)))
       .map(first => stackOf(first, links).map(id => ({ id, ...positions.get(id)!, width: NODE_SIZE.width, height: heightOf(id) })))
@@ -330,6 +342,30 @@ function onDragStart({ event, nodes }: NodeDragEvent<FlowNode>) {
     const original = { ...edge, id: STAND_IN + edge.id, source: standIn(edge.source), target: standIn(edge.target) }
     return dragged.has(edge.source) && dragged.has(edge.target) ? [original, edge] : [original]
   }))
+}
+
+const drawnBox = (id: string): Box =>
+  props.editor.boxes.get(id) ?? { ...props.editor.positions.get(id)!, ...sizeOf(id) }
+
+function sizeOf(id: string) {
+  const node = props.editor.nodes.get(id)!
+  return node.kind === 'comment' ? { ...node.size } : { width: NODE_SIZE.width, height: heightOf(id) }
+}
+
+function isInView(box: Box) {
+  const { x, y, zoom } = flow.viewport.value
+  const [left, top] = [x + box.x * zoom, y + box.y * zoom]
+  return left < width.value && top < height.value && left + box.width * zoom > 0 && top + box.height * zoom > 0
+}
+
+// The same way for everything that is dragged, so it stays one piece.
+function snapped(by: { x: number, y: number }): { x: number, y: number, guides: Guide[] } {
+  const { snapToGrid: grid, lineUp } = settings.value
+  const boxes = [...dragged].filter(id => props.editor.nodes.has(id)).map(drawnBox)
+  if ((!grid && !lineUp) || !boxes.length) return { ...by, guides: [] }
+  const box = around(boxes)
+  const more = snap({ ...box, x: box.x + by.x, y: box.y + by.y }, others, { grid, lineUp, reach: SNAP_REACH / flow.viewport.value.zoom })
+  return { x: by.x + more.x, y: by.y + more.y, guides: more.guides }
 }
 
 // Where the dragged stack would snap to. The ghost shows it, and in between two nodes the lower ones make room.
@@ -354,6 +390,12 @@ function findGhost(by: { x: number, y: number }, mouseY: number) {
   return { seam, box: { ...box, x, y: seam.upper ? y + heightOf(seam.upper) : y - box.height } }
 }
 
+// On the screen, so the line is as thin whatever the zoom is.
+function guidePath(axis: Guide['axis'], at: number, from: number, to: number) {
+  const { x, y, zoom } = flow.viewport.value
+  return axis === 'x' ? `M${x + at * zoom} ${y + from * zoom}V${y + to * zoom}` : `M${x + from * zoom} ${y + at * zoom}H${x + to * zoom}`
+}
+
 // The group that gets what is dragged. A node only leaves its group through the menu or the form, so
 // from there it can only go further in. Copies can go anywhere.
 const joiningId = shallowRef<string | null>(null)
@@ -374,11 +416,13 @@ function onDrag({ event, node, nodes }: NodeDragEvent<FlowNode>) {
   const { positions, links } = props.editor
   // Something else, such as undo, removed a dragged node.
   if ([...dragged].some(id => !positions.has(id))) return
-  const by = dragOffset(node)
+  const byHand = dragOffset(node)
   const { clientX, clientY } = 'changedTouches' in event ? event.changedTouches[0]! : event
   const at = flow.screenToFlowPosition({ x: clientX, y: clientY })
-  ghost.value = findGhost(by, at.y)
+  ghost.value = findGhost(byHand, at.y)
   joiningId.value = ghost.value ? null : findGroup(at)
+  const by = ghost.value ? { ...byHand, guides: [] } : snapped(byHand)
+  guides.value = by.guides
 
   const byMouse = new Set(nodes.map(({ id }) => id))
   const { seam, box } = ghost.value ?? {}
@@ -408,14 +452,25 @@ function onDrag({ event, node, nodes }: NodeDragEvent<FlowNode>) {
     })
     return moved ? next : all
   })
+
+  // Vue Flow puts what is under the mouse where the mouse is, in the next frame. This comes right after that.
+  cancelAnimationFrame(snapFrame)
+  if (by.x === byHand.x && by.y === byHand.y) return
+  snapFrame = requestAnimationFrame(() => flow.setNodes(all => all.map((item) => {
+    const drawn = byMouse.has(item.id) && positions.get(item.id)
+    return drawn ? { ...item, position: { x: drawn.x + by.x, y: drawn.y + by.y } } : item
+  })))
 }
 
 function onDragStop({ node, nodes }: NodeDragEvent<FlowNode>) {
+  cancelAnimationFrame(snapFrame)
   const seam = ghost.value?.seam
   const into = joiningId.value
-  const by = dragOffset(node)
+  const by = snapped(dragOffset(node))
   const ids = [...dragged].filter(id => props.editor.nodes.has(id))
+  const { positions } = props.editor
   ghost.value = null
+  guides.value = []
   joiningId.value = null
   dragged = new Set()
 
@@ -427,7 +482,10 @@ function onDragStop({ node, nodes }: NodeDragEvent<FlowNode>) {
   }
 
   if (seam && ids[0]) props.editor.stack(ids[0], seam)
-  else props.editor.move(nodes.map(({ id, position }) => ({ id, position })), { into: into ?? undefined })
+  else props.editor.move(nodes.filter(({ id }) => positions.has(id)).map(({ id }) => {
+    const { x, y } = positions.get(id)!
+    return { id, position: { x: x + by.x, y: y + by.y } }
+  }), { into: into ?? undefined })
   // Puts back whatever only moved to make room.
   sync()
 }
@@ -1407,6 +1465,18 @@ function minimapColor(node: { data: Record<string, unknown> }) {
         }"
         data-ghost
       />
+
+      <svg
+        v-if="guides.length"
+        class="pointer-events-none absolute top-0 left-0 z-10 size-px overflow-visible stroke-primary"
+        data-guides
+      >
+        <path
+          v-for="{ axis, at, from, to } in guides"
+          :key="axis"
+          :d="guidePath(axis, at, from, to)"
+        />
+      </svg>
 
       <svg
         v-if="movedLine"

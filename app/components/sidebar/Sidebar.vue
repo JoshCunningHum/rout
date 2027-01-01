@@ -17,11 +17,14 @@ async function create(type: 'folder' | 'space') {
   await tree.value?.create(type, null)
 }
 
+const settingsOpen = ref(false)
+
 const actions = [
   { label: 'Find a space', icon: 'i-lucide-search', kbds: ['meta', 'K'], run: startSearch },
   ...(hasFiles ? [{ label: 'Import spaces', icon: 'i-lucide-download', run: importSpaces }] : []),
   { label: 'New folder', icon: 'i-lucide-folder-plus', run: () => create('folder') },
-  { label: 'New space', icon: 'i-lucide-plus', run: () => create('space') }
+  { label: 'New space', icon: 'i-lucide-plus', run: () => create('space') },
+  { label: 'Settings', icon: 'i-lucide-settings', run: () => settingsOpen.value = true }
 ]
 
 // Searching takes the place of the buttons until it's cleared.
@@ -156,4 +159,5 @@ defineShortcuts({
   </UDashboardSidebar>
 
   <SidebarImportQuestion />
+  <SettingsApp v-model:open="settingsOpen" />
 </template>
