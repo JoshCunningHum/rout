@@ -89,6 +89,8 @@ ms=3
 - Only the region is captured, not the whole screen. Pictures are never written to disk. Only `--keep` keeps one, in memory.
 - While waiting, a picture that is the same as the last one isn't searched again, and only the lines of text that changed
   are read again.
+- After each look it rests for as long as the look took, for 250 ms at most, and never looks more often than every 16 ms. In a game every
+  picture is new, so without this, waiting for a text would keep the processor busy all the time. A smaller region makes each look faster.
 - Starting `routd.exe` for each command costs some time as well, so scripts ask the running `routd` through its pipe (`runtime/pipe.ahk`).
   They only start `routd.exe` when nothing answers there, such as for the first search of an export. `check-running.ps1` measures both.
 
@@ -101,7 +103,7 @@ ms=3
 ```
 
 With `plain`, the answer is `code=` with the exit code, then the same lines that the command prints, and an empty line at the end. Without
-it, the answer is a line of JSON. Closing the pipe ends the search, which is what the panic key and stopping a space do.
+it, the answer is a line of JSON. Closing the pipe ends the search, which is what the panic key and stopping a space do. `routd` checks for that after every look.
 
 ## The Visual C++ Runtime
 
