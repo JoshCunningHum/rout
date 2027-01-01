@@ -147,12 +147,15 @@ function scriptsUse({ steps }: Pick<Program, 'steps'>): (variable: Variable) => 
   return ({ name }) => scripts.some(code => code.includes(name.toLowerCase()))
 }
 
+// Steps have the id itself where they set or save to a variable or parameter.
+export const writtenIn = (steps: readonly Step[]): Set<string> =>
+  new Set(steps.flatMap(({ action }) => Object.values(action)).filter(value => typeof value === 'string'))
+
 // A variable that nothing sets always has its first value.
 function fillFixed(program: Program): Program {
   const { variables, overrides, entries, steps } = program
   const isInScript = scriptsUse(program)
-  // Steps have the id itself where they set or save to one.
-  const written = new Set(steps.flatMap(({ action }) => Object.values(action)).filter(value => typeof value === 'string'))
+  const written = writtenIn(steps)
   const values = new Map(variables.flatMap((variable): [string, Value][] => {
     const { id, type, initial } = variable
     const isPlain = type === typeof initial || (type === 'text' && typeof initial === 'string')
@@ -162,11 +165,13 @@ function fillFixed(program: Program): Program {
   return { ...program, ...fill({ ...(overrides && { overrides }), entries, steps }, values) }
 }
 
-// A parameter that gets the same plain value from every call, and from every trigger inside of the function. Calls still say
-// what they give, for the log.
+// A parameter that gets the same plain value from every call, and from every trigger inside of the function, unless something
+// sets it. Calls still say what they give, for the log.
 function fillParameters(program: Program): Program {
   const given = [...program.entries.map(({ values }) => values), ...program.steps.map(({ action }) => action.kind === 'call' ? action.values : undefined)]
+  const written = writtenIn(program.steps)
   const values = new Map(program.parameters.flatMap(({ id }): [string, Value][] => {
+    if (written.has(id)) return []
     const [first, ...others] = given.flatMap(values => values?.[id] ?? []).map(plain)
     const isSame = first && typeof first.value !== 'object' && others.every(other => other?.type === first.type && other.value === first.value)
     return isSame ? [[id, first]] : []

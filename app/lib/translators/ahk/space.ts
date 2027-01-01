@@ -1,4 +1,5 @@
 import type { Action, Entry, Guard, Link, ParameterValues, Program } from '~/lib/analyzer/program'
+import { writtenIn } from '~/lib/analyzer/optimize'
 import { variablesIn } from '~/lib/analyzer/values'
 import { splitKeys } from '~/lib/keys'
 import { fromOrigin } from '~/lib/nodes/coordinates'
@@ -31,12 +32,12 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
   for (const [id, { variable, key }] of parameters) variablesById.set(id, { variable, name: `flow.parameters.${key}` })
   const write = createWriter([...program.variables, ...program.parameters], new Map([...variablesById].map(([id, { name }]) => [id, name])))
 
-  const read = variablesIn(program.steps)
+  const used = variablesIn(program.steps).union(writtenIn(program.steps))
   // Nothing when no step needs any. A live script has all of them, for the log, and a formula can always have a mistake in it.
   function parametersCode(values: ParameterValues | undefined, write: Writer, isLive = false): string | undefined {
     const parts = Object.entries(values ?? {}).flatMap(([id, value]) => {
       const parameter = parameters.get(id)
-      if (!parameter || (!isLive && !read.has(id) && value.kind === 'literal')) return []
+      if (!parameter || (!isLive && !used.has(id) && value.kind === 'literal')) return []
       const { variable: { type }, key } = parameter
       const code = write.value(value, type)
       return [`${key}: ${type === 'position' || type === 'region' ? `RoutValue.Settled(${code})` : code}`]
@@ -192,7 +193,7 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
     if (action.kind !== 'setVariable') return []
     const { variable, name } = variablesById.get(action.variableId!)!
     const isShown = ['number', 'boolean', 'position', 'region', 'color'].includes(variable.type)
-    return [`saves: ${quoted(variable.name)}`, ...(isShown ? [`value: ${quoted(name.replace('this.', ''))}`] : [])]
+    return [`saves: ${quoted(variable.name)}`, ...(isShown ? [`value: ${quoted(name.split('.').at(-1)!)}`, ...(parameters.has(variable.id) ? ['isParameter: true'] : [])] : [])]
   }
   const messageOf = (action: Action) =>
     action.kind === 'log' ? [`level: ${quoted(action.level)}`, `message: (this, flow) => ${write.value(action.message, 'text')}`] : []

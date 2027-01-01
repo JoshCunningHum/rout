@@ -8,6 +8,7 @@ import { isDetection, type Screenshot } from '~/lib/nodes/detection'
 import { definitionOf, type NodeField } from '~/lib/nodes/registry'
 import { draft, formulaText } from '~/lib/nodes/values'
 import { fieldProblem, fieldRule } from '~/lib/nodes/validation'
+import type { ReadVariable } from '~/lib/nodes/variables'
 import type { Picked } from '~/lib/picker/messages'
 import type { CanvasNode, Condition, PositionPictures, Value, WindowMatch } from '~/types/space'
 
@@ -97,7 +98,18 @@ function setKeys(keys: string, typing: boolean) {
 
 const seal = () => details.edit({ type: 'seal' })
 
-const variables = computed(() => details.state.variables.map(({ id, name }) => ({ value: id, label: `$${name}` })))
+// The parameters of the function come first, since only nodes in there have them.
+const selectable = computed((): readonly ReadVariable[] => props.field.takesParameters ? details.state.readable : details.state.variables)
+const variables = computed(() => {
+  const itemsOf = (list: readonly ReadVariable[]) => list.map(({ id, name }) => ({ value: id, label: `$${name}` }))
+  const parameters = selectable.value.filter(({ isParameter }) => isParameter)
+  if (!parameters.length) return [itemsOf(selectable.value)]
+  const others = selectable.value.filter(({ isParameter }) => !isParameter)
+  return [
+    [{ type: 'label' as const, value: '', label: 'Parameters' }, ...itemsOf(parameters)],
+    ...(others.length ? [[{ type: 'label' as const, value: '', label: 'Variables' }, ...itemsOf(others)]] : [])
+  ]
+})
 
 const variablesOpen = ref(false)
 
@@ -107,10 +119,10 @@ function createVariable(text: string) {
   if (!name) return
   variablesOpen.value = false
   // Typed without the $, the list doesn't see that it's there already.
-  const existing = details.state.readable.find(variable => variable.name === name)
+  const existing = selectable.value.find(variable => variable.name === name)
   if (existing) return set(existing.id)
   if (details.state.readable.some(parameter => parameter.name === name)) {
-    toast.add({ id: 'parameter', title: `$${name} is a parameter`, description: 'Parameters can only be read.' })
+    toast.add({ id: 'parameter', title: `$${name} is a parameter`, description: 'Only Set variable can change those.' })
     return
   }
 

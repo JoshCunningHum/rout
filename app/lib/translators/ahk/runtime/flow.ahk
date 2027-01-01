@@ -18,8 +18,8 @@ class RoutFlow {
     ; How many calls the step is in.
     this.depth := 0
     ; Where each exit of a function goes on, the loops that are running, and what the parameters of the function are, for each
-    ; call. A trigger inside of a function has its own parameters.
-    this.calls := [{ exits: Map(), loops: [], parameters: start.trigger.HasOwnProp("parameters") ? start.trigger.parameters : "" }]
+    ; call. A trigger inside of a function has its own parameters, and each run a copy, since a step can set them.
+    this.calls := [{ exits: Map(), loops: [], parameters: start.trigger.HasOwnProp("parameters") ? start.trigger.parameters.Clone() : "" }]
   }
 
   parameters => this.calls[-1].parameters

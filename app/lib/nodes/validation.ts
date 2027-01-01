@@ -58,12 +58,12 @@ export function formulaProblem(text: string, variables: Variables, rule: Formula
 
 const nameSchema = z.string().regex(/^[a-z_]\w*$/i, 'Use letters, digits and _, and don\'t start with a digit')
 
-function variableSchema(variables: Variables, type: ValueType | undefined) {
+function variableSchema(variables: Variables, { creates: type, takesParameters }: NodeField) {
   return z.string().superRefine((id, context) => {
     const report = (message: string) => context.addIssue({ code: 'custom', message })
     const variable = variables.find(other => other.id === id)
-    if (!variable) return report('This variable was deleted')
-    if (variable.isParameter) return report(`$${variable.name} is a parameter, which can only be read`)
+    if (!variable) return report(`This variable was deleted${takesParameters ? ', or belongs to another function' : ''}`)
+    if (variable.isParameter && !takesParameters) return report(`$${variable.name} is a parameter, which only Set variable can change`)
     if (!nameSchema.safeParse(variable.name).success) return report(`Rename $${variable.name}, so formulas can use it`)
     if (type && variable.type !== type) report(`This needs a variable that holds ${TYPE_NAMES[type]}, but $${variable.name} holds ${TYPE_NAMES[variable.type]}`)
   })
@@ -117,7 +117,7 @@ function fieldSchema(field: NodeField, variables: Variables): z.ZodType {
       const option = z.enum(field.options!.map(({ value }) => value))
       return field.multiple ? z.array(option) : option
     }
-    case 'variable': return variableSchema(variables, field.creates)
+    case 'variable': return variableSchema(variables, field)
     case 'node': return z.object({ nodeId: z.string(), handleId: z.string() })
     case 'time': return z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a time such as 18:00')
     case 'dateTime': return z.string().refine(date => !date || !Number.isNaN(Date.parse(date)), 'This isn\'t a date and time')

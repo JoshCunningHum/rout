@@ -43,6 +43,7 @@ export function cloneFragment(
         node.functionId = ids.get(node.functionId) ?? node.functionId
         if (node.values) node.values = Object.fromEntries(Object.entries(node.values).map(([id, value]) => [parameters.get(id) ?? id, value]))
       }
+      if (node.kind === 'setVariable' && node.variableId) node.variableId = parameters.get(node.variableId) ?? node.variableId
       if (node.kind === 'function') node.parameters?.forEach(parameter => parameter.id = parameters.get(parameter.id)!)
       if (node.kind === 'goTo' && node.target) {
         const copied = ids.get(node.target.nodeId)
