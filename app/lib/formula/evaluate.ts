@@ -3,7 +3,7 @@ import { fromOrigin, toOrigin } from '~/lib/nodes/coordinates'
 import type { LiteralValue, Value, ValueType, Variable, WorkedVariable } from '~/types/space'
 import { either, TYPE_NAMES } from './check'
 import { LIVE_FUNCTIONS, type FormulaType } from './functions'
-import { FormulaError, parsePair } from './parse'
+import { FormulaError, parsePair, type Span } from './parse'
 
 // Works a formula out in the app, for trying something before the flow runs. It gives the same as `RoutValue` in the
 // scripts (translators/ahk/runtime/values.ahk), and test/formula-cases.ts checks both.
@@ -321,6 +321,17 @@ function operate(operator: string, [left, right]: Value[], get: (value: Value) =
 
 class CircleError extends EvaluateError {}
 
+// Where the mistake is in a line, counted from 0.
+export interface LineMistake extends Span {
+  line: number
+}
+
+export class LineError extends EvaluateError {
+  constructor(message: string, readonly mistake: LineMistake) {
+    super(`Line ${mistake.line + 1}: ${message}`)
+  }
+}
+
 export function startsOf(variables: readonly Variable[]): (variable: Variable) => Result {
   const byId = new Map(variables.map(variable => [variable.id, variable]))
   const known = new Map<string, Result>()
@@ -360,8 +371,13 @@ export function startsOf(variables: readonly Variable[]): (variable: Variable) =
       } catch (error) {
         // A circle is about the line where it began.
         if (error instanceof CircleError && path.length > 1) throw error
-        if (error instanceof FormulaError || error instanceof EvaluateError) fail(`Line ${index + 1}: ${error.message}`)
-        throw error
+        // What only shows when it's worked out can be anywhere in it.
+        if (error instanceof EvaluateError) throw new LineError(error.message, { line: index, start: line.length - line.trimStart().length, end: line.trimEnd().length })
+        if (!(error instanceof FormulaError)) throw error
+        // Something missing at the end has no text of its own, so the last letter shows it.
+        const { start, end } = error.span
+        const last = line.trimEnd().length
+        throw new LineError(error.message, { line: index, ...(end > start ? { start, end } : { start: last - 1, end: last }) })
       }
     }
     return [...entries]

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { getPath } from '~/lib/editor/paths'
 import { checkFormula, TYPE_NAMES } from '~/lib/formula/check'
-import { EvaluateError, startsOf } from '~/lib/formula/evaluate'
+import { LineError, startsOf } from '~/lib/formula/evaluate'
 import type { FormulaType } from '~/lib/formula/functions'
 import { tryParse, type Span } from '~/lib/formula/parse'
 import { tryRegex } from '~/lib/regex'
@@ -195,18 +195,18 @@ export function variableProblems(variable: Variable, variables: Variables): { na
   const taken = variables.find(other => other.id !== variable.id && other.name === variable.name)
   return {
     name: nameSchema.safeParse(variable.name).error?.issues[0]?.message ?? (taken && `Another ${taken.isParameter ? 'parameter' : 'variable'} has this name`),
-    initial: INITIAL_SCHEMAS[variable.type].safeParse(variable.initial).error?.issues[0]?.message ?? startProblem(variable, variables)
+    initial: INITIAL_SCHEMAS[variable.type].safeParse(variable.initial).error?.issues[0]?.message ?? startProblem(variable, variables)?.message
   }
 }
 
 // In the lines of a dictionary. Only a parameter can start with other parameters of its function.
-function startProblem(variable: Variable, variables: Variables): string | undefined {
+export function startProblem(variable: Variable, variables: Variables): LineError | undefined {
   if (variable.type !== 'dictionary') return
   const isParameter = variables.find(({ id }) => id === variable.id)?.isParameter
   try {
     startsOf(variables.filter(other => isParameter || !other.isParameter))(variable)
   } catch (error) {
-    if (error instanceof EvaluateError) return error.message
+    if (error instanceof LineError) return error
     throw error
   }
 }

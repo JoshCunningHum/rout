@@ -3,7 +3,7 @@ import { setPath } from '~/lib/editor/paths'
 import { fromOrigin, toOrigin } from '~/lib/nodes/coordinates'
 import { itemsText, readItems } from '~/lib/nodes/list-items'
 import { emptyValue, VALUE_TYPES } from '~/lib/nodes/variables'
-import { variableProblems } from '~/lib/nodes/validation'
+import { startProblem, variableProblems } from '~/lib/nodes/validation'
 import type { Picked } from '~/lib/picker/messages'
 import type { LiteralValue, PositionLiteral, RegionLiteral, ValueType, Variable } from '~/types/space'
 
@@ -13,7 +13,8 @@ const details = useDetails()
 // The name while it's typed. It only changes afterwards, along with every formula that uses it, and a name
 // with a mistake in it goes back.
 const typedName = ref<string | null>(null)
-const problemsWith = (name: string) => variableProblems({ ...props.variable, name }, [...details.state.variables, ...details.state.parameters])
+const known = computed(() => [...details.state.variables, ...details.state.parameters])
+const problemsWith = (name: string) => variableProblems({ ...props.variable, name }, known.value)
 const problems = computed(() => problemsWith(typedName.value ?? props.variable.name))
 
 function setName(name: string) {
@@ -76,6 +77,7 @@ const entries = computed(() => {
   const { initial } = props.variable
   return typeof initial === 'object' && 'kind' in initial ? initial.text : ''
 })
+const mistake = computed(() => startProblem(props.variable, known.value)?.mistake)
 </script>
 
 <template>
@@ -207,6 +209,8 @@ const entries = computed(() => {
       multiline
       code
       numbered
+      colored
+      :mistake="mistake"
       :placeholder="`One key and value per line:\n'hp': 50\n'slot-' + 1: 'sword'`"
       aria-label="Starts with"
       :aria-invalid="!!problems.initial"

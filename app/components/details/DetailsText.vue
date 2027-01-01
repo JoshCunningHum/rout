@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import type { LineMistake } from '~/lib/formula/evaluate'
+import { cutAt, highlight } from '~/lib/formula/highlight'
+
 // A text field of the details panel.
 const props = defineProps<{
   value: string
@@ -6,6 +9,9 @@ const props = defineProps<{
   code?: boolean
   // For `multiline`: a number before each line. Long lines scroll instead of wrapping, so each stays next to its number.
   numbered?: boolean
+  // For `numbered`: each line is a formula, in its colors, with a line under the mistake.
+  colored?: boolean
+  mistake?: LineMistake
   // Sends the text when done instead of on every letter.
   lazy?: boolean
 }>()
@@ -36,8 +42,20 @@ const field = useTemplateRef<{ inputRef?: HTMLInputElement | null, textareaRef?:
 useReleaseFocus(computed(() => field.value?.inputRef ?? field.value?.textareaRef ?? null))
 
 const lineCount = computed(() => text.value.split('\n').length)
-const scrolled = ref(0)
-useEventListener(() => field.value?.textareaRef, 'scroll', event => scrolled.value = (event.target as HTMLElement).scrollTop)
+const scrolled = ref({ x: 0, y: 0 })
+useEventListener(() => field.value?.textareaRef, 'scroll', (event) => {
+  const { scrollLeft: x, scrollTop: y } = event.target as HTMLElement
+  scrolled.value = { x, y }
+})
+
+// Line by line, so a quote without its other half only colors its own.
+const lines = computed(() => props.colored
+  ? text.value.split('\n').map((line, index) => {
+      const mistake = props.mistake?.line === index ? props.mistake : undefined
+      return cutAt(highlight(line), mistake ? [mistake.start, mistake.end] : [])
+        .map(piece => ({ ...piece, isWrong: !!mistake && piece.start >= mistake.start && piece.end <= mistake.end }))
+    })
+  : [])
 </script>
 
 <template>
@@ -53,7 +71,7 @@ useEventListener(() => field.value?.textareaRef, 'scroll', event => scrolled.val
       :model-value="text"
       size="sm"
       class="w-full"
-      :ui="{ base: ['ps-10 py-1.5 text-sm/4 whitespace-pre overflow-x-auto', code && 'font-mono'] }"
+      :ui="{ base: ['ps-10 py-1.5 text-sm/4 whitespace-pre overflow-x-auto', code && 'font-mono', colored && 'text-transparent caret-white'] }"
       wrap="off"
       spellcheck="false"
       autocomplete="off"
@@ -62,6 +80,31 @@ useEventListener(() => field.value?.textareaRef, 'scroll', event => scrolled.val
       @focus="onFocus"
       @blur="blur"
     />
+    <!-- The text of the field itself is see-through, and this lies right over it, so both need the same font and padding. -->
+    <div
+      v-if="colored"
+      class="pointer-events-none absolute inset-y-0 start-8 end-0 overflow-hidden font-mono text-sm/4 whitespace-pre select-none"
+      aria-hidden="true"
+      data-colored
+    >
+      <div
+        class="ps-2 py-1.5"
+        :style="{ transform: `translate(${-scrolled.x}px, ${-scrolled.y}px)` }"
+      >
+        <div
+          v-for="(line, index) in lines"
+          :key="index"
+          class="h-4"
+        >
+          <span
+            v-for="piece in line"
+            :key="piece.start"
+            :class="{ 'underline decoration-error decoration-wavy underline-offset-3': piece.isWrong }"
+            :style="{ color: `var(--code-${piece.color})` }"
+          >{{ piece.text }}</span>
+        </div>
+      </div>
+    </div>
     <div
       class="pointer-events-none absolute inset-y-0 start-0 w-8 overflow-hidden border-e border-default text-end font-mono text-sm/4 text-dimmed select-none"
       aria-hidden="true"
@@ -69,7 +112,7 @@ useEventListener(() => field.value?.textareaRef, 'scroll', event => scrolled.val
     >
       <div
         class="py-1.5 pe-1.5"
-        :style="{ transform: `translateY(${-scrolled}px)` }"
+        :style="{ transform: `translateY(${-scrolled.y}px)` }"
       >
         <div
           v-for="line in lineCount"
