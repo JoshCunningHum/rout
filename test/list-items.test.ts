@@ -3,9 +3,10 @@ import { itemsText, readItems } from '~/lib/nodes/list-items'
 
 describe('the items of a list', () => {
   it('have their own types', () => {
-    expect(readItems('true\nfalse\n"test"\n\n-5.5\n\'true\'\n#ff8800\n{1, {\'a\', false}}\nposition(1, -2, \'main\')\nregion(1, 2, 3, 4)')).toEqual({
+    expect(readItems('true\nfalse\n"test"\n\n-5.5\n\'true\'\n#ff8800\n{1, {\'a\', false}}\n[3, 4]\nposition(1, -2, \'main\')\nregion(1, 2, 3, 4)')).toEqual({
       items: [
         true, false, 'test', -5.5, 'true', '#ff8800', [1, ['a', false]],
+        { x: 3, y: 4, origin: { kind: 'window' } },
         { x: 1, y: -2, origin: { kind: 'screen', screenId: 'main' } },
         { left: 1, top: 2, right: 3, bottom: 4, origin: { kind: 'window' } }
       ]

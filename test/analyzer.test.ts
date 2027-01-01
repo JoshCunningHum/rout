@@ -391,7 +391,8 @@ describe('formulas as trees', () => {
   it('says what a list stands for', () => {
     expect(toValue('$spot + [1, 2]', variables)).toMatchObject({ operands: [{}, { kind: 'call', function: 'position' }] })
     expect(toValue('[1, 2]', variables, 'position')).toMatchObject({ function: 'position' })
-    expect(toValue('[1, 2]', variables)).toMatchObject({ function: 'list' })
+    expect(toValue('[1, 2]', variables)).toMatchObject({ function: 'position' })
+    expect(toValue('{[1, 2, 3, 4]}', variables)).toMatchObject({ function: 'list', args: [{ function: 'region' }] })
   })
 })
 

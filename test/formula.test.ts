@@ -106,7 +106,7 @@ describe('numbers in [ ] as positions and regions', () => {
     ['$area - $pos', '- needs the same size on both sides, not a region and a position'],
     ['$pos + 5', '+ needs the same size on both sides, not a position and a number'],
     ['$pos * [1, 2]', '* can\'t multiply a position by a position. One side has to be a number'],
-    ['$pos / [1, 2]', 'The right side of / needs a number, not a list'],
+    ['$pos / [1, 2]', 'The right side of / needs a number, not a position'],
     ['$items + [1, 2]', '+ needs a number, a position or a region, not a list']
   ])('%s', (text, message) => expect(position(text).error?.message).toBe(message))
 
@@ -116,12 +116,17 @@ describe('numbers in [ ] as positions and regions', () => {
     expect(check('$pos == [1, 2, 3]').error?.message).toBe('A position is [x, y], not 3 values')
   })
 
-  it('stays a list everywhere else', () => {
-    expect(checkFormula('[1, 2]', all)).toEqual({ type: 'list' })
+  it('is never a list, and only an index right after a value', () => {
+    expect(checkFormula('[1, 2]', all)).toEqual({ type: 'position' })
+    expect(checkFormula('[1, 2, 3, 4]', all)).toEqual({ type: 'region' })
+    expect(checkFormula('$items[length($items) - get_x([1, 2])]', all)).toEqual({ type: 'any' })
+    expect(checkFormula('[1, 2]', all, 'list').error?.message).toBe('This gives a position, not a list. A list is written in { }')
+    expect(check('length([1, 2]) > 0').error?.message).toContain('A list is written in { }')
+    expect(checkFormula('[1, 2, 3]', all).error?.message).toContain('not 3 values. A list is written in { }')
     expect(checkFormula('{1, \'a\', true, {$pos}}', all, 'list')).toEqual({ type: 'list' })
     expect(checkFormula('{}', all, 'list')).toEqual({ type: 'list' })
-    expect(check('length([1, 2, 3]) > 2 && includes([\'a\', 1], 1)')).toEqual({ type: 'boolean' })
-    expect(checkFormula('\'At \' + [1, 2, 3]', all)).toEqual({ type: 'text' })
+    expect(check('length({1, 2, 3}) > 2 && includes({\'a\', 1}, 1)')).toEqual({ type: 'boolean' })
+    expect(checkFormula('\'At \' + [1, 2]', all)).toEqual({ type: 'text' })
   })
 
   it('follows the usual order: ( ), then * /, then + -', () => {
@@ -148,7 +153,7 @@ describe('spreading with ...', () => {
 
   it('works in a position and a list too', () => {
     expect(check('[...$pos]', 'position')).toEqual({ type: 'position' })
-    expect(check('[...$items, 5, ...$pos, ...$area]', 'list')).toEqual({ type: 'list' })
+    expect(check('{...$items, 5, ...$pos, ...$area}', 'list')).toEqual({ type: 'list' })
   })
 
   it.each(['[...$pos]', '[...$pos, 1]', '[...$area, 1]', '[...$items]', '[...$health, 1, 2, 3]'])('%s is not a region', (text) => {
@@ -157,7 +162,7 @@ describe('spreading with ...', () => {
   it('only works in [ ]', () => {
     expect(check('...$pos').error?.message).toContain('only works in [ ]')
     expect(check('region(...$pos, 1, 2)').error?.message).toContain('only works in [ ]')
-    expect(check('[...$health]', 'list').error).toBeDefined()
+    expect(check('{...$health}', 'list').error).toBeDefined()
   })
 
   it('has the color of an operator', () => {

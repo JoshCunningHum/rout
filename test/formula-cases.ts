@@ -102,18 +102,22 @@ export const FORMULA_CASES: [formula: string, gives: string][] = [
   ['to_text($items[2])', 'true'],
   ['$items[0] + 1', '2'],
   ['$items[3][0] * 2', '6'],
-  ['[0, ...$spot, ...[1, \'a\'], ...$items[3]]', '[0, 100, 200, 1, a, 3, false]'],
-  ['length([...$items, ...$area])', '8'],
+  ['{0, ...$spot, ...{1, \'a\'}, ...$items[3]}', '[0, 100, 200, 1, a, 3, false]'],
+  ['length({...$items, ...$area})', '8'],
   ['{1, \'two\', true, {3, false}}', '[1, two, true, [3, false]]'],
   ['{40, 80}[1]', '80'],
+  ['$items[length($items[3]) - min(1, get_x([2, 5]))]', 'two'],
+  ['get_y({[1, 2], [3, 4]}[1])', '4'],
+  ['width({[0, 0, 5, 5]}[0])', '5'],
+  ['includes({[1, 2]}, [1, 2])', 'true'],
   ['{{1, 2}, {3}}[0][1]', '2'],
   ['length(push({...$items, [1, 2]}, {}))', '6'],
   ['length(push($items, 5)) + length($items)', '9'],
-  ['set_at([1, 2], 0, 5)', '[5, 2]'],
-  ['remove_at([1, 2], 0)', '[2]'],
-  ['includes([1, \'Two\'], \'two\')', 'true'],
-  ['includes([1], true)', 'false'],
-  ['join([1, 2, 3], \' - \')', '1 - 2 - 3'],
+  ['set_at({1, 2}, 0, 5)', '[5, 2]'],
+  ['remove_at({1, 2}, 0)', '[2]'],
+  ['includes({1, \'Two\'}, \'two\')', 'true'],
+  ['includes({1}, true)', 'false'],
+  ['join({1, 2, 3}, \' - \')', '1 - 2 - 3'],
   ['split(\'a,b,,c\', \',\')', '[a, b, , c]'],
   ['length(split(\'\', \',\'))', '1'],
   // Live
@@ -125,4 +129,4 @@ export const FORMULA_CASES: [formula: string, gives: string][] = [
 ]
 
 // These end the flow with an error.
-export const FORMULA_ERRORS = ['$health / 0', '$health % 0', '$items[9]', '$items[1] * 2', 'to_number(\'abc\')', '[...$items[1]]', 'distance([0, 0], position(0, 0, \'No such screen\'))']
+export const FORMULA_ERRORS = ['$health / 0', '$health % 0', '$items[9]', '$items[1] * 2', 'to_number(\'abc\')', '{...$items[1]}', 'distance([0, 0], position(0, 0, \'No such screen\'))']

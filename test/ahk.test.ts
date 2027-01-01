@@ -85,7 +85,7 @@ describe('values', () => {
     ['$spot - [10, 5]', 'RoutValue.Subtract($spot, RoutPosition(10, 5))'],
     ['position(1, 2, \'main\')', 'RoutPosition(1, 2, "main")'],
     ['$items[0] > 5', 'RoutValue.Need(RoutValue.At($items, 0), "number") > 5'],
-    ['[1, true]', '[1, RoutValue.Truth(true)]'],
+    ['{1, true}', '[1, RoutValue.Truth(true)]'],
     ['get_x($spot + [1, 2])', '(RoutValue.Add($spot, RoutPosition(1, 2))).x'],
     ['regex_test($name, \'a)b\')', 'RoutValue.RegexTest($name, "a)b")'],
     ['key_down(\'<C-Space>\')', 'RoutInput.IsHeld("^Space")']
