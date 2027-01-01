@@ -22,7 +22,7 @@ import type { Connection, SpaceEditor, WireEnd } from '~/composables/use-space-e
 import { applyEdit, detailsState, goToTargets, type DetailsEdit } from '~/lib/details'
 import { FORM_GAP, FORM_MARGIN, GRID, NODE_SIZE } from '~/constants/nodes'
 import { edgePointer } from '~/lib/editor/offscreen'
-import { callable, canBeFunction, canJoin, functionFor, scopeOf } from '~/lib/editor/functions'
+import { callable, canBeFunction, canJoin, functionFor, parametersAround, scopeOf } from '~/lib/editor/functions'
 import { groupAt, groupBoxes, groupsAround, isBox, isOn, isWithin, outermost, withContents } from '~/lib/editor/groups'
 import { around, snap, type Guide } from '~/lib/editor/snapping'
 import { findSeam, hiddenPoints, nodeHeight, stackOf, type Box, type Seam } from '~/lib/editor/stacks'
@@ -1000,6 +1000,7 @@ provide(CanvasKey, {
   breakStack: id => props.editor.breakStack(id),
   nodeBoxes,
   problemsOf: id => problemsById.value.get(id) ?? [],
+  readableIn: id => [...props.editor.variables.values(), ...parametersAround(id, props.editor.nodes)],
   editPoint: (id, pointId, change, dragging) =>
     props.editor.updatePoint(id, pointId, change, dragging ? { mergeKey: `move-point:${pointId}` } : undefined),
   seal: () => props.editor.seal(),

@@ -88,6 +88,12 @@ export interface NodeField {
   when?: (node: CanvasNode) => boolean
 }
 
+// A piece of a summary. One with a `path` is the position in that field.
+export interface SummaryPart {
+  text: string
+  path?: string
+}
+
 // What a node needs to know about the rest of the space.
 export interface SummaryContext {
   variableName: (id: string) => string | undefined
@@ -111,6 +117,8 @@ export interface NodeDefinition<Node extends CanvasNode = CanvasNode> {
   outputs: (node: Node, context: SummaryContext) => NodeOutput[]
   // One line at most. Empty shows nothing.
   summary: (node: Node, context: SummaryContext) => string
+  // The same in parts, for nodes that say where something is. The canvas shows those places as icons.
+  parts?: (node: Node) => SummaryPart[]
   fields: NodeField[]
 }
 
@@ -201,6 +209,16 @@ function joined(...parts: string[]) {
   return parts.filter(Boolean).join(' ')
 }
 
+// Where something is, or nothing when the value is empty.
+function placed(prefix: string, path: string, value: Value | undefined): SummaryPart[] {
+  const text = valueText(value)
+  return text ? [{ text: prefix }, { text, path }] : []
+}
+
+const words = (...parts: string[]): SummaryPart[] => parts.filter(Boolean).map(text => ({ text }))
+const inParts = <Node extends CanvasNode>(parts: (node: Node) => SummaryPart[]) =>
+  ({ parts, summary: (node: Node) => joined(...parts(node).map(({ text }) => text)) })
+
 export const NODES: { [Kind in NodeKind]: NodeDefinition<NodeOf<Kind>> } = {
   triggerKey: {
     label: 'Key trigger',
@@ -262,15 +280,18 @@ export const NODES: { [Kind in NodeKind]: NodeDefinition<NodeOf<Kind>> } = {
     defaults: () => ({ button: 'left', count: draft('1'), modifiers: [], mode: 'click' }),
     inputs: IN,
     outputs: out,
-    summary: (node) => {
+    // `2 Left at position(40, 80)`
+    ...inParts((node) => {
       const count = valueText(node.count)
-      return joined(
-        pressed(node.modifiers, node.button),
-        node.mode === 'click' ? '' : node.mode,
-        node.mode === 'click' && count && count !== '1' ? `× ${count}` : '',
-        prefixed('at', node.at)
-      )
-    },
+      return [
+        ...words(
+          node.mode === 'click' && count !== '1' ? count : '',
+          pressed(node.modifiers, node.button),
+          node.mode === 'click' ? '' : node.mode
+        ),
+        ...placed('at', 'at', node.at)
+      ]
+    }),
     fields: [
       buttonField,
       { path: 'mode', label: 'Mode', input: 'choice', options: choices({ click: 'Click', down: 'Hold down', up: 'Let go' }) },
@@ -289,7 +310,7 @@ export const NODES: { [Kind in NodeKind]: NodeDefinition<NodeOf<Kind>> } = {
     defaults: () => ({ button: 'left', to: draft(), modifiers: [], motion: 'jump' }),
     inputs: IN,
     outputs: out,
-    summary: node => followsPath(node) ? 'along a recorded path' : joined(prefixed('from', node.from), prefixed('to', node.to)),
+    ...inParts(node => followsPath(node) ? words('along a recorded path') : [...placed('from', 'from', node.from), ...placed('to', 'to', node.to)]),
     fields: [
       buttonField,
       { path: 'from', label: 'From', input: 'position', optional: true, when: node => !followsPath(node) },
@@ -306,7 +327,7 @@ export const NODES: { [Kind in NodeKind]: NodeDefinition<NodeOf<Kind>> } = {
     defaults: () => ({ to: draft(), motion: 'jump' }),
     inputs: IN,
     outputs: out,
-    summary: node => followsPath(node) ? 'along a recorded path' : prefixed('to', node.to),
+    ...inParts(node => followsPath(node) ? words('along a recorded path') : placed('to', 'to', node.to)),
     fields: [{ path: 'to', label: 'To', input: 'position', when: node => !followsPath(node) }, ...motionFields]
   },
   scroll: {
@@ -317,7 +338,7 @@ export const NODES: { [Kind in NodeKind]: NodeDefinition<NodeOf<Kind>> } = {
     defaults: () => ({ direction: 'down', amount: draft('1'), modifiers: [] }),
     inputs: IN,
     outputs: out,
-    summary: node => joined(node.direction, valueText(node.amount), prefixed('at', node.at)),
+    ...inParts(node => [...words(node.direction, valueText(node.amount)), ...placed('at', 'at', node.at)]),
     fields: [
       { path: 'direction', label: 'Direction', input: 'choice', options: choices({ up: 'Up', down: 'Down', left: 'Left', right: 'Right' }, { up: 'i-lucide-arrow-up', down: 'i-lucide-arrow-down', left: 'i-lucide-arrow-left', right: 'i-lucide-arrow-right' }) },
       { path: 'amount', label: 'Amount', input: 'numberFormula', min: 1 },
@@ -378,7 +399,7 @@ export const NODES: { [Kind in NodeKind]: NodeDefinition<NodeOf<Kind>> } = {
     defaults: () => ({ at: draft(), color: draft(), tolerance: draft('10'), waitTimeoutMS: 0 }),
     inputs: IN,
     outputs: foundOrNot,
-    summary: node => joined(valueText(node.color), prefixed('at', node.at)),
+    ...inParts(node => [...words(valueText(node.color)), ...placed('at', 'at', node.at)]),
     fields: [
       { path: 'at', label: 'At', input: 'position' },
       { path: 'color', label: 'Color', input: 'color' },

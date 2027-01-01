@@ -3,6 +3,7 @@ import type { InjectionKey, Ref } from 'vue'
 import type { Box } from '~/lib/editor/stacks'
 import type { Problem } from '~/lib/analyzer/problems'
 import type { SummaryContext } from '~/lib/nodes/registry'
+import type { ReadVariable } from '~/lib/nodes/variables'
 import type { CanvasNode, FunctionPoint, GraphEdge } from '~/types/space'
 
 // What Vue Flow holds for each node: ours, untouched, plus its own position and selection.
@@ -49,6 +50,8 @@ export interface CanvasContext {
   nodeBoxes: Readonly<Ref<Box[]>>
   // What is wrong in a node, errors first.
   problemsOf: (id: string) => Problem[]
+  // The variables, and the parameters of the function around it.
+  readableIn: (id: string) => ReadVariable[]
   summaryContext: SummaryContext
 }
 

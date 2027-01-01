@@ -13,6 +13,7 @@ const canvas = useCanvas()
 const node = computed(() => props.data.node)
 const definition = computed(() => definitionOf(node.value.kind))
 const summary = computed(() => definition.value.summary(node.value, canvas.summaryContext))
+const parts = computed(() => definition.value.parts?.(node.value))
 const inputs = computed(() => nodeInputs(node.value, canvas.summaryContext))
 const outputs = computed(() => nodeOutputs(node.value, canvas.summaryContext))
 const rows = computed(() => {
@@ -125,9 +126,17 @@ const breaks = computed(() => props.dragging
       <p
         v-if="summary"
         class="h-5 truncate px-3 font-mono text-xs/5 text-muted"
-        :title="summary"
+        :title="parts ? undefined : summary"
       >
-        <span class="bg-(--node-bg)">{{ summary }}</span>
+        <CanvasSummary
+          v-if="parts"
+          :node="node"
+          :parts="parts"
+        />
+        <span
+          v-else
+          class="bg-(--node-bg)"
+        >{{ summary }}</span>
       </p>
     </div>
 
