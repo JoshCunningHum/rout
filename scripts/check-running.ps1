@@ -94,6 +94,26 @@ foreach ($keep in @(), @('--keep', "${space}:9999")) {
 }
 $reader | Stop-Process
 
+# A search by starting routd.exe each time, and through its pipe like a script does.
+$find = 'find-image', '--image', (Resolve-Path 'src-tauri\crates\routd\tests\button.png').Path, '--region', 'screen:main,0,0,600,200'
+function Invoke-Pipe([string[]] $arguments) {
+  $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', "routd-$env:USERNAME", 'InOut')
+  try {
+    $pipe.Connect(2000)
+    $request = [Text.Encoding]::UTF8.GetBytes((@{ arguments = $arguments; plain = $true } | ConvertTo-Json -Compress) + "`n")
+    $pipe.Write($request, 0, $request.Length)
+    [IO.StreamReader]::new($pipe).ReadToEnd()
+  } finally {
+    $pipe.Dispose()
+  }
+}
+$answer = Invoke-Pipe $find
+if ($answer -notmatch '^code=[01]\nfound=[01]\n') { throw "The pipe answered: $answer" }
+$null = & $routd @find
+$started = (Measure-Command { 1..20 | ForEach-Object { $null = & $routd @find } }).TotalMilliseconds / 20
+$asked = (Measure-Command { 1..20 | ForEach-Object { $null = Invoke-Pipe $find } }).TotalMilliseconds / 20
+Write-Host ('OK  A search takes {0:n1} ms through the pipe, and {1:n1} ms by starting routd.exe' -f $asked, $started)
+
 $watch = [Diagnostics.Stopwatch]::StartNew()
 $answer = "$(& $routd values $space)"
 Write-Host "    routd values took $($watch.ElapsedMilliseconds) ms $answer"

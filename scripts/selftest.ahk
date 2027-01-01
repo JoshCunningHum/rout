@@ -543,6 +543,11 @@ class SelfTest {
     SelfTest.Say("Note    routd answered in " Round(Rout.Ticks() - from) " ms")
     SelfTest.Expect("routd's exit code", answer.code, 2)
     SelfTest.Expect("routd's answer", answer.values.Has("error"), true)
+    ; That one keeps running, so now there is a pipe.
+    from := Rout.Ticks()
+    other := RoutPipe.Ask(SelfTest.NewFlow(), ["self-test", "é `"two`"\"])
+    SelfTest.Say("Note    Its pipe answered in " Round(Rout.Ticks() - from, 1) " ms")
+    SelfTest.Expect("The pipe gives the same answer", other ? other.code " " other.values["error"] : "nothing", answer.code " " answer.values["error"])
   }
 
   static Finish(note := "") {
