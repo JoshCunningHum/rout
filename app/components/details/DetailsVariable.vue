@@ -61,27 +61,72 @@ const lines = computed(() => Array.isArray(props.variable.initial) ? props.varia
 </script>
 
 <template>
-  <div class="space-y-1.5 rounded-md p-2 ring ring-default">
+  <div class="space-y-1 rounded-md p-1 ring ring-default">
     <div class="flex items-center gap-1.5">
-      <DetailsText
-        :value="variable.name"
-        code
-        lazy
-        variant="none"
-        aria-label="Name"
-        :aria-invalid="!!problems.name"
-        @typing="typedName = $event"
-        @edit="setName"
-        @blur="typedName = null"
-      />
+      <div class="min-w-0 flex-1">
+        <DetailsText
+          :value="variable.name"
+          code
+          lazy
+          variant="none"
+          aria-label="Name"
+          :aria-invalid="!!problems.name"
+          @typing="typedName = $event"
+          @edit="setName"
+          @blur="typedName = null"
+        />
+      </div>
       <USelect
         :model-value="variable.type"
         :items="VALUE_TYPES"
         size="sm"
-        class="w-32 shrink-0"
+        class="w-28 shrink-0"
         aria-label="Type"
         @update:model-value="setType"
       />
+      <!-- What takes more room is below. -->
+      <div class="w-52 shrink-0">
+        <USwitch
+          v-if="variable.type === 'boolean'"
+          :model-value="!!variable.initial"
+          :label="variable.initial ? 'Starts as true' : 'Starts as false'"
+          size="sm"
+          @update:model-value="change({ initial: $event })"
+        />
+        <InputsNumber
+          v-else-if="variable.type === 'number'"
+          :value="Number(variable.initial)"
+          aria-label="Starts as"
+          @edit="$event !== undefined && change({ initial: $event }, true)"
+          @done="seal"
+        />
+        <InputsColor
+          v-else-if="variable.type === 'color'"
+          :value="String(variable.initial)"
+          @edit="change({ initial: $event }, true)"
+          @done="seal"
+        />
+        <DetailsText
+          v-else-if="variable.type === 'text'"
+          :value="String(variable.initial)"
+          placeholder="Starts empty"
+          aria-label="Starts as"
+          @edit="change({ initial: $event }, true)"
+        />
+        <div
+          v-else-if="parts.length"
+          class="flex items-center justify-between gap-2"
+        >
+          <span class="min-w-0 truncate text-[13px]/4.5 text-muted">From {{ fromText }}</span>
+          <UFieldGroup>
+            <InputsCoordinateButtons
+              :kind="variable.type === 'region' ? 'region' : 'position'"
+              :current="current"
+              @pick="setPicked"
+            />
+          </UFieldGroup>
+        </div>
+      </div>
       <UButton
         icon="i-lucide-x"
         size="xs"
@@ -100,35 +145,19 @@ const lines = computed(() => Array.isArray(props.variable.initial) ? props.varia
       {{ problems.name }}
     </p>
 
-    <USwitch
-      v-if="variable.type === 'boolean'"
-      :model-value="!!variable.initial"
-      :label="variable.initial ? 'Starts as true' : 'Starts as false'"
-      size="sm"
-      @update:model-value="change({ initial: $event })"
-    />
-    <template v-else-if="parts.length">
-      <div class="flex flex-wrap gap-x-4 gap-y-1 px-2.5">
-        <InputsInlineNumber
-          v-for="[key, number] in parts"
-          :key="key"
-          :label="key"
-          :value="number"
-          @edit="setPart(key, $event)"
-          @done="seal"
-        />
-      </div>
-      <div class="flex items-center justify-between gap-2 ps-2.5">
-        <span class="min-w-0 truncate text-[13px]/4.5 text-muted">From {{ fromText }}</span>
-        <UFieldGroup>
-          <InputsCoordinateButtons
-            :kind="variable.type === 'region' ? 'region' : 'position'"
-            :current="current"
-            @pick="setPicked"
-          />
-        </UFieldGroup>
-      </div>
-    </template>
+    <div
+      v-if="parts.length"
+      class="flex flex-wrap gap-x-4 gap-y-1 px-2.5 pb-1"
+    >
+      <InputsInlineNumber
+        v-for="[key, number] in parts"
+        :key="key"
+        :label="key"
+        :value="number"
+        @edit="setPart(key, $event)"
+        @done="seal"
+      />
+    </div>
     <DetailsText
       v-else-if="variable.type === 'list'"
       :value="lines"
@@ -136,26 +165,6 @@ const lines = computed(() => Array.isArray(props.variable.initial) ? props.varia
       placeholder="One item per line"
       aria-label="Starts as"
       @edit="change({ initial: $event ? $event.split('\n') : [] }, true)"
-    />
-    <InputsNumber
-      v-else-if="variable.type === 'number'"
-      :value="Number(variable.initial)"
-      aria-label="Starts as"
-      @edit="$event !== undefined && change({ initial: $event }, true)"
-      @done="seal"
-    />
-    <InputsColor
-      v-else-if="variable.type === 'color'"
-      :value="String(variable.initial)"
-      @edit="change({ initial: $event }, true)"
-      @done="seal"
-    />
-    <DetailsText
-      v-else
-      :value="String(variable.initial)"
-      placeholder="Starts empty"
-      aria-label="Starts as"
-      @edit="change({ initial: $event }, true)"
     />
     <p
       v-if="problems.initial"

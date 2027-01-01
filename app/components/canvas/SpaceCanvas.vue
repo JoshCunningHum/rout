@@ -665,6 +665,12 @@ const analysis = useAnalysis(props.editor)
 const problemMenuOpen = ref(false)
 const programOpen = ref(false)
 const variablesOpen = ref(false)
+const variablesAt = shallowRef<{ x: number, y: number } | null>(null)
+
+function openVariables(at: typeof variablesAt.value = null) {
+  variablesAt.value = at
+  variablesOpen.value = true
+}
 
 const problemCount = computed(() => {
   const counted = analysis.value.problems.filter(({ counts }) => counts)
@@ -727,7 +733,7 @@ function goToProblem({ nodeId, variableId }: Problem) {
   problemMenuOpen.value = false
   programOpen.value = false
   if (nodeId) return goToNode(nodeId)
-  if (variableId) variablesOpen.value = true
+  if (variableId) openVariables()
   else settingsOpen.value = true
 }
 
@@ -794,7 +800,7 @@ function actionsSide(id: string) {
 
 const form = computed(() => {
   const node = formId.value && boxOf(formId.value)
-  return node ? { id: formId.value!, state: detailsState(props.editor, formId.value), node } : null
+  return node ? { id: formId.value!, state: detailsState(props.editor, formId.value, props.spaceId), node } : null
 })
 
 function detachForm() {
@@ -1200,6 +1206,7 @@ const shortcuts = {
   'shift_arrowdown': () => nudge(0, 5),
   'f2': renameSelected,
   'e': () => props.editor.toggleEnabled(selectedNodes.value),
+  'v': () => openVariables(cursor()),
   't': () => triggerMenuOpen.value = true,
   'p': () => problemMenuOpen.value = true,
   'meta_,': () => settingsOpen.value = true,
@@ -1379,6 +1386,7 @@ function minimapColor(node: { data: Record<string, unknown> }) {
 
       <CanvasToolbar
         v-model:variables-open="variablesOpen"
+        v-model:variables-at="variablesAt"
         :slow-mode="slowModeOf(spaceId)"
         class="absolute bottom-4 left-1/2 z-10 -translate-x-1/2"
         :can-undo="editor.canUndo"

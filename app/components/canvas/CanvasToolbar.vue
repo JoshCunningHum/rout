@@ -16,6 +16,21 @@ const props = defineProps<{
 const emit = defineEmits<{ run: [], add: [], undo: [], redo: [], fit: [], triggers: [], problems: [], program: [], settings: [], help: [] }>()
 
 const variablesOpen = defineModel<boolean>('variablesOpen', { default: false })
+// Where to open them, in window pixels. Above the button when missing.
+const variablesAt = defineModel<{ x: number, y: number } | null>('variablesAt', { default: null })
+const variablesPlace = computed(() => {
+  const at = variablesAt.value
+  return at ? { getBoundingClientRect: () => new DOMRect(at.x, at.y, 0, 0) } : undefined
+})
+
+// The same key closes them. The one that opened them was handled already, and in a field it's just a letter.
+useEventListener(window, 'keydown', (event) => {
+  if (!variablesOpen.value || event.defaultPrevented || event.key.toLowerCase() !== 'v' || event.metaKey || event.ctrlKey || event.altKey) return
+  if ((event.target as Element).closest('input, textarea, [contenteditable], [role=combobox]')) return
+  event.preventDefault()
+  variablesOpen.value = false
+})
+
 const slowMode = defineModel<SlowMode>('slowMode', { required: true })
 
 const problemsLabel = computed(() => {
@@ -223,18 +238,27 @@ const animated = { duration: 150 }
     </UTooltip>
     <UPopover
       v-model:open="variablesOpen"
-      :content="{ side: 'top', sideOffset: 12 }"
+      :reference="variablesPlace"
+      :content="{
+        ...(variablesAt ? { side: 'right', align: 'start', sideOffset: 8 } : { side: 'top', sideOffset: 12 }),
+        onCloseAutoFocus: event => event.preventDefault()
+      }"
+      @update:open="open => { if (open) variablesAt = null }"
     >
-      <UButton
-        icon="i-lucide-variable"
-        size="sm"
-        color="neutral"
-        variant="ghost"
-        aria-label="Variables"
-        title="Variables"
-      />
+      <UTooltip
+        text="Variables"
+        :kbds="['V']"
+      >
+        <UButton
+          icon="i-lucide-variable"
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          aria-label="Variables"
+        />
+      </UTooltip>
       <template #content>
-        <div class="max-h-96 w-80 overflow-y-auto p-3">
+        <div class="flex max-h-[75vh] w-140 max-w-[calc(100vw-1rem)] flex-col">
           <slot />
         </div>
       </template>
