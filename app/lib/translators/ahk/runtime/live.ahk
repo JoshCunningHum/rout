@@ -112,6 +112,12 @@ class RoutLive {
       RoutLive.Log("end", "info", flow, "", ms, "")
   }
 
+  ; After the last flow that was running, when the space is set to that.
+  static Clear(space) {
+    if RoutLive.isOn && space.HasOwnProp("clearsLog")
+      RoutLive.Say("clear")
+  }
+
   ; What a step did, and where it goes on. What it typed only shows when the line is hovered.
   static Did(flow, next, ms) {
     if !RoutLive.isOn || !(about := RoutLive.AboutOf(flow, flow.step))

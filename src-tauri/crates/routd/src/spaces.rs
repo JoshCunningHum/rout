@@ -439,6 +439,9 @@ impl Spaces {
         if let Some(rest) = line.strip_prefix("look ") {
             return self.logs.hear_look(id, rest);
         }
+        if line == "clear" {
+            return self.logs.clear(id);
+        }
         let mut inner = locked(&self.inner);
         let inner = &mut *inner;
         let Some(space) = inner.spaces.get_mut(id) else {

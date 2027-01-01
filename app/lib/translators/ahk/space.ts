@@ -3,7 +3,7 @@ import { writtenIn } from '~/lib/analyzer/optimize'
 import { variablesIn } from '~/lib/analyzer/values'
 import { splitKeys } from '~/lib/keys'
 import { fromOrigin } from '~/lib/nodes/coordinates'
-import type { Variable } from '~/types/space'
+import type { OverlayPlace, Variable } from '~/types/space'
 import type { ScriptPicture, TranslateOptions, Translation } from '../translator'
 import { ACTIONS, placeOf, type ActionContext } from './actions'
 import { createDetails, LONGEST_WRITTEN } from './details'
@@ -13,6 +13,16 @@ import { createWriter, keptCode, literalCode, matchCode, windowsCode, type Write
 
 // AHK can't read a line that is too long, and a path of ten seconds has 40 000 characters.
 const PATH_PART = 4000
+
+// How far across and down the main screen.
+const OVERLAY: Record<OverlayPlace, string> = {
+  topLeft: '[0, 0]',
+  top: '[0.5, 0]',
+  topRight: '[1, 0]',
+  bottomLeft: '[0, 1]',
+  bottom: '[0.5, 1]',
+  bottomRight: '[1, 1]'
+}
 
 // One space as a class of its own, so several fit in one script. `RoutFlow` in runtime/flow.ahk runs it.
 
@@ -158,9 +168,10 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
   const listOf = (name: string, open: string, items: string[], close: string) =>
     items.length ? [`static ${name} := ${open}`, ...indented(items.map((item, index) => index < items.length - 1 ? `${item},` : item)), close] : [`static ${name} := ${open}${close}`]
 
-  // Safety settings. See `CheckWindow` and `MayPress` in runtime/flow.ahk.
-  const { clickRegion, unexpectedWindow } = program.overrides ?? {}
+  // The settings of the space. See `CheckWindow` and `MayPress` in runtime/flow.ahk, and runtime/overlay.ahk.
+  const { clickRegion, unexpectedWindow, clearLog, overlay } = program.overrides ?? {}
   const rules = [
+    ...(overlay ? [`static overlay := ${OVERLAY[overlay]}`] : []),
     ...(clickRegion ? [`static ClickRegion() => ${write.value(clickRegion, 'region')}`] : []),
     ...(unexpectedWindow
       ? [`static IsUnexpected(title) => ${unexpectedWindow.mode === 'allow' ? '!' : ''}RoutScreen.MatchesAny(title, [${unexpectedWindow.titles.map(matchCode).join(', ')}])`]
@@ -205,6 +216,7 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
   }
   const aboutLines = [
     `${classNameOf(space.id)}.id := ${quoted(space.id)}`,
+    ...(clearLog ? [`${classNameOf(space.id)}.clearsLog := true`] : []),
     `${classNameOf(space.id)}.variables := []`,
     ...program.variables.map(({ id, type }, index) =>
       `${classNameOf(space.id)}.variables.Push({ id: ${quoted(id)}, name: ${quoted(variables[index]!)}, type: ${quoted(type)} })`),
@@ -224,6 +236,8 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
     `class ${classNameOf(space.id)} {`,
     ...indented([
       `static title := ${quoted(space.name)}`,
+      // How many flows.
+      'static running := 0',
       ...program.variables.map(({ initial }, index) => `static ${variables[index]} := ${literalCode(initial)}`),
       ...listOf('triggers', '[', triggers, ']'),
       `static waits := [${waits.map(quoted).join(', ')}]`,

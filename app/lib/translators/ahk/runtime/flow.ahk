@@ -25,11 +25,14 @@ class RoutFlow {
   parameters => this.calls[-1].parameters
 
   Run() {
+    space := this.start.space
     this.start.isRunning := true
+    space.running += 1
     from := Rout.Ticks()
     try {
       RoutLive.Began(this)
       RoutScreen.UsePixels()
+      RoutOverlay.Show(space)
       link := this.start.trigger.first
       while link != ""
         link := this.Follow(link)
@@ -38,9 +41,15 @@ class RoutFlow {
       RoutInput.ReleaseAll()
     } catch Any as problem {
       RoutInput.ReleaseAll()
-      Rout.Report(this.start.space.title ": " this.start.space.steps.Get(this.step, "trigger"), problem, this)
+      Rout.Report(space.title ": " space.steps.Get(this.step, "trigger"), problem, this)
     } finally {
       this.start.isRunning := false
+      space.running -= 1
+      ; One that was paused by this one still goes on.
+      if !space.running {
+        RoutOverlay.Hide(space)
+        RoutLive.Clear(space)
+      }
     }
   }
 

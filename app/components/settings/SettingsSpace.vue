@@ -4,7 +4,7 @@ import { applyEdit, detailsState } from '~/lib/details'
 import { readRegion, regionText } from '~/lib/nodes/coordinates'
 import { draft, formulaText } from '~/lib/nodes/values'
 import type { Picked } from '~/lib/picker/messages'
-import type { SpaceOverrides, TextMatch, WindowMatch } from '~/types/space'
+import type { OverlayPlace, SpaceOverrides, TextMatch, WindowMatch } from '~/types/space'
 
 // The settings that belong to one space. They're part of its graph, so undo covers them.
 const props = defineProps<{ editor: SpaceEditor }>()
@@ -17,6 +17,8 @@ const sections = [
   { id: 'apps', label: 'Apps', icon: 'i-lucide-app-window', keywords: 'windows program triggers only work in' },
   { id: 'unexpected', label: 'Unexpected windows', icon: 'i-lucide-shield-alert', keywords: 'safety stop title allow deny' },
   { id: 'region', label: 'Click region', icon: 'i-lucide-scan', keywords: 'safety area mouse outside' },
+  { id: 'overlay', label: 'Overlay', icon: 'i-lucide-picture-in-picture-2', keywords: 'flow running show screen position corner' },
+  { id: 'log', label: 'Log', icon: 'i-lucide-scroll-text', keywords: 'logs clear empty flow' },
   { id: 'export', label: 'Export', icon: 'i-lucide-upload', keywords: 'file log logs pictures share' }
 ]
 
@@ -37,6 +39,15 @@ function setUnexpected(value: SpaceOverrides['unexpectedWindow'], typing = false
 function setTitles(titles: TextMatch[], typing = false) {
   if (unexpected.value) setUnexpected(titles.length ? { ...unexpected.value, titles } : undefined, typing)
 }
+
+const PLACES: { value: OverlayPlace, label: string }[] = [
+  { value: 'topLeft', label: 'Top left' },
+  { value: 'top', label: 'Top' },
+  { value: 'topRight', label: 'Top right' },
+  { value: 'bottomLeft', label: 'Bottom left' },
+  { value: 'bottom', label: 'Bottom' },
+  { value: 'bottomRight', label: 'Bottom right' }
+]
 
 const region = computed(() => props.editor.overrides.clickRegion)
 
@@ -154,6 +165,45 @@ function onPick(picked: Picked) {
             />
           </UFieldGroup>
         </template>
+      </SettingsRow>
+    </template>
+
+    <template #overlay>
+      <SettingsRow
+        label="Show when a flow is running"
+        note="A small note on the main screen. Clicks go through it."
+      >
+        <USwitch
+          :model-value="!!editor.overrides.overlay"
+          aria-label="Show when a flow is running"
+          @update:model-value="editor.setOverrides({ overlay: $event ? 'topRight' : undefined })"
+        />
+      </SettingsRow>
+      <SettingsRow
+        v-if="editor.overrides.overlay"
+        label="Position"
+      >
+        <USelect
+          :model-value="editor.overrides.overlay"
+          :items="PLACES"
+          size="sm"
+          class="w-52"
+          aria-label="Position"
+          @update:model-value="editor.setOverrides({ overlay: $event as OverlayPlace })"
+        />
+      </SettingsRow>
+    </template>
+
+    <template #log>
+      <SettingsRow
+        label="Clear the log after every flow"
+        note="As soon as no flow of this space is running anymore. Errors are cleared too."
+      >
+        <USwitch
+          :model-value="!!editor.overrides.clearLog"
+          aria-label="Clear the log after every flow"
+          @update:model-value="editor.setOverrides({ clearLog: $event ? true : undefined })"
+        />
       </SettingsRow>
     </template>
 

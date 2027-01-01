@@ -27,6 +27,7 @@ class Rout {
 
     Rout.spaces := spaces
     for space in spaces {
+      RoutOverlay.Prepare(space)
       for index, trigger in space.triggers {
         start := { space: space, trigger: trigger, name: "t" index, isRunning: false, rest: trigger.HasOwnProp("rest") ? trigger.rest : [] }
         if trigger.HasOwnProp("schedule") {
