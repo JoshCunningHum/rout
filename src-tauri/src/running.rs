@@ -222,6 +222,21 @@ pub fn log_details(id: String, line: u64) -> Result<HashMap<String, String>> {
     ask(&["more".into(), id.into(), line.to_string().into()]).map(|answer| answer.values)
 }
 
+/// The whole log of a space with its details and pictures, or nothing when it's empty.
+pub fn whole_log(id: &str) -> Result<Option<Value>> {
+    if !is_id(id) {
+        return Err("This isn't a space".to_string());
+    }
+    let output = routd()?.args(["dump", id]).output().map_err(text)?;
+    let log: Value = serde_json::from_slice(&output.stdout)
+        .map_err(|_| "routd stopped before it gave the log".to_string())?;
+    // One that was running before an update says that it doesn't know the command.
+    let lines = log["lines"]
+        .as_array()
+        .ok_or("routd is from another version of rout")?;
+    Ok((!lines.is_empty()).then_some(log))
+}
+
 /// The spaces go on without the app.
 pub fn stop_watching(app: &AppHandle) {
     let watcher = app.state::<Watcher>();

@@ -94,6 +94,10 @@ fn handle(mut stream: Stream, events: &Sender<Event>, tools: &Tools, spaces: &Ar
         }
         Ok(Command::Watch) => return watch(&mut stream, spaces),
         Ok(Command::Log(space)) => return log(&mut stream, spaces, &space),
+        Ok(Command::Dump(space)) => {
+            let _ = send_line(&mut stream, &spaces.logs.dump(&space));
+            return;
+        }
         Ok(Command::More(space, line)) => more(spaces, &space, line),
         Ok(Command::Clear(space)) => {
             spaces.logs.clear(&space);

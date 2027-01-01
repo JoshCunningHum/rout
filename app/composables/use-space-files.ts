@@ -66,13 +66,22 @@ export const useSpaceFiles = createSharedComposable(() => {
       { id, name: space.name, versions, graph, screenshots, paths },
       (id, target) => invoke<string>('cut_screenshot', { id, target })
     )
-    if (!await invoke<boolean>('save_space_file', { name: space.name, content: JSON.stringify(file) })) return
+    const logOf = graph.overrides?.leaveOutLog ? null : id
+    const saved = await invoke<{ hasLog: boolean, problem: string | null } | null>('save_space_file', { name: space.name, content: JSON.stringify(file), logOf })
+    if (!saved) return
     await store.markExported(id, versions, space.savedAt)
     const hasApps = file.space.graph.nodes.some(node => Object.keys(picturesOf(node)).length)
+    const contents = [
+      ...(hasApps ? ['pictures of the apps you picked positions on'] : []),
+      ...(saved.hasLog ? ['the log with its pictures of the screen'] : [])
+    ]
     toast.add({
       title: `Exported ${space.name}, ${versionText(versions.length)}`,
-      description: hasApps ? 'The file has pictures of the apps you picked positions on. Anyone who gets it can see them.' : undefined,
-      color: 'success'
+      description: [
+        saved.problem ? `The log isn't in it: ${saved.problem}.` : '',
+        contents.length ? `The file has ${listText(contents)}. Anyone who gets it can see them.` : ''
+      ].filter(Boolean).join(' ') || undefined,
+      color: saved.problem ? 'warning' : 'success'
     })
   })
 

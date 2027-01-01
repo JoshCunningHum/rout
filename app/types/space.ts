@@ -459,6 +459,8 @@ export interface SpaceOverrides {
   unexpectedWindow?: { mode: 'allow' | 'deny', titles: TextMatch[] }
   // A region. Clicks outside it are skipped.
   clickRegion?: Value
+  // Exported files don't have the log.
+  leaveOutLog?: true
 }
 
 export type CanvasNode

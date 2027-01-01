@@ -212,7 +212,8 @@ const graph = z.object({
   onlyIn: z.array(windowMatch).optional(),
   overrides: z.object({
     unexpectedWindow: z.object({ mode: z.enum(['allow', 'deny']), titles: z.array(textMatch) }).optional(),
-    clickRegion: value.optional()
+    clickRegion: value.optional(),
+    leaveOutLog: z.literal(true).optional()
   }).optional()
 } satisfies Fields<SpaceGraph>)
   .refine(graph => hasOwnIds([...graph.variables, ...graph.nodes.flatMap(node => node.kind === 'function' ? node.parameters ?? [] : [])]), 'Two variables have the same id')
@@ -242,6 +243,8 @@ export const headSchema = z.object({
   space: z.object({ graph: z.object({ version: z.int() }) })
 })
 
+// The app also adds the `log` of the space when it saves a file (src-tauri/src/space_file.rs). That is only to look at, so
+// importing leaves it out like any unknown field.
 export const fileSchema = z.object({
   format: z.literal(FILE_FORMAT),
   formatVersion: z.literal(FILE_VERSION),

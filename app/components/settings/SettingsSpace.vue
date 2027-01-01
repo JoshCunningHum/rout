@@ -16,7 +16,8 @@ provideDetails(() => state.value, edit => edit.type !== 'pickTarget' && edit.typ
 const sections = [
   { id: 'apps', label: 'Apps', icon: 'i-lucide-app-window', keywords: 'windows program triggers only work in' },
   { id: 'unexpected', label: 'Unexpected windows', icon: 'i-lucide-shield-alert', keywords: 'safety stop title allow deny' },
-  { id: 'region', label: 'Click region', icon: 'i-lucide-scan', keywords: 'safety area mouse outside' }
+  { id: 'region', label: 'Click region', icon: 'i-lucide-scan', keywords: 'safety area mouse outside' },
+  { id: 'export', label: 'Export', icon: 'i-lucide-upload', keywords: 'file log logs pictures share' }
 ]
 
 const newTitle = (): TextMatch => ({ compare: 'contains', text: '', matchCase: false })
@@ -153,6 +154,19 @@ function onPick(picked: Picked) {
             />
           </UFieldGroup>
         </template>
+      </SettingsRow>
+    </template>
+
+    <template #export>
+      <SettingsRow
+        label="Include the log"
+        note="With its details and pictures of the screen, which can show private things."
+      >
+        <USwitch
+          :model-value="!editor.overrides.leaveOutLog"
+          aria-label="Include the log"
+          @update:model-value="editor.setOverrides({ leaveOutLog: $event ? undefined : true })"
+        />
       </SettingsRow>
     </template>
   </SettingsDialog>

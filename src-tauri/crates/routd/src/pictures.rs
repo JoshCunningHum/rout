@@ -364,6 +364,22 @@ impl Pictures {
         Some((marks.clone(), Arc::clone(file)))
     }
 
+    /// Every picture that is ready, from old to new: its number, its marks, and its file with a key. Some share one.
+    pub fn all(&self, space: &str) -> Vec<(u64, Marks, u64, Arc<[u8]>)> {
+        let spaces = self.shelves.lock();
+        let Some(shelf) = spaces.get(space) else {
+            return Vec::new();
+        };
+        shelf
+            .pictures
+            .iter()
+            .filter_map(|(number, marks, key)| {
+                let (file, _) = shelf.files.get(key)?;
+                Some((*number, marks.clone(), *key, Arc::clone(file)))
+            })
+            .collect()
+    }
+
     pub fn clear(&self, space: &str) {
         self.shelves.lock().remove(space);
         self.shelves.changed.notify_all();

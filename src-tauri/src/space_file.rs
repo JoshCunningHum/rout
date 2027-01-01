@@ -4,10 +4,12 @@
 use crate::{
     capture::{Result, text},
     detection::{PickBox, cut},
+    running::whole_log,
     screenshots::file_of,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Serialize;
+use serde_json::{Map, Value};
 use std::{
     fs,
     io::{Cursor, Read},
@@ -28,6 +30,14 @@ pub struct Opened {
     name: String,
     content: Option<String>,
     error: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Saved {
+    has_log: bool,
+    /// Why the log isn't in it.
+    problem: Option<String>,
 }
 
 /// A part of a screenshot, as PNG in base64.
@@ -53,24 +63,42 @@ pub fn add_screenshot(app: AppHandle, id: String, png: String, size: (u32, u32))
     picture.save(file).map_err(text)
 }
 
-/// Answers with false when it was canceled.
+/// Answers with nothing when it was canceled. `log_of` is the space whose log goes into the file. That can be large, so it
+/// doesn't go through the page. Without it, the space is still saved.
 #[tauri::command]
 pub async fn save_space_file(
     app: AppHandle,
     window: WebviewWindow,
     name: String,
     content: String,
-) -> Result<bool> {
+    log_of: Option<String>,
+) -> Result<Option<Saved>> {
     tauri::async_runtime::spawn_blocking(move || {
         let name = format!("{}.{EXTENSION}", file_name(&name));
         let Some(file) = dialog(&app, &window)
             .set_file_name(name)
             .blocking_save_file()
         else {
-            return Ok(false);
+            return Ok(None);
         };
-        write(&file.into_path().map_err(text)?, &content)?;
-        Ok(true)
+        let whole = match log_of {
+            Some(id) => {
+                whole_log(&id).and_then(|log| log.map(|log| with_log(&content, log)).transpose())
+            }
+            None => Ok(None),
+        };
+        let (whole, problem) = match whole {
+            Ok(whole) => (whole, None),
+            Err(problem) => (None, Some(problem)),
+        };
+        write(
+            &file.into_path().map_err(text)?,
+            whole.as_ref().unwrap_or(&content),
+        )?;
+        Ok(Some(Saved {
+            has_log: whole.is_some(),
+            problem,
+        }))
     })
     .await
     .map_err(text)?
@@ -109,6 +137,16 @@ fn dialog(app: &AppHandle, window: &WebviewWindow) -> FileDialogBuilder<tauri::W
         .file()
         .set_parent(window)
         .add_filter("rout space", &[EXTENSION])
+}
+
+fn with_log(content: &str, log: Value) -> Result<String> {
+    let mut file: Map<String, Value> = serde_json::from_str(content).map_err(text)?;
+    file.insert("log".to_string(), log);
+    let whole = serde_json::to_string(&file).map_err(text)?;
+    if whole.len() as u64 > MAX_FILE {
+        return Err("The file would be larger than 100 MB".to_string());
+    }
+    Ok(whole)
 }
 
 /// Through a second file, so a full disk never leaves half of one in place of an older one.
@@ -191,6 +229,19 @@ mod tests {
         assert_eq!(file_name("Farm: gold/iron?"), "Farm- gold-iron-");
         assert_eq!(file_name(r"..\..\x"), "-..-x");
         assert_eq!(file_name(" .. "), "Space");
+    }
+
+    #[test]
+    fn a_log_goes_next_to_the_space() {
+        let whole = with_log(
+            r#"{"space":{"name":"é"}}"#,
+            serde_json::json!({ "lines": [1] }),
+        );
+        let file: Value = serde_json::from_str(&whole.unwrap()).unwrap();
+        assert_eq!(file["space"]["name"], "é");
+        assert_eq!(file["log"]["lines"][0], 1);
+        let large = Value::String("x".repeat(MAX_FILE as usize));
+        assert!(with_log("{}", large).is_err());
     }
 
     #[test]

@@ -1,9 +1,11 @@
 //! What the spaces did, line by line. Only in memory, and only the latest. See docs/design/running.md, Logs.
 
-use crate::pictures::{Look, Pictures, Taken};
+use crate::pictures::{Look, Marks, Pictures, Taken};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Serialize;
+use serde_json::Value;
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, HashMap, VecDeque},
     sync::{Arc, Condvar, Mutex, PoisonError},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -17,6 +19,8 @@ const LONGEST_TEXT: usize = 2_000;
 const LONGEST_DETAILS: usize = 64 << 10;
 /// So the first answer for a long log comes in parts.
 const BATCH: usize = 5_000;
+/// Of the pictures in a dump. With the lines, it has to fit in the file of a space.
+const MOST_DUMPED: usize = 32 << 20;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Line {
@@ -62,6 +66,33 @@ impl Batch {
     pub fn is_full(&self) -> bool {
         self.lines.len() == BATCH
     }
+}
+
+/// A whole log, to look at somewhere else.
+#[derive(Debug, Serialize)]
+pub struct Dump {
+    pub lines: Vec<DumpedLine>,
+    /// JPEG files in base64, by their id.
+    pub pictures: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DumpedLine {
+    #[serde(flatten)]
+    pub line: Line,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub details: Option<Value>,
+    /// Null when there was one that is gone, or that didn't fit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<Option<DumpedPicture>>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct DumpedPicture {
+    /// Of its file. A screen that stayed the same is only there once.
+    pub id: String,
+    #[serde(flatten)]
+    pub marks: Marks,
 }
 
 #[derive(Default)]
@@ -157,6 +188,49 @@ impl Logs {
         let index = number.checked_sub(lines.front()?.number)?;
         let line = lines.get(usize::try_from(index).ok()?)?;
         Some((line.details.clone(), line.picture))
+    }
+
+    /// Everything there is about a space, with the latest pictures when not all of them fit.
+    pub fn dump(&self, id: &str) -> Dump {
+        self.dump_within(id, MOST_DUMPED)
+    }
+
+    fn dump_within(&self, id: &str, most: usize) -> Dump {
+        // Only copied while it's locked, since the scripts wait for that.
+        let lines: Vec<Line> = {
+            let spaces = self.spaces.lock().unwrap_or_else(PoisonError::into_inner);
+            let log = spaces.get(id);
+            log.map_or_else(Vec::new, |log| log.lines.iter().cloned().collect())
+        };
+        let mut files = BTreeMap::new();
+        let mut kept = HashMap::new();
+        let mut bytes = 0;
+        for (number, marks, key, file) in self.pictures.all(id).into_iter().rev() {
+            let id = format!("{key:016x}");
+            if !files.contains_key(&id) {
+                if bytes + file.len() > most {
+                    break;
+                }
+                bytes += file.len();
+                files.insert(id.clone(), STANDARD.encode(file));
+            }
+            kept.insert(number, DumpedPicture { id, marks });
+        }
+        let lines = lines
+            .into_iter()
+            .map(|line| DumpedLine {
+                details: line
+                    .details
+                    .as_deref()
+                    .and_then(|details| serde_json::from_str(details).ok()),
+                picture: line.picture.map(|number| kept.get(&number).cloned()),
+                line,
+            })
+            .collect();
+        Dump {
+            lines,
+            pictures: files,
+        }
     }
 
     pub fn pictures(&self) -> &Pictures {
@@ -385,6 +459,49 @@ mod tests {
 
         logs.clear("a");
         assert_eq!(logs.pictures().get("a", number), None);
+    }
+
+    #[test]
+    fn dumps_everything_with_the_latest_pictures() {
+        let logs = Logs::default();
+        let keep = |color| {
+            let taken = Taken {
+                picture: detect::Picture::new(2, 2, vec![color; 16]).unwrap(),
+                area: None,
+                target: None,
+                at: Some((1, 1)),
+                from: None,
+            };
+            logs.keep("a", 1, taken);
+            let number = logs.spaces.lock().unwrap()["a"].pictures[&1];
+            // Waits until it's ready.
+            let (_, file) = logs.pictures().get("a", number).unwrap();
+            logs.hear("a", "step info 1 0 node 1 x");
+            file.len()
+        };
+        logs.hear_details("a", r#"{"x":1}"#);
+        logs.hear("a", "step info 1 0 node 1 first");
+        keep(9);
+        let size = keep(200);
+        keep(200);
+
+        let dump = serde_json::to_value(logs.dump("a")).unwrap();
+        let lines = dump["lines"].as_array().unwrap();
+        assert_eq!(lines.len(), 4);
+        assert_eq!(
+            (&lines[0]["text"], &lines[0]["details"]["x"]),
+            (&"first".into(), &1.into())
+        );
+        assert!(lines[0].get("picture").is_none() && lines[1].get("details").is_none());
+        assert_eq!(lines[1]["picture"]["at"], serde_json::json!([1, 1]));
+        assert_eq!(lines[2]["picture"]["id"], lines[3]["picture"]["id"]);
+        assert_eq!(dump["pictures"].as_object().unwrap().len(), 2);
+
+        let small = logs.dump_within("a", size);
+        assert_eq!(small.pictures.len(), 1);
+        assert!(matches!(small.lines[1].picture, Some(None)));
+        assert!(matches!(small.lines[2].picture, Some(Some(_))));
+        assert!(logs.dump("b").lines.is_empty());
     }
 
     #[test]

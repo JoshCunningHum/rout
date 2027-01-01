@@ -18,6 +18,7 @@ pub enum Command {
     More(String, u64),
     Clear(String),
     Values(String),
+    Dump(String),
     Search(Search),
 }
 
@@ -126,7 +127,8 @@ pub fn parse(arguments: &[String]) -> Result<Command> {
         ("more", _) => return Err("more needs a space and the number of a line".to_string()),
         ("clear", [space]) => return Ok(Command::Clear(space.clone())),
         ("values", [space]) => return Ok(Command::Values(space.clone())),
-        ("log" | "clear" | "values", _) => return Err(format!("{name} needs a space")),
+        ("dump", [space]) => return Ok(Command::Dump(space.clone())),
+        ("log" | "clear" | "values" | "dump", _) => return Err(format!("{name} needs a space")),
         _ => {}
     }
     let mut options = Options::new(rest)?;
@@ -323,6 +325,7 @@ mod tests {
             "run space",
             "stop",
             "values",
+            "dump",
             "more a",
             "more a b",
             "read-text --keep a",
