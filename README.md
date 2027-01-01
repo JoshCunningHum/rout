@@ -5,8 +5,6 @@ Draw automations as nodes, and get a script for [AutoHotkey v2](https://www.auto
 A **space** is one canvas. It starts with a trigger, such as a key, and goes on with clicks, keys, waits, conditions, loops,
 and finding images or text on the screen.
 
-> **This is an early version.** The app hasn't been tried on Windows yet.
-
 ![A space in rout: a key starts a loop that calls a function](docs/images/canvas.png)
 
 **Functions** with their own values for each call:
