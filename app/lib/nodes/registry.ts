@@ -811,6 +811,9 @@ export function nodeTitle(node: CanvasNode, context = NO_CONTEXT): string {
   return node.label || (called && nodeTitle(called)) || definitionOf(node.kind).label
 }
 
+// The line under the title.
+export const nodeSummary = (node: CanvasNode, context = NO_CONTEXT): string => definitionOf(node.kind).summary(node, context)
+
 // Of a call, for each parameter of its function.
 export function parameterFields(parameters: readonly Variable[]): NodeField[] {
   return parameters.map(({ id, name, type, initial }) => ({

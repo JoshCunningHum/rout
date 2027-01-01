@@ -1,0 +1,1 @@
+ALTER TABLE `spaces` ADD `only_in` text;

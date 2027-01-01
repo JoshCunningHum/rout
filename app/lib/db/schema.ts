@@ -2,7 +2,7 @@ import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core'
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import type { Shot } from '~/lib/picker/geometry'
 import type { MousePath } from '~/lib/recording/paths'
-import type { Origin, SpaceGraph } from '~/types/space'
+import type { Origin, SpaceGraph, WindowMatch } from '~/types/space'
 
 // Key/value app settings.
 export const settings = sqliteTable('settings', {
@@ -29,6 +29,8 @@ export const spaces = sqliteTable('spaces', {
   enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
   // Counted on every save, so the list doesn't have to read graphs. Empty until then for older spaces.
   triggerCount: integer('trigger_count'),
+  // The apps it only works in, kept in the same way.
+  onlyIn: text('only_in', { mode: 'json' }).$type<WindowMatch[]>(),
   graph: text('graph', { mode: 'json' }).$type<SpaceGraph>().notNull(),
   // An id for every version that was exported, oldest first, also the ones from before an import.
   versions: text('versions', { mode: 'json' }).$type<string[]>().notNull().default([]),

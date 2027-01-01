@@ -18,6 +18,8 @@ const PARTS = [
 ] as const
 type Part = typeof PARTS[number]['key']
 
+const { load: loadIcons } = useAppIcons()
+
 const newMatch = (compare: TextMatch['compare'], text = ''): TextMatch => ({ compare, text, matchCase: false })
 
 function setMatch(index: number, match: WindowMatch, typing = false) {
@@ -37,6 +39,8 @@ function removePart(index: number, part: Part) {
 // be in the way.
 function fillIn(index: number, path: string) {
   const { title, ...rest } = props.value[index]!
+  // It's open now, which it may not be when the icon is shown.
+  void loadIcons([fileName(path)])
   setMatch(index, { ...(title?.text && { title }), ...rest, exe: newMatch('equals', fileName(path)) })
 }
 

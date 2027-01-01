@@ -1,3 +1,5 @@
+import type { SpaceOverview } from './overview'
+
 // The rules for folders and spaces, shared by both stores. See docs/design/storage.md.
 
 export interface Folder {
@@ -10,14 +12,12 @@ export interface Folder {
 }
 
 // A space without its graph.
-export interface SpaceInfo {
+export interface SpaceInfo extends SpaceOverview {
   id: string
   folderId: string | null
   name: string
   position: number
   enabled: boolean
-  // How many triggers start a flow in it.
-  triggerCount: number
   createdAt: number
   updatedAt: number
 }
@@ -74,7 +74,7 @@ export interface LibraryItem {
   name: string
   parentId: string | null
   // Only a space has it.
-  triggerCount?: number
+  overview?: SpaceOverview
   children?: LibraryItem[]
 }
 
@@ -85,9 +85,9 @@ export function libraryTree(library: Library, folderId: string | null = null): L
       position,
       item: { type: 'folder' as const, id, name, parentId, children: libraryTree(library, id) }
     })),
-    ...spaces.map(({ id, name, folderId, position, triggerCount }) => ({
+    ...spaces.map(({ id, name, folderId, position, triggerCount, onlyIn }) => ({
       position,
-      item: { type: 'space' as const, id, name, parentId: folderId, triggerCount }
+      item: { type: 'space' as const, id, name, parentId: folderId, overview: { triggerCount, onlyIn } }
     }))
   ]
     .sort((a, b) => a.position - b.position)

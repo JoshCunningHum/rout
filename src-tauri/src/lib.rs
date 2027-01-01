@@ -1,3 +1,4 @@
+mod app_icons;
 mod apps;
 mod capture;
 mod detection;
@@ -33,6 +34,7 @@ pub fn run() {
         .manage(running::LogWatcher::default())
         .invoke_handler(tauri::generate_handler![
             greet,
+            app_icons::app_icons,
             apps::list_apps,
             capture::list_screens,
             capture::list_windows,

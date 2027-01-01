@@ -3,14 +3,14 @@ import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import type { SpaceEditor } from '~/composables/use-space-editor'
 import { detailsState, isForCanvas } from '~/lib/details'
-import { countTriggers } from '~/lib/editor/triggers'
 import { definitionOf, nodeColor, nodeTitle } from '~/lib/nodes/registry'
+import { overviewOf } from '~/lib/spaces/overview'
 
 // One space: its canvas. Nuxt makes a new page for each id.
 const id = String((useRoute().params as { id: string }).id)
 
 const store = useSpaceStore()
-const { library, setTriggerCount } = useLibrary()
+const { library, setOverview } = useLibrary()
 const lastSpace = useLocalStorage('rout:last-space', '')
 const toast = useToast()
 
@@ -24,7 +24,7 @@ async function load() {
     editor.value = useSpaceEditor(graph, {
       async save(graph) {
         await store.saveGraph(id, graph)
-        setTriggerCount(id, countTriggers(graph))
+        setOverview(id, overviewOf(graph))
       },
       screenshots,
       saveScreenshot: screenshot => store.saveScreenshot(id, screenshot),

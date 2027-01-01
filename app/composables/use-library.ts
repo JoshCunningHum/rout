@@ -1,4 +1,5 @@
 import { libraryTree, type Library } from '~/lib/spaces/library'
+import type { SpaceOverview } from '~/lib/spaces/overview'
 import type { SpaceStore } from '~/lib/spaces/store'
 
 // The folders and spaces, shared by the sidebar and the pages. Changes go to the store first, then the
@@ -29,11 +30,12 @@ export const useLibrary = createSharedComposable(() => {
   }
 
   // The open space was saved. Its other details didn't change, so there is nothing to read again.
-  function setTriggerCount(id: string, triggerCount: number) {
+  function setOverview(id: string, overview: SpaceOverview) {
     const { folders, spaces } = library.value
-    if (!spaces.some(space => space.id === id && space.triggerCount !== triggerCount)) return
-    library.value = { folders, spaces: spaces.map(space => space.id === id ? { ...space, triggerCount } : space) }
+    const old = spaces.find(space => space.id === id)
+    if (!old || JSON.stringify([old.triggerCount, old.onlyIn]) === JSON.stringify([overview.triggerCount, overview.onlyIn])) return
+    library.value = { folders, spaces: spaces.map(space => space.id === id ? { ...space, ...overview } : space) }
   }
 
-  return { library, tree, refresh, change, setTriggerCount }
+  return { library, tree, refresh, change, setOverview }
 })

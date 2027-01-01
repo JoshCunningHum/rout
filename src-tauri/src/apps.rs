@@ -8,7 +8,7 @@ pub struct RunningApp {
     name: String,
     /// The window's title. Empty on macOS, which only shares titles with apps allowed to record the screen.
     title: String,
-    path: String,
+    pub path: String,
 }
 
 /// Runs off the main thread, since starting PowerShell takes a moment.
@@ -21,7 +21,7 @@ pub fn list_apps() -> Result<Vec<RunningApp>, String> {
 }
 
 #[cfg(any(windows, target_os = "macos"))]
-fn output_of(command: &mut Command) -> Result<String, String> {
+pub fn output_of(command: &mut Command) -> Result<String, String> {
     let output = command.output().map_err(|error| error.to_string())?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
@@ -29,27 +29,33 @@ fn output_of(command: &mut Command) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// Every process with a window. One line each: name, title and path, separated by tabs.
+/// Without a window of its own.
 #[cfg(windows)]
-fn open_apps() -> Result<Vec<RunningApp>, String> {
+pub fn powershell(script: &str) -> Command {
     use std::os::windows::process::CommandExt;
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let mut command = Command::new("powershell.exe");
+    command
+        .args([
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            script,
+        ])
+        .creation_flags(CREATE_NO_WINDOW);
+    command
+}
+
+/// Every process with a window. One line each: name, title and path, separated by tabs.
+#[cfg(windows)]
+pub fn open_apps() -> Result<Vec<RunningApp>, String> {
     const SCRIPT: &str = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
         Get-Process | Where-Object MainWindowTitle | \
         ForEach-Object { \"$($_.ProcessName)`t$($_.MainWindowTitle -replace '\\s+', ' ')`t$($_.Path)\" }";
 
-    let output = output_of(
-        Command::new("powershell.exe")
-            .args([
-                "-NoLogo",
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                SCRIPT,
-            ])
-            .creation_flags(CREATE_NO_WINDOW),
-    )?;
+    let output = output_of(&mut powershell(SCRIPT))?;
     Ok(output.lines().filter_map(parse_windows_line).collect())
 }
 
@@ -64,7 +70,7 @@ fn parse_windows_line(line: &str) -> Option<RunningApp> {
 }
 
 #[cfg(target_os = "macos")]
-fn open_apps() -> Result<Vec<RunningApp>, String> {
+pub fn open_apps() -> Result<Vec<RunningApp>, String> {
     let output = output_of(Command::new("/bin/ps").args(["-axo", "comm="]))?;
     Ok(output.lines().filter_map(parse_mac_path).collect())
 }
@@ -87,7 +93,7 @@ fn parse_mac_path(executable: &str) -> Option<RunningApp> {
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn open_apps() -> Result<Vec<RunningApp>, String> {
+pub fn open_apps() -> Result<Vec<RunningApp>, String> {
     Err("Listing open apps only works on Windows and macOS".to_string())
 }
 

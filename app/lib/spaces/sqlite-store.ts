@@ -1,25 +1,25 @@
 import { invoke } from '@tauri-apps/api/core'
-import { and, eq, inArray, isNull } from 'drizzle-orm'
+import { and, eq, inArray, isNull, or } from 'drizzle-orm'
 import type { Db } from '~/lib/db/client'
 import { folders, mousePaths, screenshots, spaces } from '~/lib/db/schema'
 import type { Screenshot } from '~/lib/nodes/detection'
-import { countTriggers } from '~/lib/editor/triggers'
 import { screenshotOf } from './file-schema'
 import { canMoveFolder, movesOnDelete, nextPosition, type Library } from './library'
+import { overviewOf } from './overview'
 import { withNewIds } from './space-file'
 import { emptyGraph, withoutStrays, type SpaceStore } from './store'
 
 export function createSqliteStore(db: Db): SpaceStore {
-  // For spaces saved before there was a count.
-  async function countOlder() {
-    const older = await db.select({ id: spaces.id, graph: spaces.graph }).from(spaces).where(isNull(spaces.triggerCount))
+  // For spaces saved before there was an overview.
+  async function fillInOlder() {
+    const older = await db.select({ id: spaces.id, graph: spaces.graph }).from(spaces).where(or(isNull(spaces.triggerCount), isNull(spaces.onlyIn)))
     for (const { id, graph } of older) {
-      await db.update(spaces).set({ triggerCount: countTriggers(graph) }).where(eq(spaces.id, id))
+      await db.update(spaces).set(overviewOf(graph)).where(eq(spaces.id, id))
     }
   }
 
   async function list(): Promise<Library> {
-    await countOlder()
+    await fillInOlder()
     const rows = await db.select({
       id: spaces.id,
       folderId: spaces.folderId,
@@ -27,12 +27,13 @@ export function createSqliteStore(db: Db): SpaceStore {
       position: spaces.position,
       enabled: spaces.enabled,
       triggerCount: spaces.triggerCount,
+      onlyIn: spaces.onlyIn,
       createdAt: spaces.createdAt,
       updatedAt: spaces.updatedAt
     }).from(spaces).orderBy(spaces.position)
     return {
       folders: await db.select().from(folders).orderBy(folders.position),
-      spaces: rows.map(row => ({ ...row, triggerCount: row.triggerCount ?? 0 }))
+      spaces: rows.map(row => ({ ...row, triggerCount: row.triggerCount ?? 0, onlyIn: row.onlyIn ?? [] }))
     }
   }
 
@@ -78,7 +79,7 @@ export function createSqliteStore(db: Db): SpaceStore {
         name,
         position: nextPosition(await list(), folderId),
         enabled: false,
-        triggerCount: 0,
+        ...overviewOf(emptyGraph()),
         createdAt: now,
         updatedAt: now
       }
@@ -109,7 +110,7 @@ export function createSqliteStore(db: Db): SpaceStore {
       return withoutStrays(space.graph)
     },
     async saveGraph(id, graph) {
-      await db.update(spaces).set({ graph, changed: true, updatedAt: Date.now(), triggerCount: countTriggers(graph) }).where(eq(spaces.id, id))
+      await db.update(spaces).set({ graph, changed: true, updatedAt: Date.now(), ...overviewOf(graph) }).where(eq(spaces.id, id))
     },
 
     async loadScreenshots(spaceId) {
@@ -150,7 +151,7 @@ export function createSqliteStore(db: Db): SpaceStore {
       const [oldScreenshots, oldPaths] = [await idsIn(screenshots), await idsIn(mousePaths)]
       const [existing] = await db.select({ id: spaces.id }).from(spaces).where(eq(spaces.id, id))
       const now = Date.now()
-      const values = { name, versions, changed, graph, triggerCount: countTriggers(graph), updatedAt: now }
+      const values = { name, versions, changed, graph, ...overviewOf(graph), updatedAt: now }
       if (!existing) {
         await db.insert(spaces).values({
           ...values, id, graph: emptyGraph(), folderId: null, position: nextPosition(await list(), null), enabled: false, createdAt: now

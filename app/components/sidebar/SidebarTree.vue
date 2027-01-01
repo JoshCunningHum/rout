@@ -310,11 +310,11 @@ defineExpose({ create, openFirst })
               :class="dotOf(item.id)?.color"
               :title="dotOf(item.id)?.title"
             />
-            <span
-              v-if="item.triggerCount && renamingId !== item.id"
-              class="ms-auto shrink-0 text-xs text-dimmed tabular-nums"
-              :title="item.triggerCount === 1 ? '1 trigger' : `${item.triggerCount} triggers`"
-            >{{ item.triggerCount }}</span>
+            <SidebarBadges
+              v-if="item.overview && renamingId !== item.id"
+              :space-id="item.id"
+              :overview="item.overview"
+            />
           </div>
         </template>
       </UTree>

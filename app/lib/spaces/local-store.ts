@@ -1,6 +1,6 @@
 import type { SpaceGraph } from '~/types/space'
-import { countTriggers } from '~/lib/editor/triggers'
 import { canMoveFolder, movesOnDelete, nextPosition, type Library } from './library'
+import { overviewOf } from './overview'
 import { emptyGraph, withoutStrays, type SpaceStore } from './store'
 
 const LIBRARY_KEY = 'rout:library'
@@ -27,11 +27,11 @@ export function createLocalStore(storage: Storage): SpaceStore {
   return {
     async list() {
       const library = read()
-      // Saved before there was a count.
+      // Saved before there was an overview.
       for (const space of library.spaces) {
-        if (space.triggerCount !== undefined) continue
+        if (space.triggerCount !== undefined && space.onlyIn) continue
         const graph = storage.getItem(graphKey(space.id))
-        space.triggerCount = graph ? countTriggers(JSON.parse(graph)) : 0
+        Object.assign(space, overviewOf(graph ? JSON.parse(graph) : emptyGraph()))
       }
       return library
     },
@@ -68,7 +68,7 @@ export function createLocalStore(storage: Storage): SpaceStore {
         name,
         position: nextPosition(read(), folderId),
         enabled: false,
-        triggerCount: 0,
+        ...overviewOf(emptyGraph()),
         createdAt: now,
         updatedAt: now
       }
@@ -101,7 +101,7 @@ export function createLocalStore(storage: Storage): SpaceStore {
       // A last save can arrive after the space was deleted.
       if (!read().spaces.some(space => space.id === id)) return
       storage.setItem(graphKey(id), JSON.stringify(graph))
-      change(library => patch(library.spaces, id, { updatedAt: Date.now(), triggerCount: countTriggers(graph) }))
+      change(library => patch(library.spaces, id, { updatedAt: Date.now(), ...overviewOf(graph) }))
     },
 
     // A browser can't take them.
