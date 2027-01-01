@@ -6,6 +6,8 @@ Defaults marked * are Macronaut's; the others are proposed.
 | Group | Setting | Default |
 | --- | --- | --- |
 | General | Start with Windows | on |
+| Canvas | Snap to the grid | off |
+| | Line up with other nodes | off |
 | Safety | Panic key | `<C-A-F12>` |
 | | Blocked keys | none |
 | | Stop on an unexpected window | off |
@@ -34,6 +36,17 @@ Changing a setting that affects scripts rebuilds them, and the canvas offers to 
 
 **Start with Windows** starts [`routd`](./running.md#two-processes) when you sign in, so enabled spaces are live without
 opening the app.
+
+## Canvas
+
+What happens to nodes while they are dragged (`app/lib/editor/snapping.ts`). A stack, a group or a selection moves as one piece.
+
+- **Snap to the grid:** the top left corner lands on steps of 10 px.
+- **Line up with other nodes:** edges and centers snap to those of the nodes in view when they're within 6 px, with a thin line that shows
+  what lines up. This comes before the grid.
+
+Dropping on a stack comes before both. These two are saved on this computer and never in a space or its file, so they
+don't change what someone else sees.
 
 ## Safety
 
@@ -100,7 +113,8 @@ They are in the space's own settings, along with the apps it works in ([`onlyIn`
 the canvas opens them.
 
 ::: warning Ahead of the code
-There is no page for the settings of every space yet, so one that a space doesn't set is off.
+The settings of every space, behind the gear in the sidebar, only have the ones for the canvas so far. Any other that a space
+doesn't set is off.
 :::
 
 A space uses the setting from here until it sets its own, which can also be "off". Its choices are saved in the space's
