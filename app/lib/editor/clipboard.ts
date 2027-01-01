@@ -1,5 +1,6 @@
-import { NODES } from '~/lib/nodes/registry'
+import { definitionOf, NODES } from '~/lib/nodes/registry'
 import type { CanvasNode, GraphEdge } from '~/types/space'
+import { getPath, setPath } from './paths'
 
 // Nodes with the wires between them, for copy, paste and duplicate.
 export interface Fragment {
@@ -18,6 +19,14 @@ export function pickFragment(nodes: Iterable<CanvasNode>, edges: Iterable<GraphE
   }
 }
 
+// Picks the copies of parameters where a node sets one or saves to one.
+function withParameters(node: CanvasNode, copies: ReadonlyMap<string, string>): CanvasNode {
+  return definitionOf(node.kind).fields.filter(({ input }) => input === 'variable').reduce((changed, { path }) => {
+    const copy = copies.get(String(getPath(changed, path)))
+    return copy ? setPath(changed, path, copy) : changed
+  }, node)
+}
+
 // A copy with new ids, moved by `offset`. Copies stay in their group, or in its copy when that's part of it. A Go to inside the copy follows the copied node. One that
 // points outside keeps its target, unless `exists` says that node isn't in this space.
 export function cloneFragment(
@@ -30,7 +39,7 @@ export function cloneFragment(
 
   return {
     nodes: nodes.map((original) => {
-      const node = structuredClone(original)
+      const node = withParameters(structuredClone(original), parameters)
       node.id = ids.get(original.id)!
       node.position = { x: original.position.x + offset.x, y: original.position.y + offset.y }
       if (node.parentId) {
@@ -43,7 +52,6 @@ export function cloneFragment(
         node.functionId = ids.get(node.functionId) ?? node.functionId
         if (node.values) node.values = Object.fromEntries(Object.entries(node.values).map(([id, value]) => [parameters.get(id) ?? id, value]))
       }
-      if (node.kind === 'setVariable' && node.variableId) node.variableId = parameters.get(node.variableId) ?? node.variableId
       if (node.kind === 'function') node.parameters?.forEach(parameter => parameter.id = parameters.get(parameter.id)!)
       if (node.kind === 'goTo' && node.target) {
         const copied = ids.get(node.target.nodeId)

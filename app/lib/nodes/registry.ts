@@ -26,8 +26,6 @@ export interface ChoiceOption {
 }
 
 export interface NodeField {
-  // For `variable`: whether it can also be a parameter of the function it's in.
-  takesParameters?: boolean
   // Where the value is in the node. Dots go deeper: `repeat.count`.
   path: string
   label: string
@@ -537,7 +535,7 @@ export const NODES: { [Kind in NodeKind]: NodeDefinition<NodeOf<Kind>> } = {
       return name ? joined(`$${name} =`, valueText(node.value)) : valueText(node.value)
     },
     fields: [
-      { path: 'variableId', label: 'Variable', input: 'variable', takesParameters: true, optional: true },
+      { path: 'variableId', label: 'Variable', input: 'variable', optional: true },
       { path: 'value', label: 'Value', input: 'formula' }
     ]
   },

@@ -99,12 +99,11 @@ function setKeys(keys: string, typing: boolean) {
 const seal = () => details.edit({ type: 'seal' })
 
 // The parameters of the function come first, since only nodes in there have them.
-const selectable = computed((): readonly ReadVariable[] => props.field.takesParameters ? details.state.readable : details.state.variables)
 const variables = computed(() => {
   const itemsOf = (list: readonly ReadVariable[]) => list.map(({ id, name }) => ({ value: id, label: `$${name}` }))
-  const parameters = selectable.value.filter(({ isParameter }) => isParameter)
-  if (!parameters.length) return [itemsOf(selectable.value)]
-  const others = selectable.value.filter(({ isParameter }) => !isParameter)
+  const parameters = details.state.readable.filter(({ isParameter }) => isParameter)
+  if (!parameters.length) return [itemsOf(details.state.readable)]
+  const others = details.state.readable.filter(({ isParameter }) => !isParameter)
   return [
     [{ type: 'label' as const, value: '', label: 'Parameters' }, ...itemsOf(parameters)],
     ...(others.length ? [[{ type: 'label' as const, value: '', label: 'Variables' }, ...itemsOf(others)]] : [])
@@ -119,12 +118,8 @@ function createVariable(text: string) {
   if (!name) return
   variablesOpen.value = false
   // Typed without the $, the list doesn't see that it's there already.
-  const existing = selectable.value.find(variable => variable.name === name)
+  const existing = details.state.readable.find(variable => variable.name === name)
   if (existing) return set(existing.id)
-  if (details.state.readable.some(parameter => parameter.name === name)) {
-    toast.add({ id: 'parameter', title: `$${name} is a parameter`, description: 'Only Set variable can change those.' })
-    return
-  }
 
   const given = 'value' in props.node ? formulaText(props.node.value) : ''
   const type = props.field.creates ?? checkFormula(given, details.state.readable).type

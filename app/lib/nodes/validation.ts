@@ -58,12 +58,11 @@ export function formulaProblem(text: string, variables: Variables, rule: Formula
 
 const nameSchema = z.string().regex(/^[a-z_]\w*$/i, 'Use letters, digits and _, and don\'t start with a digit')
 
-function variableSchema(variables: Variables, { creates: type, takesParameters }: NodeField) {
+function variableSchema(variables: Variables, { creates: type }: NodeField) {
   return z.string().superRefine((id, context) => {
     const report = (message: string) => context.addIssue({ code: 'custom', message })
     const variable = variables.find(other => other.id === id)
-    if (!variable) return report(`This variable was deleted${takesParameters ? ', or belongs to another function' : ''}`)
-    if (variable.isParameter && !takesParameters) return report(`$${variable.name} is a parameter, which only Set variable can change`)
+    if (!variable) return report('This variable was deleted, or belongs to another function')
     if (!nameSchema.safeParse(variable.name).success) return report(`Rename $${variable.name}, so formulas can use it`)
     if (type && variable.type !== type) report(`This needs a variable that holds ${TYPE_NAMES[type]}, but $${variable.name} holds ${TYPE_NAMES[variable.type]}`)
   })
