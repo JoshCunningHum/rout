@@ -332,6 +332,14 @@ export class LineError extends EvaluateError {
   }
 }
 
+// Without a span, it can be anywhere in the line.
+export function lineError(message: string, index: number, line: string, span?: Span): LineError {
+  const last = line.trimEnd().length
+  if (!span) return new LineError(message, { line: index, start: line.length - line.trimStart().length, end: last })
+  // Something missing at the end has no text of its own, so the last letter shows it.
+  return new LineError(message, { line: index, ...(span.end > span.start ? { start: span.start, end: span.end } : { start: last - 1, end: last }) })
+}
+
 export function startsOf(variables: readonly Variable[]): (variable: Variable) => Result {
   const byId = new Map(variables.map(variable => [variable.id, variable]))
   const known = new Map<string, Result>()
@@ -371,13 +379,9 @@ export function startsOf(variables: readonly Variable[]): (variable: Variable) =
       } catch (error) {
         // A circle is about the line where it began.
         if (error instanceof CircleError && path.length > 1) throw error
-        // What only shows when it's worked out can be anywhere in it.
-        if (error instanceof EvaluateError) throw new LineError(error.message, { line: index, start: line.length - line.trimStart().length, end: line.trimEnd().length })
-        if (!(error instanceof FormulaError)) throw error
-        // Something missing at the end has no text of its own, so the last letter shows it.
-        const { start, end } = error.span
-        const last = line.trimEnd().length
-        throw new LineError(error.message, { line: index, ...(end > start ? { start, end } : { start: last - 1, end: last }) })
+        if (error instanceof EvaluateError) throw lineError(error.message, index, line)
+        if (error instanceof FormulaError) throw lineError(error.message, index, line, error.span)
+        throw error
       }
     }
     return [...entries]

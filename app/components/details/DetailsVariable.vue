@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { setPath } from '~/lib/editor/paths'
 import { fromOrigin, toOrigin } from '~/lib/nodes/coordinates'
+import type { LineError } from '~/lib/formula/evaluate'
 import { itemsText, readItems } from '~/lib/nodes/list-items'
 import { emptyValue, VALUE_TYPES } from '~/lib/nodes/variables'
 import { startProblem, variableProblems } from '~/lib/nodes/validation'
@@ -59,7 +60,7 @@ function setPicked(picked: Picked) {
 }
 
 // The lines of a list with a mistake in them stay in the field, and the list keeps what it had.
-const wrongLines = ref<{ text: string, problem: string } | null>(null)
+const wrongLines = shallowRef<{ text: string, problem: LineError } | null>(null)
 const lines = computed(() => wrongLines.value?.text ?? (Array.isArray(props.variable.initial) ? itemsText(props.variable.initial) : ''))
 watch(() => props.variable.initial, () => wrongLines.value = null)
 
@@ -198,6 +199,8 @@ const mistake = computed(() => startProblem(props.variable, known.value)?.mistak
       multiline
       code
       numbered
+      colored
+      :mistake="wrongLines?.problem.mistake"
       :placeholder="`One item per line:\ntrue\n5\n'text'`"
       aria-label="Starts as"
       :aria-invalid="!!wrongLines"
@@ -217,11 +220,11 @@ const mistake = computed(() => startProblem(props.variable, known.value)?.mistak
       @edit="change({ initial: { kind: 'draft', text: $event } }, true)"
     />
     <p
-      v-if="wrongLines?.problem ?? problems.initial"
+      v-if="wrongLines?.problem.message ?? problems.initial"
       class="px-2.5 text-[13px]/4.5 text-error"
       role="status"
     >
-      {{ wrongLines?.problem ?? problems.initial }}
+      {{ wrongLines?.problem.message ?? problems.initial }}
     </p>
   </div>
 </template>
