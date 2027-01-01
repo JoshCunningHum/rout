@@ -32,6 +32,8 @@ const formula = computed(() => formulaText(value.value as Value | undefined))
 
 // For the formula fields, which show their own mistakes.
 const rule = computed(() => fieldRule(props.node, props.field, details.state.variables))
+// A variable that is set can hold one of these too.
+const picks = computed(() => rule.value?.type === 'position' || rule.value?.type === 'region' ? rule.value.type : undefined)
 const problem = computed(() => {
   if (props.field.input === 'function' && !calledId.value) return 'This function was deleted, or can\'t be called from here'
   if (props.field.input === 'node' && targetId.value && !target.value) return 'It\'s on the other side of a function\'s border'
@@ -270,17 +272,17 @@ function setTarget(id: unknown) {
       @edit="setFormula"
     />
     <UFieldGroup
-      v-else-if="field.input === 'position' || field.input === 'region'"
+      v-else-if="picks"
       class="w-full"
     >
       <DetailsFormula
         :rule="rule!"
         :value="formula"
-        :placeholder="field.input === 'position' ? '[100, 200]' : '[0, 0, 400, 300]'"
+        :placeholder="picks === 'position' ? '[100, 200]' : '[0, 0, 400, 300]'"
         @edit="setFormula"
       />
       <InputsCoordinateButtons
-        :kind="field.input"
+        :kind="picks"
         :current="readRegion(formula)"
         @pick="setPicked"
       />
