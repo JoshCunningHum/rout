@@ -1,6 +1,6 @@
 import type { NodeCategory } from '~/constants/nodes'
 import type { FormulaType } from '~/lib/formula/functions'
-import type { CanvasNode, FunctionNode, FunctionPoint, KeyModifier, MouseButton, NodeKind, NodeOf, Value, ValueType, Variable } from '~/types/space'
+import type { CanvasNode, DetectImageNode, DetectTextNode, FunctionNode, FunctionPoint, KeyModifier, MouseButton, NodeKind, NodeOf, Value, ValueType, Variable } from '~/types/space'
 import { newSchedule, scheduleText, WEEKDAYS } from './schedule'
 import { conditionLabel, conditionSummary, draft, emptyCondition, screenText, valueText, windowText } from './values'
 import { literalText } from './variables'
@@ -53,7 +53,7 @@ export interface NodeField {
     | 'parameters'
     // What a recording kept.
     | 'mousePath' | 'timings'
-    // Opens the dialog of a detection node.
+    // The images or texts to look for, and the dialog to set them up in.
     | 'detectionSetup'
   // For numbers.
   min?: number
@@ -122,6 +122,8 @@ export interface NodeDefinition<Node extends CanvasNode = CanvasNode> {
   // The same in parts, for nodes that say where something is. The canvas shows those places as icons.
   parts?: (node: Node) => SummaryPart[]
   fields: NodeField[]
+  // The ones of each item in a list, with the name of that item. `detectionSetup` shows them.
+  itemFields?: (node: Node) => { name: string, field: NodeField }[]
 }
 
 const IN = (): NodeOutput[] => [{ id: 'in', label: 'In' }]
@@ -130,10 +132,26 @@ const outOrFailed = (): NodeOutput[] => [
   { id: 'out', label: 'Done', tone: 'success' },
   { id: 'failed', label: 'Failed', tone: 'failure' }
 ]
-const foundOrNot = (): NodeOutput[] => [
-  { id: 'found', label: 'Found', tone: 'success' },
-  { id: 'notFound', label: 'Not found', tone: 'failure' }
-]
+const NOT_FOUND: NodeOutput = { id: 'notFound', label: 'Not found', tone: 'failure' }
+const foundOrNot = (): NodeOutput[] => [{ id: 'found', label: 'Found', tone: 'success' }, NOT_FOUND]
+
+// What each image or text of a detection node is called.
+export function soughtNames(node: DetectImageNode | DetectTextNode): string[] {
+  return node.kind === 'detectImage'
+    ? node.images.map(({ label }, index) => label || `Image ${index + 1}`)
+    : node.texts.map(({ label, text }) => label || valueText(text) || 'Any text')
+}
+
+// One for each, in the order they are looked for.
+function foundOutputs(node: DetectImageNode | DetectTextNode): NodeOutput[] {
+  const items = node.kind === 'detectImage' ? node.images : node.texts
+  const names = items.length === 1 ? ['Found'] : soughtNames(node)
+  return [...items.map(({ id }, index): NodeOutput => ({ id, label: names[index]!, tone: 'success' })), NOT_FOUND]
+}
+
+// The same field for each item in a list.
+const forEach = (items: { label?: string }[], list: string, word: string, field: NodeField) =>
+  items.map(({ label }, index) => ({ name: label || `${word} ${index + 1}`, field: { ...field, path: `${list}.${index}.${field.path}` } }))
 
 // In the order they have on the border.
 const pointsOf = (node: FunctionNode | undefined, direction: FunctionPoint['direction']): NodeOutput[] =>
@@ -387,11 +405,13 @@ export const NODES: { [Kind in NodeKind]: NodeDefinition<NodeOf<Kind>> } = {
     icon: 'i-lucide-image',
     category: 'detection',
     keywords: 'detect screen search',
-    defaults: () => ({ tolerance: draft('10'), waitTimeoutMS: 0 }),
+    // Long enough for what an earlier step changes on the screen.
+    defaults: () => ({ images: [{ id: 'found', tolerance: draft('10') }], waitTimeoutMS: 100 }),
     inputs: IN,
-    outputs: foundOrNot,
+    outputs: foundOutputs,
     summary: node => prefixed('in', node.region),
-    fields: [setupField, regionField, toleranceField, timeoutField, savePositionField]
+    fields: [setupField, regionField, timeoutField, savePositionField],
+    itemFields: node => forEach(node.images, 'images', 'Image', toleranceField)
   },
   detectPixel: {
     label: 'Find pixel',
@@ -415,19 +435,20 @@ export const NODES: { [Kind in NodeKind]: NodeDefinition<NodeOf<Kind>> } = {
     icon: 'i-lucide-scan-text',
     category: 'detection',
     keywords: 'detect ocr read screen',
-    defaults: () => ({ matchCase: false, waitTimeoutMS: 0 }),
+    defaults: () => ({ texts: [{ id: 'found' }], matchCase: false, waitTimeoutMS: 0 }),
     inputs: IN,
-    outputs: foundOrNot,
-    summary: node => joined(valueText(node.text), prefixed('in', node.region)),
+    outputs: foundOutputs,
+    // The outputs say what several texts are.
+    summary: node => joined(node.texts.length === 1 ? valueText(node.texts[0]!.text) : '', prefixed('in', node.region)),
     fields: [
       setupField,
-      { path: 'text', label: 'Text to find (regex)', input: 'regex', optional: true },
       { path: 'matchCase', label: 'Match case', input: 'switch' },
       regionField,
       timeoutField,
       { path: 'saveTextTo', label: 'Save text to', input: 'variable', creates: 'text', optional: true },
       savePositionField
-    ]
+    ],
+    itemFields: node => forEach(node.texts, 'texts', 'Text', { path: 'text', label: 'Text to find (regex)', input: 'regex', optional: true })
   },
 
   wait: {
@@ -798,6 +819,13 @@ export const NODE_KINDS = Object.keys(NODES) as NodeKind[]
 // The entry for a node or kind, typed for any node.
 export function definitionOf(kind: NodeKind): NodeDefinition {
   return NODES[kind] as unknown as NodeDefinition
+}
+
+// Also those of the items in a list. With several of them, the label says whose it is.
+export function allFields(node: Pick<CanvasNode, 'kind'>): NodeField[] {
+  const { fields, itemFields } = definitionOf(node.kind)
+  const items = itemFields?.(node as CanvasNode) ?? []
+  return [...fields, ...items.map(({ name, field }) => items.length > 1 ? { ...field, label: `${name}: ${field.label}` } : field)]
 }
 
 // On the canvas and in the log. A call has the color of its function.

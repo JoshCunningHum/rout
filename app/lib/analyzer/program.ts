@@ -3,7 +3,7 @@ import { getPath, setPath } from '~/lib/editor/paths'
 import type { TriggerNode } from '~/lib/editor/triggers'
 import { workedOut } from '~/lib/formula/evaluate'
 import { converted, newGroup } from '~/lib/nodes/conditions'
-import { definitionOf, nodeTitle } from '~/lib/nodes/registry'
+import { allFields, nodeTitle } from '~/lib/nodes/registry'
 import { fieldRule } from '~/lib/nodes/validation'
 import { formulaText } from '~/lib/nodes/values'
 import type { CanvasNode, Condition, FunctionNode, IfNode, SpaceGraph, SpaceOverrides, SwitchNode, Value, Variable, WindowMatch, WorkedVariable } from '~/types/space'
@@ -83,7 +83,7 @@ const FORMULAS = ['formula', 'numberFormula', 'position', 'region', 'color', 'pr
 // The node with its formulas as trees. The ones that aren't used, such as the count of a loop that runs
 // forever, are left out.
 function withTrees<Node extends CanvasNode>(node: Node, variables: Variable[]): Node {
-  const fields = definitionOf(node.kind).fields.filter(({ input }) => FORMULAS.includes(input))
+  const fields = allFields(node).filter(({ input }) => FORMULAS.includes(input))
   const used = (field: typeof fields[number]) => field.when?.(node) ?? true
   let result = node
   for (const field of fields.toSorted((a, b) => Number(used(a)) - Number(used(b)))) {

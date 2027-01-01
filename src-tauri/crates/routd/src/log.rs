@@ -436,7 +436,7 @@ mod tests {
             let taken = Taken {
                 picture: detect::Picture::new(2, 2, vec![9; 16]).unwrap(),
                 area: None,
-                target: None,
+                targets: Vec::new(),
                 at: None,
                 from: None,
             };
@@ -468,7 +468,7 @@ mod tests {
             let taken = Taken {
                 picture: detect::Picture::new(2, 2, vec![color; 16]).unwrap(),
                 area: None,
-                target: None,
+                targets: Vec::new(),
                 at: Some((1, 1)),
                 from: None,
             };

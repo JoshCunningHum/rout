@@ -37,15 +37,19 @@ pub struct Search {
 
 #[derive(Debug, PartialEq)]
 pub enum Goal {
-    Image {
-        file: PathBuf,
-        tolerance: f64,
-        closest: bool,
-    },
+    /// The first of these that is there.
+    Image { images: Vec<Wanted>, closest: bool },
+    /// The first of these that is there. An empty one is any text.
     Text {
-        pattern: Option<String>,
+        patterns: Vec<String>,
         match_case: bool,
     },
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Wanted {
+    pub file: PathBuf,
+    pub tolerance: f64,
 }
 
 #[derive(Debug, PartialEq)]
@@ -63,11 +67,12 @@ pub enum Origin {
     Picture,
 }
 
-/// Names and values, each to be used once.
+/// Names and values, each to be used once, except for those that can be there again.
 struct Options(Vec<(String, Option<String>)>);
 
 impl Options {
     const FLAGS: [&str; 2] = ["--closest", "--match-case"];
+    const AGAIN: [&str; 3] = ["--image", "--tolerance", "--text"];
 
     fn new(arguments: &[String]) -> Result<Self> {
         let mut options: Vec<(String, Option<String>)> = Vec::new();
@@ -76,7 +81,9 @@ impl Options {
             if !name.starts_with("--") {
                 return Err(format!("{name} isn't an option"));
             }
-            if options.iter().any(|(other, _)| other == name) {
+            if !Self::AGAIN.contains(&name.as_str())
+                && options.iter().any(|(other, _)| other == name)
+            {
                 return Err(format!("{name} is there twice"));
             }
             let value = if Self::FLAGS.contains(&name.as_str()) {
@@ -92,6 +99,10 @@ impl Options {
     fn take(&mut self, name: &str) -> Option<String> {
         let index = self.0.iter().position(|(other, _)| other == name)?;
         self.0.remove(index).1
+    }
+
+    fn take_all(&mut self, name: &str) -> Vec<String> {
+        std::iter::from_fn(|| self.take(name)).collect()
     }
 
     fn flag(&mut self, name: &str) -> bool {
@@ -138,19 +149,14 @@ pub fn parse(arguments: &[String]) -> Result<Command> {
             return Ok(Command::Quit);
         }
         "find-image" => Goal::Image {
-            file: options.take("--image").ok_or("--image is missing")?.into(),
-            tolerance: match options.take("--tolerance") {
-                Some(value) => value
-                    .parse()
-                    .ok()
-                    .filter(|number| (0.0..=100.0).contains(number))
-                    .ok_or(format!("The tolerance {value} isn't from 0 to 100"))?,
-                None => 10.0,
-            },
+            images: wanted(options.take_all("--image"), options.take_all("--tolerance"))?,
             closest: options.flag("--closest"),
         },
         "read-text" => Goal::Text {
-            pattern: options.take("--text").filter(|pattern| !pattern.is_empty()),
+            patterns: match options.take_all("--text") {
+                none if none.is_empty() => vec![String::new()],
+                patterns => patterns,
+            },
             match_case: options.flag("--match-case"),
         },
         _ => return Err(format!("There is no command {name}")),
@@ -188,6 +194,34 @@ pub fn parse(arguments: &[String]) -> Result<Command> {
         return Err("--in and a region from picture belong together".to_string());
     }
     Ok(Command::Search(search))
+}
+
+/// Each image with the tolerance that has the same place.
+fn wanted(files: Vec<String>, tolerances: Vec<String>) -> Result<Vec<Wanted>> {
+    if files.is_empty() {
+        return Err("--image is missing".to_string());
+    }
+    if !tolerances.is_empty() && tolerances.len() != files.len() {
+        return Err("Every --image needs its own --tolerance, or none of them".to_string());
+    }
+    let mut tolerances = tolerances.into_iter();
+    files
+        .into_iter()
+        .map(|file| {
+            let tolerance = match tolerances.next() {
+                Some(value) => value
+                    .parse()
+                    .ok()
+                    .filter(|number| (0.0..=100.0).contains(number))
+                    .ok_or(format!("The tolerance {value} isn't from 0 to 100"))?,
+                None => 10.0,
+            };
+            Ok(Wanted {
+                file: file.into(),
+                tolerance,
+            })
+        })
+        .collect()
 }
 
 /// The name of a screen can have a colon in it, so the numbers are after the last one.
@@ -250,8 +284,10 @@ mod tests {
             search,
             Search {
                 goal: Goal::Image {
-                    file: "base.png".into(),
-                    tolerance: 12.5,
+                    images: vec![Wanted {
+                        file: "base.png".into(),
+                        tolerance: 12.5
+                    }],
                     closest: false
                 },
                 region: Some(Region {
@@ -311,7 +347,8 @@ mod tests {
             "dance",
             "find-image",
             "find-image --image",
-            "find-image --image a --image b",
+            "find-image --image a --image b --tolerance 5",
+            "find-image --image a --closest --closest",
             "find-image --image a --tolerance 101",
             "find-image --image a --tolerance NaN",
             "find-image --image a --match-case",

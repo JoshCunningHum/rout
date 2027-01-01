@@ -35,18 +35,24 @@ pub struct Region {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestImage {
+    screenshot_id: String,
+    target: PickBox,
+    tolerance: f64,
+}
+
+#[derive(Deserialize)]
 #[serde(tag = "kind", rename_all_fields = "camelCase")]
 pub enum Test {
     #[serde(rename = "detectImage")]
     Image {
-        screenshot_id: String,
-        target: PickBox,
-        tolerance: f64,
+        images: Vec<TestImage>,
         region: Option<Region>,
     },
     #[serde(rename = "detectText")]
     Text {
-        pattern: String,
+        patterns: Vec<String>,
         match_case: bool,
         region: Option<Region>,
     },
@@ -63,27 +69,30 @@ pub struct Answer {
 #[tauri::command]
 pub async fn test_detection(app: AppHandle, window: WebviewWindow, test: Test) -> Result<Answer> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut target = None;
+        // The files stay until this is done.
+        let mut targets = Vec::new();
         let mut arguments: Vec<OsString>;
         let region = match test {
-            Test::Image {
-                screenshot_id,
-                target: area,
-                tolerance,
-                region,
-            } => {
-                let file = target.insert(Cut::new(&file_of(&app, &screenshot_id)?, area)?);
-                arguments = vec!["find-image".into(), "--image".into(), (&file.0).into()];
-                arguments.extend(["--tolerance".into(), tolerance.to_string().into()]);
-                arguments.push("--closest".into());
+            Test::Image { images, region } => {
+                arguments = vec!["find-image".into(), "--closest".into()];
+                for (index, image) in images.into_iter().enumerate() {
+                    let screenshot = file_of(&app, &image.screenshot_id)?;
+                    let file = Cut::new(&screenshot, image.target, index)?;
+                    arguments.extend(["--image".into(), (&file.0).into()]);
+                    arguments.extend(["--tolerance".into(), image.tolerance.to_string().into()]);
+                    targets.push(file);
+                }
                 region
             }
             Test::Text {
-                pattern,
+                patterns,
                 match_case,
                 region,
             } => {
-                arguments = vec!["read-text".into(), "--text".into(), pattern.into()];
+                arguments = vec!["read-text".into()];
+                for pattern in patterns {
+                    arguments.extend(["--text".into(), pattern.into()]);
+                }
                 if match_case {
                     arguments.push("--match-case".into());
                 }
@@ -139,10 +148,11 @@ fn region_text(place: &str, area: PickBox) -> String {
 struct Cut(PathBuf);
 
 impl Cut {
-    fn new(screenshot: &Path, area: PickBox) -> Result<Self> {
+    /// Several can come from the same screenshot, so each has a number.
+    fn new(screenshot: &Path, area: PickBox, number: usize) -> Result<Self> {
         let part = cut(screenshot, area)?;
         // Next to the screenshot, since other users can often read the folder for temporary files.
-        let cut = Self(screenshot.with_extension("target.png"));
+        let cut = Self(screenshot.with_extension(format!("target-{number}.png")));
         part.save(&cut.0).map_err(text)?;
         Ok(cut)
     }
@@ -261,7 +271,7 @@ mod tests {
             bottom,
         };
 
-        let cut = Cut::new(&file, area(5, 2, 8, 6)).unwrap();
+        let cut = Cut::new(&file, area(5, 2, 8, 6), 0).unwrap();
         let part = image::open(&cut.0).unwrap().into_rgba8();
         assert_eq!(part.dimensions(), (3, 4));
         assert_eq!(part.get_pixel(0, 0).0, [5, 2, 0, 255]);
@@ -270,7 +280,7 @@ mod tests {
         assert!(!place.exists());
 
         for wrong in [area(5, 2, 5, 6), area(15, 2, 25, 6), area(-2, 2, 5, 6)] {
-            assert!(Cut::new(&file, wrong).is_err());
+            assert!(Cut::new(&file, wrong, 0).is_err());
         }
         fs::remove_dir_all(&folder).unwrap();
     }

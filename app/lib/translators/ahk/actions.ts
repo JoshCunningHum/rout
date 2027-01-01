@@ -1,8 +1,9 @@
 import type { ScriptSettings } from '~/constants/script-settings'
 import type { Action } from '~/lib/analyzer/program'
 import { splitKeys } from '~/lib/keys'
+import { soughtNames } from '~/lib/nodes/registry'
 import { formulaText } from '~/lib/nodes/values'
-import type { NodeKind, NodeOf, Value, Variable } from '~/types/space'
+import type { ImageToFind, NodeKind, NodeOf, Value, Variable } from '~/types/space'
 import type { ScriptPicture } from '../translator'
 import { buttonOf, heldKeys, hotkeyOf, modifierNames, mouseHotkeyOf, scheduleCode } from './keys'
 import { quoted } from './text'
@@ -18,7 +19,7 @@ export interface ActionContext {
   to: (output: string) => string
   // The variable itself and how it's reached, such as `this.v_health`.
   variable: (id: string) => { variable: Variable, name: string }
-  addPicture: (node: NodeOf<'detectImage'>) => ScriptPicture
+  addPicture: (image: ImageToFind) => ScriptPicture
   // How a recorded path is reached, such as `this.p1`.
   addPath: (pathId: string) => string
   // The same for the code of a script node, such as `this.c1`.
@@ -51,13 +52,20 @@ function save(id: string | undefined, code: string, { variable, saved }: ActionC
   return id ? [`  ${variable(id).name} := ${code}`, ...saved(id)] : []
 }
 
-const found = (search: string, saves: string[], { to }: ActionContext) => [
+// `outputs` has one for each thing it looked for.
+const found = (search: string, saves: string[], { to }: ActionContext, outputs = ['found']) => [
   `found := ${search}`,
   'if !found',
   `  return ${to('notFound')}`,
   ...saves.map(line => line.trim()),
-  `return ${to('found')}`
+  new Set(outputs.map(to)).size === 1 ? `return ${to(outputs[0]!)}` : `return [${outputs.map(to).join(', ')}][found.which]`
 ]
+
+// The log says which of several it found.
+const namesCode = (node: NodeOf<'detectImage' | 'detectText'>) => {
+  const names = soughtNames(node)
+  return names.length > 1 ? `, ${listCode(names)}` : ''
+}
 
 // What can fail, such as `RoutWindow.Focus`. Without anything connected to that, the mistake ends the flow.
 function attempt(tool: string, name: string, args: string[], { to, variable, saved }: ActionContext, saveTo?: string) {
@@ -208,17 +216,18 @@ export const ACTIONS: { [Kind in Action['kind']]?: Lines<Kind> } = {
   detectImage(node, context) {
     const { write, addPicture } = context
     const region = node.region ? write.value(node.region, 'region') : '""'
-    const search = `RoutTool.FindImage(flow, ${quoted(addPicture(node).file)}, ${region}, ${write.value(node.tolerance, 'number')}, ${node.waitTimeoutMS})`
-    return found(search, save(node.savePositionTo, 'found.at', context), context)
+    const images = node.images.map(image => `{ file: ${quoted(addPicture(image).file)}, tolerance: ${write.value(image.tolerance, 'number')} }`)
+    const search = `RoutTool.FindImage(flow, [${images.join(', ')}], ${region}, ${node.waitTimeoutMS}${namesCode(node)})`
+    return found(search, save(node.savePositionTo, 'found.at', context), context, node.images.map(({ id }) => id))
   },
 
   detectText(node, context) {
     const { write } = context
     const region = node.region ? write.value(node.region, 'region') : '""'
-    // A pattern as it was typed, not a formula.
-    const pattern = quoted(formulaText(node.text))
-    const search = `RoutTool.ReadText(flow, ${pattern}, ${node.matchCase}, ${region}, ${node.waitTimeoutMS})`
-    return found(search, [...save(node.saveTextTo, 'found.text', context), ...save(node.savePositionTo, 'found.at', context)], context)
+    // Patterns as they were typed, not formulas.
+    const patterns = listCode(node.texts.map(({ text }) => formulaText(text)))
+    const search = `RoutTool.ReadText(flow, ${patterns}, ${node.matchCase}, ${region}, ${node.waitTimeoutMS}${namesCode(node)})`
+    return found(search, [...save(node.saveTextTo, 'found.text', context), ...save(node.savePositionTo, 'found.at', context)], context, node.texts.map(({ id }) => id))
   }
 }
 

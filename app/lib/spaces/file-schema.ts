@@ -70,6 +70,8 @@ const condition: z.ZodType<Condition> = z.lazy(() => z.discriminatedUnion('kind'
 const variable: z.ZodType<Variable> = z.object({ id, name: text, type: valueType, initial: z.union([literal, lines]), values: z.array(valueType).optional() })
   .refine(({ type, initial }) => LITERALS[type].safeParse(initial).success, 'A variable starts with a value of another type')
 
+const hasOwnIds = (items: { id: string }[]) => new Set(items.map(item => item.id)).size === items.length
+
 // Nodes
 
 const base = {
@@ -83,6 +85,7 @@ const trigger = { ...base, waitTimeoutMS: number }
 const modifiers = z.array(z.enum(['ctrl', 'alt', 'shift', 'win']))
 const button = z.enum(['left', 'right', 'middle', '4', '5'])
 const moving = { motion: z.enum(['jump', 'glide', 'path']), pathId: reference.optional(), pathFromCursor: z.boolean().optional() }
+const sought = { id, label: text.optional() }
 const setup = { screenshotId: reference.optional(), target: box.optional() }
 const placed = { pictures: z.object({ at: reference.optional(), from: reference.optional(), to: reference.optional() }).optional() }
 const transfer = { ...base, from: value, to: value, overwrite: z.boolean() }
@@ -115,14 +118,20 @@ const NODE_FIELDS: { [Kind in NodeKind]: Omit<Fields<NodeOf<Kind>>, 'kind'> } = 
     timings: z.array(z.object({ holdMs: number.optional(), gapMs: number.optional() })).optional()
   },
   typeText: { ...base, text: value, gapMs: value.optional(), method: z.enum(['type', 'paste']) },
-  detectImage: { ...base, ...setup, waitTimeoutMS: number, savePositionTo: reference.optional(), region: value.optional(), tolerance: value },
+  detectImage: {
+    ...base,
+    images: z.array(z.object({ ...sought, ...setup, tolerance: value })).min(1).refine(hasOwnIds, 'Two images have the same id'),
+    waitTimeoutMS: number,
+    savePositionTo: reference.optional(),
+    region: value.optional()
+  },
   detectPixel: { ...base, ...placed, waitTimeoutMS: number, savePositionTo: reference.optional(), at: value, color: value, tolerance: value },
   detectText: {
     ...base,
     ...setup,
     waitTimeoutMS: number,
     savePositionTo: reference.optional(),
-    text: value.optional(),
+    texts: z.array(z.object({ ...sought, text: value.optional() })).min(1).refine(hasOwnIds, 'Two texts have the same id'),
     region: value.optional(),
     matchCase: z.boolean(),
     saveTextTo: reference.optional()
@@ -176,8 +185,6 @@ const node = z.looseObject({ kind: text }).transform((input, context): CanvasNod
 
 const edge = z.object({ id, source: id, sourceHandle: id, target: id, targetHandle: id, stacked: z.boolean().optional() })
 
-const hasOwnIds = (items: { id: string }[]) => new Set(items.map(item => item.id)).size === items.length
-
 // Without what points at something that isn't there. A box in itself would never end, so that isn't kept either.
 function withoutLoose(graph: SpaceGraph): SpaceGraph {
   const nodes = new Map(graph.nodes.map(node => [node.id, node]))
@@ -213,7 +220,9 @@ const graph = z.object({
   overrides: z.object({
     unexpectedWindow: z.object({ mode: z.enum(['allow', 'deny']), titles: z.array(textMatch) }).optional(),
     clickRegion: value.optional(),
-    leaveOutLog: z.literal(true).optional()
+    leaveOutLog: z.literal(true).optional(),
+    clearLog: z.literal(true).optional(),
+    overlay: z.enum(['topLeft', 'top', 'topRight', 'bottomLeft', 'bottom', 'bottomRight']).optional()
   }).optional()
 } satisfies Fields<SpaceGraph>)
   .refine(graph => hasOwnIds([...graph.variables, ...graph.nodes.flatMap(node => node.kind === 'function' ? node.parameters ?? [] : [])]), 'Two variables have the same id')
@@ -223,7 +232,8 @@ const graph = z.object({
 
 const area = z.object({ left: z.int(), top: z.int(), width: z.int().min(1), height: z.int().min(1) })
 
-const picture = z.object({ id, png: z.base64(), source: text, name: text, ...area.shape })
+const corner = z.object({ x: number, y: number, from: text }).optional()
+const picture = z.object({ id, png: z.base64(), source: text, name: text, ...area.shape, corner })
 
 const path = z.object({
   id,
@@ -262,5 +272,5 @@ export type SpaceFile = z.infer<typeof fileSchema>
 export type FilePicture = SpaceFile['pictures'][number]
 
 // The picture as the screenshot that a node is set up on. The windows on it stay out of files.
-export const screenshotOf = ({ id, name, source, left, top, width, height }: FilePicture): Screenshot =>
-  ({ id, source, shot: { name, left, top, width, height, windows: [] } })
+export const screenshotOf = ({ id, name, source, left, top, width, height, corner }: FilePicture): Screenshot =>
+  ({ id, source, shot: { name, left, top, width, height, windows: [], ...(corner && { corner }) } })

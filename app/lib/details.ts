@@ -3,7 +3,7 @@ import { isBox } from '~/lib/editor/groups'
 import { setPath } from '~/lib/editor/paths'
 import { allParameters, callable, functionAround, functionOf, parametersAround, parametersOf, scopeOf } from '~/lib/editor/functions'
 import { converted } from '~/lib/nodes/conditions'
-import { isDetection, type Screenshot } from '~/lib/nodes/detection'
+import { isDetection, setupsOf, type Screenshot } from '~/lib/nodes/detection'
 import { nodeInputs, nodeTitle } from '~/lib/nodes/registry'
 import { pathText } from '~/lib/recording/paths'
 import { emptyValue, newVariable, type ReadVariable } from '~/lib/nodes/variables'
@@ -31,7 +31,7 @@ export interface DetailsState {
   // The functions a call can use. Only filled in for one.
   functions: { id: string, label: string }[]
   // What detection is set up on.
-  screenshot?: Screenshot
+  screenshots: Screenshot[]
   // How long its recorded path is. The path itself can be too large to pass around.
   path?: string
 }
@@ -51,7 +51,8 @@ export type GraphEdit
     | { type: 'removePoint', id: string, pointId: string }
     // Makes a call use another function.
     | { type: 'setFunction', id: string, functionId: string }
-    | { type: 'addScreenshot', id: string, screenshot: Screenshot }
+    // For the image with this place in the list, or else for the first. Texts share one.
+    | { type: 'addScreenshot', id: string, screenshot: Screenshot, index?: number }
     // In a node that shows its positions, with the color there for one that looks for it.
     | { type: 'pickPosition', id: string, path: keyof PositionPictures, value: Value, color?: Value, screenshot?: Screenshot }
     // In these three, `id` can also be a parameter's. One is added to `functionId`.
@@ -92,7 +93,7 @@ export function detailsState(editor: SpaceEditor, nodeId: string | null, spaceId
       ? callable(node.parentId, editor.nodes).map(called => ({ id: called.id, label: nodeTitle(called) }))
       : [],
     path: pathOf(editor, node),
-    screenshot: node && isDetection(node) ? editor.screenshots.get(node.screenshotId ?? '') : undefined
+    screenshots: node && isDetection(node) ? [...new Set(setupsOf(node).flatMap(({ screenshotId }) => editor.screenshots.get(screenshotId ?? '') ?? []))] : []
   }
 }
 
@@ -141,7 +142,7 @@ export function applyEdit(editor: SpaceEditor, edit: GraphEdit) {
     case 'setFunction':
       return editor.setFunction(edit.id, edit.functionId)
     case 'addScreenshot':
-      return editor.addScreenshot(edit.id, edit.screenshot)
+      return editor.addScreenshot(edit.id, edit.screenshot, edit.index)
     case 'pickPosition':
       return editor.pickPosition(edit.id, edit.path, edit.value, edit)
     case 'addVariable':

@@ -37,9 +37,11 @@ routd values SPACE Say what the variables of a running space have, as JSON
 routd find-image   Find a picture on the screen
   --image FILE       What to find
   --tolerance N      How different it may be, from 0 (exact) to 100. 10 when missing
+                     Both can be there again, for other pictures to look for at the same time
   --closest          Also say where the closest one is when it isn't found
 routd read-text    Read text on the screen
-  --text PATTERN     What to find, as a regular expression. Any text when missing
+  --text PATTERN     What to find, as a regular expression. Any text when missing or empty
+                     Can be there again, for other texts to look for at the same time
   --match-case       Uppercase and lowercase are different
 
 find-image and read-text also take:

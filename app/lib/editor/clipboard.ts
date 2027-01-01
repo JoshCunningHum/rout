@@ -1,4 +1,5 @@
 import { definitionOf, NODES } from '~/lib/nodes/registry'
+import { upgradeNode } from '~/lib/spaces/upgrade'
 import type { CanvasNode, GraphEdge } from '~/types/space'
 import { getPath, setPath } from './paths'
 
@@ -84,7 +85,7 @@ export function fragmentFromText(text: string): Fragment | null {
       typeof node?.id === 'string'
       && Object.hasOwn(NODES, node.kind)
       && Number.isFinite(node.position?.x)
-      && Number.isFinite(node.position?.y))
+      && Number.isFinite(node.position?.y)).map(upgradeNode)
     const ids = new Set(nodes.map(node => node.id))
     const edges = (data.edges as GraphEdge[]).filter(edge => ids.has(edge?.source) && ids.has(edge?.target))
     return nodes.length ? { nodes, edges } : null

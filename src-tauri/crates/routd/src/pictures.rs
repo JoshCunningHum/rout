@@ -47,6 +47,9 @@ pub struct Marks {
     /// How close it is, when it isn't close enough.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub closest: Option<f64>,
+    /// Which of several it is, counted from 0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub which: Option<usize>,
     /// Where the mouse did something, and where it came from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at: Option<Point>,
@@ -60,7 +63,7 @@ pub struct Taken {
     /// What was found.
     pub area: Option<Area>,
     /// What to look for again, to say where the closest one is.
-    pub target: Option<Picture>,
+    pub targets: Vec<Picture>,
     pub at: Option<Point>,
     pub from: Option<Point>,
 }
@@ -164,7 +167,7 @@ fn marks_of(taken: &Taken) -> Marks {
     let Taken {
         picture,
         area,
-        target,
+        targets,
         at,
         from,
     } = taken;
@@ -176,11 +179,14 @@ fn marks_of(taken: &Taken) -> Marks {
         from: *from,
         ..Marks::default()
     };
-    if let Some(target) = target
-        && target.width() <= picture.width()
-        && target.height() <= picture.height()
-        && let Some(best) = image::find(picture, target, 100.0)
-    {
+    let closest = targets
+        .iter()
+        .enumerate()
+        .filter_map(|(index, target)| Some((index, target, image::find(picture, target, 100.0)?)))
+        // The first of those that are as close.
+        .reduce(|a, b| if b.2.score > a.2.score { b } else { a });
+    if let Some((index, target, best)) = closest {
+        marks.which = (targets.len() > 1).then_some(index);
         marks.found = Some([best.left, best.top, target.width(), target.height()]);
         // Rounded down, like the score of an answer.
         marks.closest = Some((best.score * 10.0).floor() / 10.0);
@@ -293,7 +299,7 @@ impl Pictures {
                         let taken = Taken {
                             picture,
                             area: None,
-                            target: None,
+                            targets: Vec::new(),
                             at: Some(inside(work.at)),
                             from: work.from.map(inside),
                         };
@@ -398,7 +404,7 @@ mod tests {
         Taken {
             picture,
             area: None,
-            target: None,
+            targets: Vec::new(),
             at: None,
             from: None,
         }
@@ -442,11 +448,14 @@ mod tests {
             .flat_map(|at| [if (at / 8 + at % 8) % 2 == 0 { 240 } else { 40 }; 4])
             .collect();
         let missed = Taken {
-            target: Picture::new(8, 8, target),
+            targets: vec![
+                Picture::new(8, 8, vec![255; 256]).unwrap(),
+                Picture::new(8, 8, target).unwrap(),
+            ],
             ..taken(Picture::new(64, 48, pixels).unwrap())
         };
         let marks = marks_of(&missed);
-        assert_eq!(marks.found, Some([20, 10, 8, 8]));
+        assert_eq!((marks.found, marks.which), (Some([20, 10, 8, 8]), Some(1)));
         assert!(
             marks
                 .closest

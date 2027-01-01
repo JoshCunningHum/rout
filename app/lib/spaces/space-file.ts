@@ -1,12 +1,13 @@
 import { GRAPH_VERSION } from '~/constants/nodes'
-import { isDetection, type Screenshot } from '~/lib/nodes/detection'
+import { isDetection, setupsOf, withSetups, type Screenshot } from '~/lib/nodes/detection'
 import { getPath } from '~/lib/editor/paths'
 import { withPlainCases } from '~/lib/nodes/conditions'
 import { picturesOf, withPictures } from '~/lib/nodes/pictures'
 import { formulaText } from '~/lib/nodes/values'
 import type { PickBox } from '~/lib/picker/geometry'
 import type { MousePath } from '~/lib/recording/paths'
-import type { CanvasNode, NodeKind, SpaceGraph, Value } from '~/types/space'
+import type { CanvasNode, NodeKind, ScreenshotSetup, SpaceGraph, Value } from '~/types/space'
+import { upgradeGraph } from './upgrade'
 import { FILE_FORMAT, FILE_VERSION, fileSchema, headSchema, type FilePicture, type SpaceFile } from './file-schema'
 
 // A space as one file, to import somewhere else. See docs/design/storage.md, Space files.
@@ -41,7 +42,9 @@ export async function toFile(space: SpaceToExport, cut: (screenshotId: string, t
         left: screenshot.shot.left + left,
         top: screenshot.shot.top + top,
         width,
-        height
+        height,
+        // Only pictures of apps have one, and those are there as a whole.
+        ...(screenshot.shot.corner && { corner: screenshot.shot.corner })
       })
     }
     return { id: pictures.get(key)!.id, width, height }
@@ -59,11 +62,13 @@ export async function toFile(space: SpaceToExport, cut: (screenshotId: string, t
       }
       return withPictures(node, (_, path) => ids.get(path))
     }
-    const { screenshotId, target, ...rest } = node
-    const screenshot = screenshotOf(screenshotId)
-    if (!screenshot || !target) return rest as CanvasNode
-    const { id, width, height } = await add(screenshot, target)
-    return { ...rest, screenshotId: id, target: { left: 0, top: 0, right: width, bottom: height } } as CanvasNode
+    const setups: ScreenshotSetup[] = []
+    for (const { screenshotId, target } of setupsOf(node)) {
+      const screenshot = target && screenshotOf(screenshotId)
+      const added = screenshot && await add(screenshot, target)
+      setups.push(added ? { screenshotId: added.id, target: { left: 0, top: 0, right: added.width, bottom: added.height } } : {})
+    }
+    return withSetups(node, setups)
   }
 
   const nodes: CanvasNode[] = []
@@ -76,6 +81,14 @@ export async function toFile(space: SpaceToExport, cut: (screenshotId: string, t
     pictures: [...pictures.values()],
     paths: space.paths.filter(({ id }) => usedPaths.has(id))
   }
+}
+
+// Before its nodes are checked, since an older file has them in another form. What isn't a graph stays, to be found there.
+function upgraded(data: unknown): unknown {
+  const { space } = data as { space: { graph: SpaceGraph } }
+  const { nodes } = space.graph
+  if (!Array.isArray(nodes) || !nodes.every(node => typeof node === 'object' && node !== null)) return data
+  return { ...data as object, space: { ...space, graph: upgradeGraph(space.graph) } }
 }
 
 export function readFile(content: string): SpaceFile {
@@ -91,7 +104,7 @@ export function readFile(content: string): SpaceFile {
   if (formatVersion > FILE_VERSION || space.graph.version > GRAPH_VERSION) {
     throw new Error('It was made with a newer version of rout. Update rout to import it')
   }
-  const file = fileSchema.safeParse(data)
+  const file = fileSchema.safeParse(upgraded(data))
   if (!file.success) {
     const { path, message } = file.error.issues[0]!
     throw new Error(`The file is damaged. ${path.join('.')}: ${message}`)
@@ -105,9 +118,10 @@ export function withNewIds({ space, pictures, paths }: SpaceFile) {
   const [pictureIds, pathIds] = [ids(pictures), ids(paths)]
   const nodes = space.graph.nodes.map((node): CanvasNode => {
     if (isDetection(node)) {
-      const { screenshotId, target, ...rest } = node
-      const id = pictureIds.get(screenshotId ?? '')
-      return (id && target ? { ...rest, screenshotId: id, target } : rest) as CanvasNode
+      return withSetups(node, setupsOf(node).map(({ screenshotId, target }) => {
+        const id = pictureIds.get(screenshotId ?? '')
+        return id && target ? { screenshotId: id, target } : {}
+      }))
     }
     node = withPictures(node, id => pictureIds.get(id))
     if (!('pathId' in node)) return node

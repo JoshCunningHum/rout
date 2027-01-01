@@ -5,6 +5,7 @@ import type { SpaceGraph } from '~/types/space'
 import type { SpaceFile } from './file-schema'
 import type { Folder, Library, SpaceInfo } from './library'
 import type { SpaceVersions } from './space-file'
+import { upgradeGraph } from './upgrade'
 
 // Where folders, spaces and graphs are kept. There are two versions: SQLite in the app, and
 // localStorage in a browser (`just web`).
@@ -60,7 +61,10 @@ export function emptyGraph(): SpaceGraph {
   return { version: GRAPH_VERSION, variables: [], nodes: [], edges: [] }
 }
 
+// What was saved can be from an older version.
+export const loaded = (graph: SpaceGraph): SpaceGraph => upgradeGraph(withoutStrays(graph))
+
 // Version 0.0.1 could save the settings of a space as one of its wires. Only a wire has a source.
 export const isStray = (edge: unknown) => typeof edge === 'object' && edge !== null && !('source' in edge)
-export const withoutStrays = (graph: SpaceGraph): SpaceGraph =>
+const withoutStrays = (graph: SpaceGraph): SpaceGraph =>
   graph.edges.some(isStray) ? { ...graph, edges: graph.edges.filter(edge => !isStray(edge)) } : graph

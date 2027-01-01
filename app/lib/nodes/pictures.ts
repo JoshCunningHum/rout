@@ -1,4 +1,5 @@
 import type { CanvasNode, PositionPictures } from '~/types/space'
+import { isDetection, setupsOf } from './detection'
 
 // The screenshots that nodes point at: what detection is set up on, and the apps that positions were picked on.
 
@@ -10,7 +11,7 @@ export const picturesOf = (node: CanvasNode): PositionPictures => 'pictures' in 
 
 export function screenshotIdsOf(node: CanvasNode): string[] {
   const ids = entriesOf(picturesOf(node)).map(([, id]) => id)
-  return 'screenshotId' in node && node.screenshotId ? [node.screenshotId, ...ids] : ids
+  return isDetection(node) ? setupsOf(node).flatMap(({ screenshotId }) => screenshotId ?? []) : ids
 }
 
 // With other ids. Nothing takes one away.

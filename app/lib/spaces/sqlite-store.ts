@@ -7,7 +7,7 @@ import { screenshotOf } from './file-schema'
 import { canMoveFolder, movesOnDelete, nextPosition, type Library } from './library'
 import { overviewOf } from './overview'
 import { withNewIds } from './space-file'
-import { emptyGraph, withoutStrays, type SpaceStore } from './store'
+import { emptyGraph, loaded, type SpaceStore } from './store'
 
 export function createSqliteStore(db: Db): SpaceStore {
   // For spaces saved before there was an overview.
@@ -107,7 +107,7 @@ export function createSqliteStore(db: Db): SpaceStore {
     async loadGraph(id) {
       const [space] = await db.select({ graph: spaces.graph }).from(spaces).where(eq(spaces.id, id))
       if (!space) throw new Error('This space no longer exists')
-      return withoutStrays(space.graph)
+      return loaded(space.graph)
     },
     async saveGraph(id, graph) {
       await db.update(spaces).set({ graph, changed: true, updatedAt: Date.now(), ...overviewOf(graph) }).where(eq(spaces.id, id))

@@ -4,7 +4,7 @@ import { isTrigger, type TriggerNode } from '~/lib/editor/triggers'
 import { tokenAt, tryParse } from '~/lib/formula/parse'
 import { bareKey, splitKeys } from '~/lib/keys'
 import { converted } from '~/lib/nodes/conditions'
-import { definitionOf, nodeInputs, nodeTitle, type NodeField, type SummaryContext } from '~/lib/nodes/registry'
+import { allFields, definitionOf, nodeInputs, nodeTitle, type NodeField, type SummaryContext } from '~/lib/nodes/registry'
 import { formulaProblem, nodeProblems, patternProblem, variableProblems, windowsProblem } from '~/lib/nodes/validation'
 import { conditionText, formulaText, stripBrackets, windowText } from '~/lib/nodes/values'
 import { unknownKeys } from '~/lib/translators/ahk/keys'
@@ -71,7 +71,7 @@ function emptyField(node: CanvasNode, field: NodeField): string | undefined {
 }
 
 function emptyProblems(node: CanvasNode): string[] {
-  const fields = definitionOf(node.kind).fields.filter(field => field.when?.(node) ?? true)
+  const fields = allFields(node).filter(field => field.when?.(node) ?? true)
   const rows = node.kind === 'if'
     ? node.branches.map(({ label, condition }, index) => [label || `Condition ${index + 1}`, emptyIn(condition)])
     : node.kind === 'switch'

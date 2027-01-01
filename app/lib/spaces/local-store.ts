@@ -1,7 +1,7 @@
 import type { SpaceGraph } from '~/types/space'
 import { canMoveFolder, movesOnDelete, nextPosition, type Library } from './library'
 import { overviewOf } from './overview'
-import { emptyGraph, withoutStrays, type SpaceStore } from './store'
+import { emptyGraph, loaded, type SpaceStore } from './store'
 
 const LIBRARY_KEY = 'rout:library'
 const graphKey = (id: string) => `rout:graph:${id}`
@@ -95,7 +95,7 @@ export function createLocalStore(storage: Storage): SpaceStore {
     async loadGraph(id) {
       const saved = storage.getItem(graphKey(id))
       if (!saved) throw new Error('This space no longer exists')
-      return withoutStrays(JSON.parse(saved) as SpaceGraph)
+      return loaded(JSON.parse(saved) as SpaceGraph)
     },
     async saveGraph(id, graph) {
       // A last save can arrive after the space was deleted.

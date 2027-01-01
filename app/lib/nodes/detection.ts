@@ -2,7 +2,7 @@ import { clamp, findBox, originOn, shiftBox, type PickBox, type Shot } from '~/l
 import { toValue, valuesIn } from '~/lib/analyzer/values'
 import { EvaluateError, evaluate, hasCurrent, textOf, valueOf, type Values, type Vector } from '~/lib/formula/evaluate'
 import { FormulaError } from '~/lib/formula/parse'
-import type { DetectImageNode, DetectTextNode, Value, Variable } from '~/types/space'
+import type { DetectImageNode, DetectTextNode, ImageToFind, ScreenshotSetup, Value, Variable } from '~/types/space'
 import { readRegion, regionText } from './coordinates'
 import { formulaText } from './values'
 import type { ReadVariable } from './variables'
@@ -20,6 +20,24 @@ export interface Screenshot {
 export type DetectionNode = DetectImageNode | DetectTextNode
 
 export const isDetection = (node: { kind: string }): node is DetectionNode => node.kind === 'detectImage' || node.kind === 'detectText'
+
+// What its screenshots are for: each image has one, while all texts share one.
+export const setupsOf = (node: DetectionNode): ScreenshotSetup[] => node.kind === 'detectImage' ? node.images : [node]
+
+// With others, in the same order.
+export function withSetups(node: DetectionNode, setups: readonly ScreenshotSetup[]): DetectionNode {
+  const change = <Item extends ScreenshotSetup>({ screenshotId: _, target: __, ...rest }: Item, next: ScreenshotSetup = {}) =>
+    ({ ...rest, ...(next.screenshotId && { screenshotId: next.screenshotId }), ...(next.target && { target: next.target }) }) as Item
+  return node.kind === 'detectImage'
+    ? { ...node, images: node.images.map((image, index) => change(image, setups[index])) }
+    : change(node, setups[0])
+}
+
+// Every image starts as different as the last one may be, on the same screenshot.
+export function newImage({ images }: DetectImageNode): ImageToFind {
+  const { screenshotId, tolerance } = images.at(-1)!
+  return { id: crypto.randomUUID(), ...(screenshotId && { screenshotId }), tolerance }
+}
 
 // Where to look, on the screenshot. Null when it's somewhere else, or not known.
 export function regionOn(shot: Shot, region: TestRegion | null | undefined): PickBox | null {
@@ -95,12 +113,12 @@ export interface TestRegion {
 }
 
 export type DetectionTest
-  = | { kind: 'detectImage', screenshotId: string, target: PickBox, tolerance: number, region: TestRegion | null }
-    | { kind: 'detectText', pattern: string, matchCase: boolean, region: TestRegion | null }
+  = | { kind: 'detectImage', images: { screenshotId: string, target: PickBox, tolerance: number }[], region: TestRegion | null }
+    | { kind: 'detectText', patterns: string[], matchCase: boolean, region: TestRegion | null }
 
 export interface DetectionAnswer {
   found: boolean
-  values: Partial<Record<'x' | 'y' | 'score' | 'text' | 'match' | 'ms', string>>
+  values: Partial<Record<'x' | 'y' | 'score' | 'text' | 'match' | 'which' | 'ms', string>>
 }
 
 // A formula gets the `current` values of the variables, or else what they start with. These throw an Error that says why
@@ -125,22 +143,26 @@ export function regionOf({ region }: DetectionNode, variables: readonly Variable
   return { box: { left, top, right, bottom }, from: from === 'window' ? '' : from }
 }
 
-export const isReady = (node: DetectionNode) => node.kind === 'detectText' || !!(node.screenshotId && node.target)
+export const isDrawn = ({ screenshotId, target }: ScreenshotSetup) => !!(screenshotId && target)
+export const isReady = (node: DetectionNode) => node.kind === 'detectText' || node.images.every(isDrawn)
 
 export function testOf(node: DetectionNode, variables: readonly Variable[], current: Values = {}): DetectionTest {
   const region = regionOf(node, variables, current)
   if (node.kind === 'detectText') {
-    return { kind: node.kind, pattern: formulaText(node.text), matchCase: node.matchCase, region }
+    return { kind: node.kind, patterns: node.texts.map(({ text }) => formulaText(text)), matchCase: node.matchCase, region }
   }
-  if (!node.screenshotId || !node.target) throw new Error('Draw what to find first')
-  const tolerance = work('Tolerance', node.tolerance, 'number', variables, current) as number
-  if (!(tolerance >= 0 && tolerance <= 100)) throw new Error(`The tolerance has to be from 0 to 100, and ${formulaText(node.tolerance)} is ${tolerance}`)
-  return { kind: node.kind, screenshotId: node.screenshotId, target: node.target, tolerance, region }
+  const images = node.images.map(({ screenshotId, target, tolerance: written }) => {
+    if (!screenshotId || !target) throw new Error('Draw what to find first')
+    const tolerance = work('Tolerance', written, 'number', variables, current) as number
+    if (!(tolerance >= 0 && tolerance <= 100)) throw new Error(`The tolerance has to be from 0 to 100, and ${formulaText(written)} is ${tolerance}`)
+    return { screenshotId, target, tolerance }
+  })
+  return { kind: node.kind, images, region }
 }
 
 // What the variables in it were for a test. Without `current`, the space wasn't running.
 export function usedValues(node: DetectionNode, variables: readonly ReadVariable[], current: Values | null): string[] {
-  const formulas = [node.region, node.kind === 'detectImage' ? node.tolerance : undefined].map(formulaText).filter(text => text.trim())
+  const formulas = [node.region, ...(node.kind === 'detectImage' ? node.images.map(({ tolerance }) => tolerance) : [])].map(formulaText).filter(text => text.trim())
   const ids = new Set(formulas.flatMap((text) => {
     try {
       return [...valuesIn(toValue(text, variables))]

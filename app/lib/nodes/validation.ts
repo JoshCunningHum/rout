@@ -6,7 +6,8 @@ import type { FormulaType } from '~/lib/formula/functions'
 import { tryParse, type Span } from '~/lib/formula/parse'
 import { tryRegex } from '~/lib/regex'
 import type { CanvasNode, Condition, SwitchNode, TextMatch, Value, ValueType, Variable, WindowMatch } from '~/types/space'
-import { definitionOf, parameterFields, type NodeField } from './registry'
+import { isDrawn } from './detection'
+import { allFields, parameterFields, soughtNames, type NodeField } from './registry'
 import { conditionText, formulaText } from './values'
 import type { ReadVariable } from './variables'
 
@@ -165,11 +166,17 @@ function rowProblems(node: CanvasNode, variables: Variables): string[] {
   return rows.flatMap(({ label, name, problem }, index) => problem ? [`${label || `${name} ${index + 1}`}: ${problem}`] : [])
 }
 
+function drawingProblems(node: CanvasNode): string[] {
+  if (node.kind !== 'detectImage') return []
+  const names = soughtNames(node)
+  return node.images.flatMap((image, index) => isDrawn(image) ? [] : [`${names.length > 1 ? `${names[index]}: ` : ''}Draw what to find on a screenshot`])
+}
+
 // Everything wrong in a node, one line each. `parameters` are those of the function it calls.
 export function nodeProblems(node: CanvasNode, variables: Variables, parameters: readonly Variable[] = []): string[] {
-  const fields = [...definitionOf(node.kind).fields.filter(field => field.when?.(node) ?? true), ...parameterFields(parameters)]
+  const fields = [...allFields(node).filter(field => field.when?.(node) ?? true), ...parameterFields(parameters)]
   return [
-    ...(node.kind === 'detectImage' && !(node.screenshotId && node.target) ? ['Draw what to find on a screenshot'] : []),
+    ...drawingProblems(node),
     ...fields.flatMap((field) => {
       const problem = fieldProblem(node, field, variables)
       return problem ? [`${field.label}: ${problem}`] : []

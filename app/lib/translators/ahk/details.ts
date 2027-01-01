@@ -2,7 +2,7 @@ import { writtenCondition, writtenValue } from '~/lib/analyzer/outline'
 import type { Action, Program, Shared, Step } from '~/lib/analyzer/program'
 import { getPath } from '~/lib/editor/paths'
 import type { FormulaType } from '~/lib/formula/functions'
-import { definitionOf } from '~/lib/nodes/registry'
+import { allFields } from '~/lib/nodes/registry'
 import type { LoggedPart } from '~/lib/run-log'
 import type { Condition, Value, Variable } from '~/types/space'
 import type { ActionContext } from './actions'
@@ -24,7 +24,7 @@ function fieldsOf(action: Action, nodeId: string, nameOf: (id: string) => string
   if (action.kind === 'call') {
     return Object.entries(action.values ?? {}).map(([id, value]) => ({ key: `${nodeId} ${id}`, label: `$${nameOf(id)}`, value }))
   }
-  return definitionOf(action.kind).fields.flatMap(({ path, label }) => {
+  return allFields(action).flatMap(({ path, label }) => {
     const value = getPath(action, path)
     return Array.isArray(value)
       ? value.map((one, index) => ({ key: `${action.id} ${path} ${index}`, label: `${label} ${index + 1}`, value: one }))

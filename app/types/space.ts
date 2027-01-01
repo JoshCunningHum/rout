@@ -342,7 +342,7 @@ export interface ScriptNode extends NodeBase<'script'> {
 // Detection. See docs/design/detection.md. `screenshotId` and `target` come with screenshots.
 
 // Set up on a screenshot. See lib/nodes/detection.ts.
-interface ScreenshotSetup {
+export interface ScreenshotSetup {
   screenshotId?: string
   // What to find, in pixels of the screenshot. Unlike `region`, it isn't a place on the screen.
   target?: PickBox
@@ -355,11 +355,25 @@ interface DetectionBase<Kind extends string> extends NodeBase<Kind> {
   savePositionTo?: string
 }
 
-export interface DetectImageNode extends DetectionBase<'detectImage'>, ScreenshotSetup {
-  // The whole screen when missing.
-  region?: Value
+// Each has its own output, which has the same id. They are looked for from first to last.
+export interface ImageToFind extends ScreenshotSetup {
+  id: string
+  label?: string
   // 0 (exact) to 100.
   tolerance: Value
+}
+
+export interface TextToFind {
+  id: string
+  label?: string
+  // A regular expression. Any text counts as found when missing.
+  text?: Value
+}
+
+export interface DetectImageNode extends DetectionBase<'detectImage'> {
+  images: ImageToFind[]
+  // The whole screen when missing.
+  region?: Value
 }
 
 export interface DetectPixelNode extends DetectionBase<'detectPixel'>, Placed {
@@ -369,8 +383,7 @@ export interface DetectPixelNode extends DetectionBase<'detectPixel'>, Placed {
 }
 
 export interface DetectTextNode extends DetectionBase<'detectText'>, ScreenshotSetup {
-  // A regular expression. Any text counts as found when missing.
-  text?: Value
+  texts: TextToFind[]
   region?: Value
   matchCase: boolean
   // A text variable.
@@ -461,7 +474,13 @@ export interface SpaceOverrides {
   clickRegion?: Value
   // Exported files don't have the log.
   leaveOutLog?: true
+  // The log is emptied when a flow ends and no other one is running.
+  clearLog?: true
+  // While a flow is running, a note on the main screen says so.
+  overlay?: OverlayPlace
 }
+
+export type OverlayPlace = 'topLeft' | 'top' | 'topRight' | 'bottomLeft' | 'bottom' | 'bottomRight'
 
 export type CanvasNode
   = | TriggerKeyNode

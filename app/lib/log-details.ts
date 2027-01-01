@@ -12,6 +12,8 @@ export interface PictureMarks {
   found?: [number, number, number, number]
   // The score of the closest place, when nothing was close enough.
   closest?: number
+  // Which of several images that is, counted from 0.
+  which?: number
   // Where the mouse did something, and where it came from.
   at?: [number, number]
   from?: [number, number]
@@ -22,7 +24,7 @@ export interface LogDetails {
   window?: { app: string, title: string }
   told: (LoggedPart & { value: Result })[]
   // What routd says about a search.
-  found: Partial<Record<'found' | 'x' | 'y' | 'score' | 'match' | 'text' | 'ms', string>>
+  found: Partial<Record<'found' | 'x' | 'y' | 'score' | 'match' | 'text' | 'which' | 'ms', string>>
   picture?: { url: string, marks: PictureMarks }
   // There was a picture, but newer ones took its place.
   isPictureGone: boolean
@@ -85,9 +87,9 @@ export function factsOf({ told, found, picture }: LogDetails): LogFacts {
   for (const [name, value] of before) {
     if (!facts.variables.some(variable => variable.name === name)) facts.variables.push({ name, value })
   }
-  const { closest, found: place } = picture?.marks ?? {}
+  const { closest, which, found: place } = picture?.marks ?? {}
   if (found.found === '1' && found.score) facts.notes.push(`Score ${found.score}`)
-  if (closest !== undefined) facts.notes.push(`The closest scores ${closest}. A tolerance of ${toleranceFor(closest)} would find it.`)
+  if (closest !== undefined) facts.notes.push(`The closest${which === undefined ? '' : ` is image ${which + 1}. It`} scores ${closest}. A tolerance of ${toleranceFor(closest)} would find it.`)
   else if (found.found === '0' && picture && !place && found.text === undefined) facts.notes.push('Nothing looks like it')
   return facts
 }

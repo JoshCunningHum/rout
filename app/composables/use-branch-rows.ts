@@ -1,6 +1,7 @@
+import { newImage } from '~/lib/nodes/detection'
 import { nodeOutputs } from '~/lib/nodes/registry'
 import { draft, emptyCondition } from '~/lib/nodes/values'
-import type { Branch, CanvasNode, Case, Condition, Value } from '~/types/space'
+import type { Branch, CanvasNode, Case, Condition, ImageToFind, TextToFind, Value } from '~/types/space'
 
 export interface BranchRow {
   id: string
@@ -13,15 +14,19 @@ export interface BranchRow {
   value?: Value
 }
 
-// The branches of an If or the cases of a Switch, in the order they are checked. Both the form and the
-// dialog edit them. See docs/design/conditions.md.
+type Row = Branch | Case | ImageToFind | TextToFind
+
+// The branches of an If, the cases of a Switch, or what a detection node looks for, in the order they are checked. Both
+// the form and the dialog edit them. See docs/design/conditions.md.
 export function useBranchRows(node: () => CanvasNode) {
   const details = useDetails()
 
-  const list = computed<{ path: string, items: (Branch | Case)[] }>(() => {
+  const list = computed<{ path: string, items: Row[] }>(() => {
     const current = node()
     if (current.kind === 'if') return { path: 'branches', items: current.branches }
     if (current.kind === 'switch') return { path: 'cases', items: current.cases }
+    if (current.kind === 'detectImage') return { path: 'images', items: current.images }
+    if (current.kind === 'detectText') return { path: 'texts', items: current.texts }
     return { path: '', items: [] }
   })
 
@@ -30,7 +35,9 @@ export function useBranchRows(node: () => CanvasNode) {
     return list.value.items.map((item, index): BranchRow => {
       const row = { id: item.id, label: item.label ?? '' }
       if ('comparand' in item) return { ...row, placeholder: 'Name', value: item.comparand }
-      return { ...row, placeholder: item.label ? '' : outputs[index]!.label, condition: item.condition }
+      const placeholder = item.label ? '' : outputs[index]!.label
+      if ('condition' in item) return { ...row, placeholder, condition: item.condition }
+      return { ...row, placeholder }
     })
   })
 
@@ -38,13 +45,22 @@ export function useBranchRows(node: () => CanvasNode) {
     details.edit({ type: 'field', id: node().id, path: `${list.value.path}.${index}.${path}`, value, typing })
   }
 
-  function setItems(items: (Branch | Case)[]) {
+  function setItems(items: Row[]) {
     details.edit({ type: 'field', id: node().id, path: list.value.path, value: items })
   }
 
   function add() {
+    const item = newItem()
+    setItems([...list.value.items, item])
+    return item.id
+  }
+
+  function newItem(): Row {
     const id = crypto.randomUUID()
-    setItems([...list.value.items, node().kind === 'switch' ? { id, comparand: draft(), matchCase: false } : { id, condition: emptyCondition() }])
+    const current = node()
+    if (current.kind === 'switch') return { id, comparand: draft(), matchCase: false }
+    if (current.kind === 'detectImage') return newImage(current)
+    return current.kind === 'detectText' ? { id } : { id, condition: emptyCondition() }
   }
 
   function remove(index: number) {

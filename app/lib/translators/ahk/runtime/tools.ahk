@@ -2,22 +2,26 @@
 class RoutTool {
   static program := A_ScriptDir "\routd.exe"
 
-  static FindImage(flow, file, region, tolerance, wait) {
-    options := ["find-image", "--image", A_ScriptDir "\" file, "--tolerance", RoutValue.Text(tolerance)]
-    return RoutTool.Search(flow, options, region, wait)
+  ; The first of these images that is there. `names` is for the log, when there are several.
+  static FindImage(flow, images, region, wait, names := "") {
+    options := ["find-image"]
+    for image in images
+      options.Push("--image", A_ScriptDir "\" image.file, "--tolerance", RoutValue.Text(image.tolerance))
+    return RoutTool.Search(flow, options, region, wait, names)
   }
 
-  static ReadText(flow, pattern, matchCase, region, wait) {
+  ; The first of these patterns that fits. An empty one fits any text.
+  static ReadText(flow, patterns, matchCase, region, wait, names := "") {
     options := ["read-text"]
-    if pattern != ""
+    for pattern in patterns
       options.Push("--text", pattern)
     if matchCase
       options.Push("--match-case")
-    return RoutTool.Search(flow, options, region, wait)
+    return RoutTool.Search(flow, options, region, wait, names)
   }
 
   ; Nothing when it isn't found in time. Without a region it looks at the whole main screen.
-  static Search(flow, options, region, wait) {
+  static Search(flow, options, region, wait, names) {
     from := region ? region.from : "main"
     if region {
       place := from = "" || from = "window" ? "window" : from = "desktop" ? from : "screen:" from
@@ -31,7 +35,8 @@ class RoutTool {
     RoutLive.Found(flow, answer.values)
     found := RoutTool.Found(answer, from)
     ; The text itself only shows when the line is hovered.
-    flow.note := !found ? "Not found" : found.at ? "Found at " RoutValue.Text(found.at) : "Found"
+    what := found && names ? names[found.which] " found" : "Found"
+    flow.note := !found ? "Not found" : found.at ? what " at " RoutValue.Text(found.at) : what
     return found
   }
 
@@ -44,7 +49,9 @@ class RoutTool {
     x := answer.values.Get("x", ""), y := answer.values.Get("y", "")
     return {
       at: x = "" || y = "" ? "" : RoutPosition(Number(x), Number(y), from = "" ? "window" : from),
-      text: answer.values.Get("text", "")
+      text: answer.values.Get("text", ""),
+      ; routd counts from 0.
+      which: Integer(answer.values.Get("which", 0)) + 1
     }
   }
 

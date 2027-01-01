@@ -10,7 +10,7 @@ import { canDrop, drawnPositions, dropChanges, hiddenPoints, nodeHeight, stackLi
 import { withPlainCases } from '~/lib/nodes/conditions'
 import { createNode, nodeInputs, nodeOutputs, nodeTitle, type SummaryContext } from '~/lib/nodes/registry'
 import { variableProblems } from '~/lib/nodes/validation'
-import { isDetection, type Screenshot } from '~/lib/nodes/detection'
+import { isDetection, setupsOf, withSetups, type Screenshot } from '~/lib/nodes/detection'
 import { picturesOf, screenshotIdsOf, withPictures } from '~/lib/nodes/pictures'
 import type { MousePath } from '~/lib/recording/paths'
 import { newVariable } from '~/lib/nodes/variables'
@@ -364,9 +364,8 @@ export function useSpaceEditor(graph: SpaceGraph, {
     const names = functionNames()
     nodes = nodes.map((node) => {
       // Copied from another space, which has the screenshot.
-      if (isDetection(node) && node.screenshotId && !state.screenshots.has(node.screenshotId)) {
-        const { screenshotId, target, ...rest } = node
-        return rest as CanvasNode
+      if (isDetection(node)) {
+        return withSetups(node, setupsOf(node).map(setup => state.screenshots.has(setup.screenshotId ?? '') ? setup : {}))
       }
       // The same goes for the pictures of positions, and for a path.
       node = withPictures(node, id => state.screenshots.has(id) ? id : undefined)
@@ -796,15 +795,18 @@ export function useSpaceEditor(graph: SpaceGraph, {
     ])
   }
 
-  // Taking it again keeps what to find, unless the size is different.
-  function addScreenshot(id: string, screenshot: Screenshot) {
+  // For one of the images of a node, or for all of its texts. Taking it again keeps what to find, unless the size is different.
+  function addScreenshot(id: string, screenshot: Screenshot, index = 0) {
     const node = state.nodes.get(id)
     if (!node || !isDetection(node)) return
-    const old = state.screenshots.get(node.screenshotId ?? '')?.shot
+    const setups = setupsOf(node)
+    const before = setups[index]
+    if (!before) return
+    const old = state.screenshots.get(before.screenshotId ?? '')?.shot
     const isSameSize = old?.width === screenshot.shot.width && old.height === screenshot.shot.height
     state.screenshots = new Map([...state.screenshots, [screenshot.id, screenshot]])
     unsavedScreenshots.push(screenshot)
-    commit('Take screenshot', [nodeChange(node, { ...node, screenshotId: screenshot.id, target: isSameSize ? node.target : undefined })])
+    commit('Take screenshot', [nodeChange(node, withSetups(node, setups.with(index, { screenshotId: screenshot.id, target: isSameSize ? before.target : undefined })))])
   }
 
   // A position that was picked, with the app it was picked on. Without one, an older picture doesn't belong to it.
