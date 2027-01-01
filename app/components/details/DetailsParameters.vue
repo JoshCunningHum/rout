@@ -28,7 +28,7 @@ watch(() => props.node.parameters?.length ?? 0, async (count, before) => {
     <div
       v-if="node.parameters?.length"
       ref="list"
-      class="space-y-1.5"
+      class="-mx-3 divide-y divide-default border-y border-default"
     >
       <DetailsVariable
         v-for="parameter in node.parameters"

@@ -45,7 +45,6 @@ const parts = computed(() => {
 })
 
 const from = computed(() => fromOrigin((props.variable.initial as PositionLiteral | RegionLiteral).origin))
-const fromText = computed(() => from.value === '' ? 'the focused window' : from.value === 'desktop' ? 'the whole desktop' : `the screen ${from.value}`)
 
 const current = computed(() => {
   if (props.variable.type !== 'region') return
@@ -70,6 +69,10 @@ function setLines(text: string) {
   if ('items' in read) change({ initial: read.items }, true)
 }
 
+const typeIcon = computed(() => VALUE_TYPES.find(({ value }) => value === props.variable.type)!.icon)
+// `left` as `Left`.
+const titled = (key: string) => key[0]!.toUpperCase() + key.slice(1)
+
 // Anything, when none is picked.
 const setValues = (values: ValueType[]) => change({ values: values.length ? VALUE_TYPES.map(({ value }) => value).filter(type => values.includes(type)) : undefined })
 
@@ -82,9 +85,15 @@ const mistake = computed(() => startProblem(props.variable, known.value)?.mistak
 </script>
 
 <template>
-  <div class="@container space-y-1 rounded-md p-1 ring ring-default">
+  <div
+    class="@container space-y-1 px-3 py-1.5"
+    :style="{ '--type': `var(--type-${variable.type})` }"
+  >
     <div class="flex flex-wrap items-center gap-1.5">
-      <div class="min-w-0 flex-1">
+      <div
+        class="min-w-0 flex-1"
+        :class="problems.name ? '[&_input]:text-error!' : '[&_input]:text-(--type)!'"
+      >
         <DetailsText
           :value="variable.name"
           code
@@ -100,21 +109,29 @@ const mistake = computed(() => startProblem(props.variable, known.value)?.mistak
       <USelect
         :model-value="variable.type"
         :items="VALUE_TYPES"
+        :icon="typeIcon"
+        variant="ghost"
         size="sm"
-        class="w-28 shrink-0"
+        class="w-34 shrink-0"
+        :class="variable.type === 'region' && '@md:me-53.5 @2xl:me-0'"
+        :ui="{ leadingIcon: 'text-(--type)' }"
         aria-label="Type"
         @update:model-value="setType"
       />
       <!-- What takes more room is below. -->
       <div
-        class="order-last w-full @md:order-none @md:block @md:w-52 @md:shrink-0"
-        :class="variable.type === 'list' && 'hidden'"
+        class="order-last w-full"
+        :class="[
+          '@2xl:order-none @2xl:w-92 @2xl:shrink-0',
+          variable.type !== 'region' && '@md:order-none @md:w-52 @md:shrink-0',
+          variable.type === 'list' && 'hidden @md:block'
+        ]"
       >
         <USwitch
           v-if="variable.type === 'boolean'"
           :model-value="!!variable.initial"
-          :label="variable.initial ? 'Starts as true' : 'Starts as false'"
           size="sm"
+          aria-label="Starts as true"
           @update:model-value="change({ initial: $event })"
         />
         <InputsNumber
@@ -150,10 +167,20 @@ const mistake = computed(() => startProblem(props.variable, known.value)?.mistak
         />
         <div
           v-else-if="parts.length"
-          class="flex items-center justify-between gap-2"
+          class="flex flex-wrap items-center gap-x-3 gap-y-1"
         >
-          <span class="min-w-0 truncate text-[13px]/4.5 text-muted">From {{ fromText }}</span>
-          <UFieldGroup>
+          <InputsOriginIcon :from="from" />
+          <InputsInlineNumber
+            v-for="[key, number] in parts"
+            :key="key"
+            :label="titled(key)"
+            :value="number"
+            @edit="setPart(key, $event)"
+            @done="seal"
+          >
+            <InputsSideIcon :side="key" />
+          </InputsInlineNumber>
+          <UFieldGroup class="ms-auto">
             <InputsCoordinateButtons
               :kind="variable.type === 'region' ? 'region' : 'position'"
               :current="current"
@@ -165,7 +192,7 @@ const mistake = computed(() => startProblem(props.variable, known.value)?.mistak
       <UButton
         icon="i-lucide-x"
         size="xs"
-        color="neutral"
+        color="error"
         variant="ghost"
         aria-label="Delete"
         @click="details.edit({ type: 'removeVariable', id: variable.id })"
@@ -180,21 +207,8 @@ const mistake = computed(() => startProblem(props.variable, known.value)?.mistak
       {{ problems.name }}
     </p>
 
-    <div
-      v-if="parts.length"
-      class="flex flex-wrap gap-x-4 gap-y-1 px-2.5 pb-1"
-    >
-      <InputsInlineNumber
-        v-for="[key, number] in parts"
-        :key="key"
-        :label="key"
-        :value="number"
-        @edit="setPart(key, $event)"
-        @done="seal"
-      />
-    </div>
     <DetailsText
-      v-else-if="variable.type === 'list'"
+      v-if="variable.type === 'list'"
       :value="lines"
       multiline
       code

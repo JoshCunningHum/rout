@@ -6,15 +6,15 @@ export interface ReadVariable extends Variable {
   isParameter?: boolean
 }
 
-export const VALUE_TYPES: { value: ValueType, label: string }[] = [
-  { value: 'text', label: 'Text' },
-  { value: 'number', label: 'Number' },
-  { value: 'boolean', label: 'True or false' },
-  { value: 'position', label: 'Position' },
-  { value: 'region', label: 'Region' },
-  { value: 'color', label: 'Color' },
-  { value: 'list', label: 'List' },
-  { value: 'dictionary', label: 'Dictionary' }
+export const VALUE_TYPES: { value: ValueType, label: string, icon: string }[] = [
+  { value: 'text', label: 'Text', icon: 'i-lucide-type' },
+  { value: 'number', label: 'Number', icon: 'i-lucide-hash' },
+  { value: 'boolean', label: 'Boolean', icon: 'i-lucide-toggle-left' },
+  { value: 'position', label: 'Position', icon: 'i-lucide-crosshair' },
+  { value: 'region', label: 'Region', icon: 'i-lucide-scan' },
+  { value: 'color', label: 'Color', icon: 'i-lucide-palette' },
+  { value: 'list', label: 'List', icon: 'i-lucide-list' },
+  { value: 'dictionary', label: 'Dictionary', icon: 'i-lucide-braces' }
 ]
 
 // `Dictionary<number, text>`, or only its name.

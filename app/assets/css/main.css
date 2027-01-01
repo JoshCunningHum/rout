@@ -60,6 +60,16 @@
   --code-boolean: var(--node-keyboard);
   --code-color: var(--node-detection);
   --code-plain: var(--ui-text-toned);
+
+  /* Types of variables. What a formula can have written out looks the same there. */
+  --type-text: var(--code-text);
+  --type-number: var(--code-number);
+  --type-boolean: var(--code-boolean);
+  --type-color: var(--code-color);
+  --type-position: var(--node-mouse);
+  --type-region: var(--node-files);
+  --type-list: var(--node-trigger);
+  --type-dictionary: var(--node-windows);
 }
 
 /* Thin scrollbars everywhere. */

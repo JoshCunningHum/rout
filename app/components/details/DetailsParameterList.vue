@@ -13,9 +13,10 @@ defineProps<{ parameters: readonly Variable[] }>()
       :key="id"
       class="col-span-full grid grid-cols-subgrid items-baseline"
     >
-      <DetailsFormulaText
-        :text="`$${name}`"
-      />
+      <span
+        class="font-mono"
+        :style="{ color: `var(--type-${type})` }"
+      >${{ name }}</span>
       <span class="text-muted">{{ typeLabel({ type, values }) }}</span>
       <span
         class="min-w-0 truncate text-end font-mono text-dimmed"

@@ -32,34 +32,32 @@ async function add() {
   <section
     ref="root"
     class="flex min-h-0 flex-1 flex-col"
+    aria-label="Variables"
   >
-    <div class="space-y-2 p-3">
-      <h3 class="text-[13px]/4.5 font-medium text-default">
-        Variables
-      </h3>
-      <div class="flex gap-2">
-        <UInput
-          v-model="search"
-          icon="i-lucide-search"
-          placeholder="Search"
-          aria-label="Search variables"
-          size="sm"
-          class="min-w-0 flex-1"
-        />
+    <div class="flex items-center gap-2 border-b border-default px-3 py-1.5">
+      <UInput
+        v-model="search"
+        icon="i-lucide-search"
+        placeholder="Search"
+        aria-label="Search variables"
+        variant="none"
+        size="sm"
+        class="min-w-0 flex-1"
+      />
+      <UTooltip text="Add a variable">
         <UButton
-          label="Add a variable"
           icon="i-lucide-plus"
-          class="shrink-0 text-sm/4"
           size="sm"
           color="neutral"
-          variant="outline"
+          variant="ghost"
+          aria-label="Add a variable"
           @click="add"
         />
-      </div>
+      </UTooltip>
     </div>
     <div
       ref="list"
-      class="min-h-0 space-y-1.5 overflow-y-auto px-3 pt-px pb-3"
+      class="min-h-0 divide-y divide-default overflow-y-auto"
     >
       <DetailsVariable
         v-for="variable in shown"
@@ -68,7 +66,7 @@ async function add() {
       />
       <p
         v-if="!shown.length"
-        class="text-sm text-dimmed"
+        class="p-3 text-sm text-dimmed"
       >
         {{ state.variables.length ? 'No variable has this in its name.' : 'No variables yet.' }}
       </p>
