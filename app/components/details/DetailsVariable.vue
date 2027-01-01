@@ -175,6 +175,7 @@ function setLines(text: string) {
       :value="lines"
       multiline
       code
+      numbered
       :placeholder="`One item per line:\ntrue\n5\n'text'`"
       aria-label="Starts as"
       :aria-invalid="!!wrongLines"
