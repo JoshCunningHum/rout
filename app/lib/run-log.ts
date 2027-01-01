@@ -37,6 +37,8 @@ export interface LogRow {
   isOpen?: boolean
   // The worst inside of a call that is closed.
   inside?: 'warning' | 'error'
+  // How long a call has taken so far, with everything inside.
+  ms?: number
 }
 
 // What is shown, without what is inside of a closed call.
@@ -57,6 +59,8 @@ export function visibleRows(lines: LogLine[], isClosed: (number: number) => bool
       for (const { row } of calls) row.inside = line.level === 'error' ? 'error' : row.inside ?? 'warning'
     }
 
+    for (const { row } of calls) row.ms = Math.max(0, line.at - row.line.at)
+
     const row: LogRow = { line }
     if (isMistake || !around?.hides) rows.push(row)
     if (line.kind === 'end') flows.delete(line.flow)
@@ -73,7 +77,20 @@ export function timeOf(at: number, withMs = false): string {
   return withMs ? `${time}.${pad(date.getMilliseconds(), 3)}` : time
 }
 
-export const durationOf = (ms: number) => ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`
+// Always 6 characters, so they line up in a monospaced font: a value of at most 4, and then the unit.
+export const DURATION_LENGTH = 6
+export function durationOf(ms: number): string {
+  const [value, unit] = ms < 1000 ? [ms, 'ms'] : ms < 60_000 ? [ms / 1000, 's'] : [Math.min(ms / 60_000, 9999), 'm']
+  // As many decimals as fit, and none for ms.
+  const texts = unit === 'ms' ? [String(Math.round(value))] : [2, 1, 0].map(digits => value.toFixed(digits))
+  return texts.find(text => text.length <= 4)!.padStart(4) + unit.padEnd(2)
+}
+
+// Empty for what takes no time, such as the start of a flow.
+export function tookOf({ line, ms }: LogRow): string {
+  if (line.kind === 'start' || line.kind === 'space') return ''
+  return durationOf(line.kind === 'call' ? ms ?? line.ms : line.ms)
+}
 
 // What a row says after the name of its node.
 export function resultOf({ kind, level, text }: LogLine): string {
@@ -83,9 +100,9 @@ export function resultOf({ kind, level, text }: LogLine): string {
 }
 
 // Everything there is to know, for the tooltip and for copying.
-export function describe(line: LogLine, title: string | undefined, isIndented = false): string {
-  const { at, level, kind, flow, depth, ms } = line
-  const parts = [timeOf(at, true), flow ? `#${flow}` : '', level === 'info' ? '' : level.toUpperCase(), isIndented ? '  '.repeat(depth) + (title ?? '') : title ?? '']
-  const took = kind === 'step' || kind === 'end' ? ms : 0
-  return [...parts, resultOf(line), took ? `(${durationOf(took)})` : ''].filter(Boolean).join('  ')
+export function describe(row: LogRow, title: string | undefined, isIndented = false): string {
+  const { line } = row
+  const { at, level, flow, depth } = line
+  const parts = [timeOf(at, true), tookOf(row).padEnd(DURATION_LENGTH), flow ? `#${flow}` : '', level === 'info' ? '' : level.toUpperCase(), isIndented ? '  '.repeat(depth) + (title ?? '') : title ?? '']
+  return [...parts, resultOf(line)].filter(Boolean).join('  ')
 }

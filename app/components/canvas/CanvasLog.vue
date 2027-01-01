@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useVirtualizer } from '@tanstack/vue-virtual'
-import { describe, resultOf, timeOf, visibleRows, type LogLine } from '~/lib/run-log'
+import { describe, resultOf, timeOf, tookOf, visibleRows, type LogLine } from '~/lib/run-log'
 
 // What the space did, at the right of the canvas. Only the rows in view are on the page, so its length doesn't matter.
 const props = defineProps<{
@@ -61,7 +61,7 @@ const rows = computed(() => virtualizer.value.getVirtualItems().flatMap(({ index
   const { line, isOpen, inside } = row
   const node = line.node ? props.nodeOf(line.node) : undefined
   const title = line.node && !node ? 'Deleted node' : node?.title
-  return [{ line, key, start, node, title, isOpen, color: COLORS[isOpen === false ? inside ?? line.level : line.level], icon: iconOf(line, node?.icon) }]
+  return [{ line, took: tookOf(row), about: describe(row, title), key, start, node, title, isOpen, color: COLORS[isOpen === false ? inside ?? line.level : line.level], icon: iconOf(line, node?.icon) }]
 }))
 
 // More would leave no room for the text.
@@ -112,7 +112,9 @@ function onResize(event: PointerEvent) {
 }
 
 const { copy, copied } = useClipboard({ legacy: true })
-const copyAll = () => copy(props.lines.map(line => describe(line, line.node ? props.nodeOf(line.node)?.title : undefined, true)).join('\n'))
+const copyAll = () => copy(visibleRows(props.lines, () => false)
+  .map(row => describe(row, row.line.node ? props.nodeOf(row.line.node)?.title : undefined, true))
+  .join('\n'))
 </script>
 
 <template>
@@ -210,15 +212,19 @@ const copyAll = () => copy(props.lines.map(line => describe(line, line.node ? pr
         :style="{ height: `${virtualizer.getTotalSize()}px` }"
       >
         <div
-          v-for="{ line, key, start, node, title, isOpen: isCallOpen, color, icon } in rows"
+          v-for="{ line, took, about, key, start, node, title, isOpen: isCallOpen, color, icon } in rows"
           :key="String(key)"
           class="absolute inset-x-0 top-0 flex items-center gap-1.5 px-2 text-xs"
           :class="[color, { 'cursor-pointer hover:bg-elevated': node, 'border-b border-default': line.kind === 'end' }]"
           :style="{ height: `${ROW}px`, transform: `translateY(${start}px)` }"
-          :title="describe(line, title)"
+          :title="about"
           @click="node && emit('pick', line.node!)"
         >
-          <span class="shrink-0 text-dimmed tabular-nums">{{ timeOf(line.at) }}</span>
+          <span class="shrink-0 font-mono text-[11px] text-dimmed">{{ timeOf(line.at) }}</span>
+          <span
+            class="w-[6ch] shrink-0 font-mono text-[11px] whitespace-pre text-muted"
+            data-took
+          >{{ took }}</span>
           <!-- A line down from the arrow of each call around it. -->
           <span
             v-if="line.depth"
