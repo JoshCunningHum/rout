@@ -6,7 +6,9 @@ description = "Runs in the background and does for scripts what they can't do th
 edition = "2024"
 
 [dependencies]
+base64 = "0.22"
 detect = { path = "../detect" }
+image_codec = { package = "image", version = "0.25", default-features = false, features = ["jpeg"] }
 interprocess = "2.4"
 screen = { path = "../screen" }
 serde = { version = "1", features = ["derive"] }

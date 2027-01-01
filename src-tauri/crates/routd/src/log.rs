@@ -1,17 +1,20 @@
 //! What the spaces did, line by line. Only in memory, and only the latest. See docs/design/running.md, Logs.
 
+use crate::pictures::{Look, Pictures, Taken};
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, VecDeque},
-    sync::{Condvar, Mutex, PoisonError},
+    sync::{Arc, Condvar, Mutex, PoisonError},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 /// For each space.
 const MOST_LINES: usize = 50_000;
-/// Of text, for when the lines are long.
-const MOST_BYTES: usize = 16 << 20;
+/// Of text and details, for when the lines are long.
+const MOST_BYTES: usize = 32 << 20;
 const LONGEST_TEXT: usize = 2_000;
+/// Of details, which would be of no use when they are cut.
+const LONGEST_DETAILS: usize = 64 << 10;
 /// So the first answer for a long log comes in parts.
 const BATCH: usize = 5_000;
 
@@ -33,6 +36,18 @@ pub struct Line {
     /// How long it took.
     pub ms: u64,
     pub text: String,
+    /// Only given to who asks for it, as the JSON that the script wrote.
+    #[serde(skip)]
+    pub details: Option<Arc<str>>,
+    /// The number of its picture.
+    #[serde(skip)]
+    pub picture: Option<u64>,
+}
+
+impl Line {
+    fn size(&self) -> usize {
+        self.text.len() + self.details.as_ref().map_or(0, |details| details.len())
+    }
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -55,6 +70,10 @@ struct Log {
     bytes: usize,
     count: u64,
     clears: u64,
+    /// For the next line of a script.
+    details: Option<Arc<str>>,
+    /// For the next line of a flow.
+    pictures: BTreeMap<u64, u64>,
 }
 
 /// Where a reader is: the last number it got, and how often the log was cleared by then.
@@ -62,6 +81,7 @@ pub type Place = Option<(u64, u64)>;
 
 #[derive(Default)]
 pub struct Logs {
+    pictures: Pictures,
     spaces: Mutex<BTreeMap<String, Log>>,
     changed: Condvar,
 }
@@ -94,6 +114,55 @@ impl Logs {
         }
     }
 
+    /// Everything about the next line: `more JSON`.
+    pub fn hear_details(&self, id: &str, details: &str) {
+        let mut spaces = self.spaces.lock().unwrap_or_else(PoisonError::into_inner);
+        let log = spaces.entry(id.to_string()).or_default();
+        log.details = (details.len() <= LONGEST_DETAILS).then(|| details.into());
+    }
+
+    /// The mouse is about to do something: `look FLOW X Y`, and then where it comes from, if that matters.
+    pub fn hear_look(&self, id: &str, line: &str) {
+        let numbers: Option<Vec<i64>> = line.split(' ').map(|part| part.parse().ok()).collect();
+        let Some([flow, place @ ..]) = numbers.as_deref() else {
+            return;
+        };
+        let point = |x: i64, y: i64| Some((i32::try_from(x).ok()?, i32::try_from(y).ok()?));
+        let (at, from) = match *place {
+            [x, y] => (point(x, y), None),
+            [x, y, from_x, from_y] => (point(x, y), point(from_x, from_y)),
+            _ => return,
+        };
+        if let (Some(at), Ok(flow)) = (at, u64::try_from(*flow)) {
+            self.expect(id, flow, self.pictures.look(id, Look { at, from }));
+        }
+    }
+
+    /// Where a flow looked for something.
+    pub fn keep(&self, id: &str, flow: u64, taken: Taken) {
+        self.expect(id, flow, self.pictures.keep(id, taken));
+    }
+
+    fn expect(&self, id: &str, flow: u64, picture: Option<u64>) {
+        let Some(picture) = picture else { return };
+        let mut spaces = self.spaces.lock().unwrap_or_else(PoisonError::into_inner);
+        let log = spaces.entry(id.to_string()).or_default();
+        log.pictures.insert(flow, picture);
+    }
+
+    /// The details of a line and the number of its picture.
+    pub fn details(&self, id: &str, number: u64) -> Option<(Option<Arc<str>>, Option<u64>)> {
+        let spaces = self.spaces.lock().unwrap_or_else(PoisonError::into_inner);
+        let lines = &spaces.get(id)?.lines;
+        let index = number.checked_sub(lines.front()?.number)?;
+        let line = lines.get(usize::try_from(index).ok()?)?;
+        Some((line.details.clone(), line.picture))
+    }
+
+    pub fn pictures(&self) -> &Pictures {
+        &self.pictures
+    }
+
     #[expect(clippy::too_many_arguments)]
     fn add(
         &self,
@@ -114,8 +183,13 @@ impl Logs {
         let mut spaces = self.spaces.lock().unwrap_or_else(PoisonError::into_inner);
         let log = spaces.entry(id.to_string()).or_default();
         log.count += 1;
-        log.bytes += text.len();
-        log.lines.push_back(Line {
+        // What routd says itself has none, and can come in between.
+        let (details, picture) = if kind == "space" && node.is_none() && flow == 0 {
+            (None, None)
+        } else {
+            (log.details.take(), log.pictures.remove(&flow))
+        };
+        let line = Line {
             number: log.count,
             at: u64::try_from(now.as_millis()).unwrap_or_default(),
             kind: kind.to_string(),
@@ -125,21 +199,29 @@ impl Logs {
             node,
             ms,
             text,
-        });
+            details,
+            // One that was left over is from a flow that was stopped.
+            picture: picture.filter(|_| kind != "start"),
+        };
+        log.bytes += line.size();
+        log.lines.push_back(line);
         while log.lines.len() > MOST_LINES || log.bytes > MOST_BYTES {
             let Some(oldest) = log.lines.pop_front() else {
                 break;
             };
-            log.bytes -= oldest.text.len();
+            log.bytes -= oldest.size();
         }
         self.changed.notify_all();
     }
 
     pub fn clear(&self, id: &str) {
+        self.pictures.clear(id);
         let mut spaces = self.spaces.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(log) = spaces.get_mut(id) {
             log.lines = VecDeque::new();
             log.bytes = 0;
+            log.details = None;
+            log.pictures.clear();
             log.clears += 1;
             self.changed.notify_all();
         }
@@ -243,6 +325,80 @@ mod tests {
             (lines[1].node.as_deref(), lines[1].text.as_str()),
             (None, "")
         );
+    }
+
+    #[test]
+    fn keeps_the_details_of_a_line() {
+        let logs = Logs::default();
+        logs.hear_details("a", r#"{"x":1}"#);
+        // Not about a flow, so the details aren't for this one.
+        logs.say("a", "info", "Running");
+        logs.hear("a", "step info 3 0 node 1 one");
+        logs.hear("a", "step info 3 0 node 1 two");
+        let details = |number| {
+            let (details, _) = logs.details("a", number)?;
+            details.map(|details| details.to_string())
+        };
+        assert_eq!(details(1), None);
+        assert_eq!(details(2).as_deref(), Some(r#"{"x":1}"#));
+        assert_eq!(details(3), None);
+        assert_eq!(logs.details("a", 0), None);
+        assert_eq!(logs.details("a", 4), None);
+        assert_eq!(logs.details("b", 1), None);
+
+        // A reader doesn't get them, since there can be many.
+        let batch = logs.next("a", &mut None, NO_TIME).unwrap();
+        assert!(!serde_json::to_string(&batch).unwrap().contains("details"));
+
+        logs.hear_details("a", &"x".repeat(LONGEST_DETAILS + 1));
+        logs.hear("a", "step info 3 0 node 1 long");
+        assert_eq!(details(4), None);
+    }
+
+    #[test]
+    fn gives_a_picture_to_the_next_line_of_its_flow() {
+        let logs = Logs::default();
+        let keep = |flow| {
+            let taken = Taken {
+                picture: detect::Picture::new(2, 2, vec![9; 16]).unwrap(),
+                area: None,
+                target: None,
+                at: None,
+                from: None,
+            };
+            logs.keep("a", flow, taken);
+        };
+        let picture = |number| logs.details("a", number).unwrap().1;
+        keep(1);
+        logs.hear("a", "step info 2 0 node 1 other flow");
+        logs.hear("a", "step info 1 0 node 1 its own");
+        logs.hear("a", "step info 1 0 node 1 the next");
+        assert_eq!((picture(1), picture(3)), (None, None));
+        let number = picture(2).unwrap();
+        assert!(logs.pictures().get("a", number).is_some());
+
+        // The flow was stopped before it said what it did.
+        keep(1);
+        logs.hear("a", "start info 1 0 node 0 ");
+        logs.hear("a", "step info 1 0 node 1 new");
+        assert_eq!((picture(4), picture(5)), (None, None));
+
+        logs.clear("a");
+        assert_eq!(logs.pictures().get("a", number), None);
+    }
+
+    #[test]
+    fn details_count_for_the_limit() {
+        let logs = Logs::default();
+        let long = "x".repeat(LONGEST_DETAILS);
+        for _ in 0..2 * MOST_BYTES / LONGEST_DETAILS {
+            logs.hear_details("a", &long);
+            logs.hear("a", "step info 1 0 node 1 x");
+        }
+        let spaces = logs.spaces.lock().unwrap();
+        let log = &spaces["a"];
+        assert!(log.bytes <= MOST_BYTES && log.bytes > MOST_BYTES / 2);
+        assert_eq!(log.bytes, log.lines.iter().map(Line::size).sum::<usize>());
     }
 
     #[test]

@@ -3,6 +3,7 @@
 use crate::{
     answer::Answer,
     command::{Goal, Origin, Result, Search},
+    pictures::Taken,
 };
 use detect::{
     Area, Picture, image,
@@ -42,28 +43,36 @@ pub fn run(
     tools: &Tools,
     eyes: &mut impl Eyes,
     mut is_gone: impl FnMut() -> bool,
-) -> Result<Answer> {
+) -> Result<(Answer, Taken)> {
     let start = Instant::now();
     let goal = Prepared::new(&search.goal)?;
     let mut memory = Memory::default();
     let mut last: Option<(Picture, (i32, i32))> = None;
     let mut answer = Answer::found(false);
+    let mut place = None;
     loop {
         let round = Instant::now();
         let look = eyes.look()?;
         // The same picture gives the same answer.
         if last.as_ref() != Some(&look) {
-            answer = goal
-                .search(&look.0, look.1, tools, &mut memory)?
-                .with("ms", round.elapsed().as_millis());
-            if answer.code == 0 {
-                return Ok(answer);
-            }
+            let (found, area) = goal.search(&look.0, look.1, tools, &mut memory)?;
+            answer = found.with("ms", round.elapsed().as_millis());
+            place = area;
             last = Some(look);
         }
+        let is_found = answer.code == 0;
         let is_over = search.wait.is_some_and(|wait| start.elapsed() >= wait);
-        if is_over || is_gone() {
-            return Ok(answer);
+        if (is_found || is_over || is_gone())
+            && let Some((picture, _)) = last
+        {
+            let taken = Taken {
+                picture,
+                area: place.filter(|_| is_found),
+                target: if is_found { None } else { goal.into_target() },
+                at: None,
+                from: None,
+            };
+            return Ok((answer, taken));
         }
         sleep(PACE.saturating_sub(round.elapsed()));
     }
@@ -103,13 +112,21 @@ impl Prepared {
         })
     }
 
+    fn into_target(self) -> Option<Picture> {
+        match self {
+            Self::Image { target, .. } => Some(target),
+            Self::Text(_) => None,
+        }
+    }
+
+    /// Also gives where it is in the picture.
     fn search(
         &self,
         picture: &Picture,
         corner: (i32, i32),
         tools: &Tools,
         memory: &mut Memory,
-    ) -> Result<Answer> {
+    ) -> Result<(Answer, Option<Area>)> {
         match self {
             Self::Image {
                 target,
@@ -121,7 +138,7 @@ impl Prepared {
                 }
                 let limit = if *closest { 100.0 } else { *tolerance };
                 let Some(best) = image::find(picture, target, limit) else {
-                    return Ok(Answer::found(false));
+                    return Ok((Answer::found(false), None));
                 };
                 let area = Area {
                     left: best.left,
@@ -131,10 +148,9 @@ impl Prepared {
                 };
                 let is_found = best.score >= 100.0 - tolerance;
                 // Rounded down, so that it never looks closer than it is.
-                Ok(with_place(Answer::found(is_found), area, corner).with(
-                    "score",
-                    format!("{:.1}", (best.score * 10.0).floor() / 10.0),
-                ))
+                let score = format!("{:.1}", (best.score * 10.0).floor() / 10.0);
+                let answer = with_place(Answer::found(is_found), area, corner);
+                Ok((answer.with("score", score), Some(area)))
             }
             Self::Text(pattern) => {
                 let mut reader = tools
@@ -150,12 +166,13 @@ impl Prepared {
                     Some(pattern) => text::find(&lines, pattern)?,
                     None => text::all(&lines),
                 };
+                let area = found.as_ref().map(|found| found.area);
                 let answer = match found {
                     Some(found) => with_place(Answer::found(true), found.area, corner)
                         .with("match", found.text),
                     None => Answer::found(false),
                 };
-                Ok(answer.with("text", text::join(&lines)))
+                Ok((answer.with("text", text::join(&lines)), area))
             }
         }
     }
@@ -225,6 +242,28 @@ impl Eyes for File {
     }
 }
 
+/// The part of an area that is on the screens, and where its corner is on the desktop.
+pub fn capture(area: Rect) -> Result<(Picture, (i32, i32))> {
+    let screens = screen::screens()?;
+    let area = on_screens(&screens, &area)?;
+    let picture = from_image(screen::capture(&screens, area)?)?;
+    Ok((picture, (area.left, area.top)))
+}
+
+/// Only what is on a screen, which also keeps a huge region from taking all memory.
+fn on_screens(screens: &[Screen], area: &Rect) -> Result<Rect> {
+    screens
+        .iter()
+        .filter_map(|screen| screen.area.shared(area))
+        .reduce(|a, b| Rect {
+            left: a.left.min(b.left),
+            top: a.top.min(b.top),
+            right: a.right.max(b.right),
+            bottom: a.bottom.max(b.bottom),
+        })
+        .ok_or("The region isn't on any screen".to_string())
+}
+
 /// Looks at the screens as they are now.
 pub struct Live<'a> {
     pub screens: Vec<Screen>,
@@ -260,18 +299,7 @@ impl Eyes for Live<'_> {
                 (origin, region.area.moved(origin.left, origin.top))
             }
         };
-        // Only what is on a screen, which also keeps a huge region from taking all memory.
-        let area = self
-            .screens
-            .iter()
-            .filter_map(|screen| screen.area.shared(&area))
-            .reduce(|a, b| Rect {
-                left: a.left.min(b.left),
-                top: a.top.min(b.top),
-                right: a.right.max(b.right),
-                bottom: a.bottom.max(b.bottom),
-            })
-            .ok_or("The region isn't on any screen")?;
+        let area = on_screens(&self.screens, &area)?;
         let picture = from_image(screen::capture(&self.screens, area)?)?;
         Ok((picture, (area.left - origin.left, area.top - origin.top)))
     }
@@ -281,6 +309,15 @@ impl Eyes for Live<'_> {
 mod tests {
     use super::*;
     use crate::command::{Command, parse};
+
+    fn run(
+        search: &Search,
+        tools: &Tools,
+        eyes: &mut impl Eyes,
+        is_gone: impl FnMut() -> bool,
+    ) -> Result<Answer> {
+        super::run(search, tools, eyes, is_gone).map(|(answer, _)| answer)
+    }
 
     /// Shows pictures one after the other, and stays at the last.
     struct Film {
@@ -356,6 +393,22 @@ mod tests {
             asked == 3
         });
         assert_eq!((answer.unwrap().code, screen.looks), (1, 3));
+    }
+
+    #[test]
+    fn gives_the_picture_it_looked_at() {
+        let tools = Tools::default();
+        let search = search("find-image --image FIXTURES/button.png");
+        let (_, found) = super::run(&search, &tools, &mut film(vec![game()]), || false).unwrap();
+        assert_eq!(found.picture, game());
+        // Without what it's measured from.
+        let area = found.area.unwrap();
+        assert_eq!(area.left + area.width / 2, 260);
+        assert!(found.target.is_none());
+
+        let (_, missed) = super::run(&search, &tools, &mut film(vec![plain()]), || false).unwrap();
+        assert_eq!((missed.picture, missed.area), (plain(), None));
+        assert!(missed.target.is_some());
     }
 
     #[test]

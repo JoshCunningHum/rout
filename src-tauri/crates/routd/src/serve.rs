@@ -5,6 +5,7 @@ use crate::{
     search::{self, File, Live, Tools},
     spaces::Spaces,
 };
+use base64::{Engine, engine::general_purpose::STANDARD};
 use interprocess::local_socket::{Stream, prelude::*};
 use screen::Screen;
 use serde::Serialize;
@@ -91,6 +92,7 @@ fn handle(mut stream: Stream, events: &Sender<Event>, tools: &Tools, spaces: &Ar
         }
         Ok(Command::Watch) => return watch(&mut stream, spaces),
         Ok(Command::Log(space)) => return log(&mut stream, spaces, &space),
+        Ok(Command::More(space, line)) => more(spaces, &space, line),
         Ok(Command::Clear(space)) => {
             spaces.logs.clear(&space);
             Ok(Answer::done())
@@ -108,7 +110,7 @@ fn handle(mut stream: Stream, events: &Sender<Event>, tools: &Tools, spaces: &Ar
             Ok(Answer::done())
         }
         Ok(Command::Resume) => spaces.resume().map(|()| Answer::done()),
-        Ok(Command::Search(search)) => find(&search, &mut stream, events, tools),
+        Ok(Command::Search(search)) => find(&search, &mut stream, events, tools, spaces),
         Err(error) => Err(error),
     };
     // It fails when nobody waits for it anymore.
@@ -150,15 +152,41 @@ fn log(stream: &mut Stream, spaces: &Spaces, id: &str) {
     }
 }
 
+/// What is behind a line of a log. `picture` says what to draw on the JPEG in `data`, and is empty when that is gone.
+fn more(spaces: &Spaces, space: &str, line: u64) -> Result<Answer> {
+    let logs = &spaces.logs;
+    let (details, picture) = logs
+        .details(space, line)
+        .ok_or("This line is no longer there")?;
+    let mut answer = Answer::done();
+    if let Some(details) = details {
+        answer = answer.with("details", details);
+    }
+    if let Some(number) = picture {
+        let kept = logs.pictures().get(space, number);
+        let marks = match &kept {
+            Some((marks, _)) => serde_json::to_string(marks).map_err(|error| error.to_string())?,
+            None => String::new(),
+        };
+        answer = answer.with("picture", marks);
+        if let Some((_, file)) = kept {
+            answer = answer.with("data", STANDARD.encode(file));
+        }
+    }
+    Ok(answer)
+}
+
 fn find(
     search: &Search,
     stream: &mut Stream,
     events: &Sender<Event>,
     tools: &Tools,
+    spaces: &Spaces,
 ) -> Result<Answer> {
     let is_gone = || pipe::is_closed(stream);
     if let Some(file) = &search.picture {
-        return search::run(search, tools, &mut File::new(file, search)?, is_gone);
+        return search::run(search, tools, &mut File::new(file, search)?, is_gone)
+            .map(|(answer, _)| answer);
     }
     screen::check_permission()?;
     let (reply, screens) = channel();
@@ -170,5 +198,9 @@ fn find(
         screens: screens.recv().map_err(|_| stopped(()))??,
         search,
     };
-    search::run(search, tools, &mut live, is_gone)
+    let (answer, taken) = search::run(search, tools, &mut live, is_gone)?;
+    if let Some((space, flow)) = &search.keep {
+        spaces.logs.keep(space, *flow, taken);
+    }
+    Ok(answer)
 }

@@ -9,6 +9,7 @@ use crate::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
+    collections::HashMap,
     fs,
     io::{BufRead, BufReader, ErrorKind},
     path::PathBuf,
@@ -213,6 +214,12 @@ pub fn space_values(id: String) -> Result<String> {
         .values
         .remove("values")
         .ok_or("routd didn't say the values".to_string())
+}
+
+/// Everything about one line of a log: `details` and `picture` as JSON, and `data` as a JPEG in base64. Each can be missing.
+#[tauri::command(async)]
+pub fn log_details(id: String, line: u64) -> Result<HashMap<String, String>> {
+    ask(&["more".into(), id.into(), line.to_string().into()]).map(|answer| answer.values)
 }
 
 /// The spaces go on without the app.

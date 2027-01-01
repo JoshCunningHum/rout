@@ -14,6 +14,8 @@ pub enum Command {
     Status,
     Watch,
     Log(String),
+    /// A space and the number of a line in its log.
+    More(String, u64),
     Clear(String),
     Values(String),
     Search(Search),
@@ -28,6 +30,8 @@ pub struct Search {
     pub wait: Option<Duration>,
     /// Look in this picture instead of on the screen.
     pub picture: Option<PathBuf>,
+    /// The space and the flow that keep a picture of this for the log.
+    pub keep: Option<(String, u64)>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -115,6 +119,11 @@ pub fn parse(arguments: &[String]) -> Result<Command> {
         ("status", []) => return Ok(Command::Status),
         ("watch", []) => return Ok(Command::Watch),
         ("log", [space]) => return Ok(Command::Log(space.clone())),
+        ("more", [space, line]) => {
+            let line = line.parse().map_err(|_| format!("{line} isn't a line"))?;
+            return Ok(Command::More(space.clone(), line));
+        }
+        ("more", _) => return Err("more needs a space and the number of a line".to_string()),
         ("clear", [space]) => return Ok(Command::Clear(space.clone())),
         ("values", [space]) => return Ok(Command::Values(space.clone())),
         ("log" | "clear" | "values", _) => return Err(format!("{name} needs a space")),
@@ -159,6 +168,14 @@ pub fn parse(arguments: &[String]) -> Result<Command> {
             },
         },
         picture: options.take("--in").map(PathBuf::from),
+        keep: options
+            .take("--keep")
+            .map(|keep| {
+                let (space, flow) = keep.rsplit_once(':')?;
+                Some((space.to_string(), flow.parse().ok()?))
+            })
+            .map(|keep| keep.ok_or("--keep needs a space and a flow, like a:1"))
+            .transpose()?,
     };
     options.finish()?;
     let is_picture = search
@@ -246,6 +263,7 @@ mod tests {
                 }),
                 wait: Some(Duration::from_secs(2)),
                 picture: None,
+                keep: None,
             }
         );
     }
@@ -274,6 +292,18 @@ mod tests {
     }
 
     #[test]
+    fn keeps_a_picture_for_a_flow() {
+        assert_eq!(
+            search("read-text --keep space-1:12").keep,
+            Some(("space-1".to_string(), 12))
+        );
+        assert_eq!(
+            parsed("more space-1 7"),
+            Ok(Command::More("space-1".to_string(), 7))
+        );
+    }
+
+    #[test]
     fn refuses_what_it_does_not_know() {
         for line in [
             "dance",
@@ -293,6 +323,10 @@ mod tests {
             "run space",
             "stop",
             "values",
+            "more a",
+            "more a b",
+            "read-text --keep a",
+            "read-text --keep a:b",
             "status now",
         ] {
             assert!(parsed(line).is_err(), "{line}");

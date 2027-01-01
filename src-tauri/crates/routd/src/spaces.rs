@@ -1,7 +1,7 @@
 //! Runs the spaces that are turned on: one script for each, as a child process. See docs/design/running.md.
 //!
 //! A script says how it's doing in lines on its standard output: `ready MODIFIERS KEY` with the panic key,
-//! `held 160,65` with what it holds down, `error TEXT` when a flow ends by a mistake, `log` for log.rs, `values JSON` when it was
+//! `held 160,65` with what it holds down, `error TEXT` when a flow ends by a mistake, `log`, `more` and `look` for log.rs, `values JSON` when it was
 //! asked for them, and `panic`.
 
 use crate::{command::Result, log::Logs, process};
@@ -432,6 +432,12 @@ impl Spaces {
         // By far the most lines, and nobody has to wait for them.
         if let Some(rest) = line.strip_prefix("log ") {
             return self.logs.hear(id, rest);
+        }
+        if let Some(rest) = line.strip_prefix("more ") {
+            return self.logs.hear_details(id, rest);
+        }
+        if let Some(rest) = line.strip_prefix("look ") {
+            return self.logs.hear_look(id, rest);
         }
         let mut inner = locked(&self.inner);
         let inner = &mut *inner;

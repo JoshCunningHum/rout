@@ -6,6 +6,7 @@
 mod answer;
 mod command;
 mod log;
+mod pictures;
 mod pipe;
 mod process;
 mod search;
@@ -28,6 +29,8 @@ routd resume       Start again what that stopped
 routd status       Say how every space is doing, as JSON
 routd watch        The same again after each change
 routd log SPACE    What a space did, as JSON, and then what it does
+routd more SPACE LINE
+                   Everything about one line of that, with its picture
 routd clear SPACE  Forget what a space did
 routd values SPACE Say what the variables of a running space have, as JSON
 routd find-image   Find a picture on the screen
@@ -43,6 +46,7 @@ find-image and read-text also take:
                      Where to look. PLACE is window (the active one), desktop, or screen:NAME.
                      The main screen when missing
   --wait MS          How long to keep looking. -1 is forever, and 0 when missing looks once
+  --keep SPACE:FLOW  Keep the picture for the log of a space
   --in FILE          Look in this picture instead of on the screen, with PLACE picture
 ";
 
