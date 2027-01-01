@@ -23,6 +23,51 @@ const variablesPlace = computed(() => {
   return at ? { getBoundingClientRect: () => new DOMRect(at.x, at.y, 0, 0) } : undefined
 })
 
+// The corner of the popup that is dragged goes away from where it opens: the button, or the mouse.
+const normalSize = { width: 560, height: 0.75 }
+const minSize = { width: 360, height: 160 }
+const variablesSize = useVariablesSize()
+const variablesBox = useTemplateRef<HTMLElement>('variablesBox')
+const { height: windowHeight } = useWindowSize()
+const variablesWidth = computed(() => variablesSize.value.width ?? normalSize.width)
+const variablesHeight = computed(() => Math.min(variablesSize.value.height ?? Infinity, variablesSize.value.height ? windowHeight.value - 16 : windowHeight.value * normalSize.height))
+
+// While it's dragged, it's as high as the mouse says. Afterwards only as high as the variables need.
+const draggedHeight = ref<number | null>(null)
+let resizing: { x: number, y: number, box: DOMRect, side: string, isFull: boolean } | null = null
+
+function onResizeStart(event: PointerEvent) {
+  const box = variablesBox.value!.getBoundingClientRect()
+  const side = variablesBox.value!.closest('[data-side]')?.getAttribute('data-side') ?? 'top'
+  ;(event.currentTarget as Element).setPointerCapture(event.pointerId)
+  resizing = { x: event.clientX, y: event.clientY, box, side, isFull: box.height >= variablesHeight.value - 1 }
+}
+
+function onResize(event: PointerEvent) {
+  if (!resizing) return
+  const { x, y, box, side, isFull } = resizing
+  const [right, down] = [event.clientX - x, event.clientY - y]
+  if (!right && !down) return
+  // Above the button it's in the middle, so it grows to both sides.
+  const middle = box.x + box.width / 2
+  const [wider, widest] = side === 'left'
+    ? [-right, box.right - 8]
+    : side === 'right' ? [right, window.innerWidth - box.x - 8] : [2 * right, 2 * Math.min(middle, window.innerWidth - middle) - 16]
+  const [higher, highest] = side === 'top' ? [-down, box.bottom - 8] : [down, window.innerHeight - box.y - 8]
+  const between = (size: number, least: number, most: number) => Math.round(Math.max(least, Math.min(size, most)))
+  draggedHeight.value = between(box.height + higher, minSize.height, highest)
+  variablesSize.value = {
+    width: between(box.width + wider, minSize.width, widest),
+    // With room to spare, dragging says nothing about less.
+    height: isFull ? draggedHeight.value : Math.max(draggedHeight.value, variablesHeight.value)
+  }
+}
+
+function onResizeEnd() {
+  resizing = null
+  draggedHeight.value = null
+}
+
 // The same key closes them. The one that opened them was handled already, and in a field it's just a letter.
 useEventListener(window, 'keydown', (event) => {
   if (!variablesOpen.value || event.defaultPrevented || event.key.toLowerCase() !== 'v' || event.metaKey || event.ctrlKey || event.altKey) return
@@ -243,6 +288,7 @@ const animated = { duration: 150 }
         ...(variablesAt ? { side: 'right', align: 'start', sideOffset: 8 } : { side: 'top', sideOffset: 12 }),
         onCloseAutoFocus: event => event.preventDefault()
       }"
+      :ui="{ content: 'group/variables' }"
       @update:open="open => { if (open) variablesAt = null }"
     >
       <UTooltip
@@ -258,8 +304,24 @@ const animated = { duration: 150 }
         />
       </UTooltip>
       <template #content>
-        <div class="flex max-h-[75vh] w-140 max-w-[calc(100vw-1rem)] flex-col">
+        <div
+          ref="variablesBox"
+          class="relative flex max-w-[calc(100vw-1rem)] flex-col"
+          :style="{ width: `${variablesWidth}px`, maxHeight: `${draggedHeight ?? variablesHeight}px`, height: draggedHeight ? `${draggedHeight}px` : undefined }"
+        >
           <slot />
+          <div
+            class="absolute end-0 bottom-0 z-10 size-4 cursor-nwse-resize touch-none p-1 group-data-[side=left]/variables:end-auto group-data-[side=left]/variables:start-0 group-data-[side=left]/variables:-scale-x-100 group-data-[side=left]/variables:cursor-nesw-resize group-data-[side=top]/variables:top-0 group-data-[side=top]/variables:bottom-auto group-data-[side=top]/variables:-scale-y-100 group-data-[side=top]/variables:cursor-nesw-resize"
+            title="Drag to resize, double-click for the normal size"
+            data-resize
+            @pointerdown.prevent="onResizeStart"
+            @pointermove="onResize"
+            @pointerup="onResizeEnd"
+            @pointercancel="onResizeEnd"
+            @dblclick="variablesSize = {}"
+          >
+            <div class="size-full border-e-2 border-b-2 border-accented" />
+          </div>
         </div>
       </template>
     </UPopover>
