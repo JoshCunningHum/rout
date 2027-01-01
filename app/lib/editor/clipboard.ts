@@ -26,6 +26,7 @@ export function cloneFragment(
   exists: (id: string) => boolean
 ): Fragment {
   const ids = new Map(nodes.map(node => [node.id, crypto.randomUUID() as string]))
+  const parameters = new Map(nodes.flatMap(node => node.kind === 'function' ? node.parameters ?? [] : []).map(({ id }) => [id, crypto.randomUUID() as string]))
 
   return {
     nodes: nodes.map((original) => {
@@ -38,7 +39,11 @@ export function cloneFragment(
         else if (!exists(node.parentId)) delete node.parentId
       }
       // A call follows a function that is copied with it.
-      if (node.kind === 'functionCall') node.functionId = ids.get(node.functionId) ?? node.functionId
+      if (node.kind === 'functionCall') {
+        node.functionId = ids.get(node.functionId) ?? node.functionId
+        if (node.values) node.values = Object.fromEntries(Object.entries(node.values).map(([id, value]) => [parameters.get(id) ?? id, value]))
+      }
+      if (node.kind === 'function') node.parameters?.forEach(parameter => parameter.id = parameters.get(parameter.id)!)
       if (node.kind === 'goTo' && node.target) {
         const copied = ids.get(node.target.nodeId)
         if (copied) node.target.nodeId = copied

@@ -1,4 +1,4 @@
-import { functionAround } from '~/lib/editor/functions'
+import { functionAround, parametersAround, parametersOf } from '~/lib/editor/functions'
 import { getPath, setPath } from '~/lib/editor/paths'
 import type { TriggerNode } from '~/lib/editor/triggers'
 import { converted, newGroup } from '~/lib/nodes/conditions'
@@ -7,7 +7,7 @@ import { fieldRule } from '~/lib/nodes/validation'
 import { formulaText } from '~/lib/nodes/values'
 import type { CanvasNode, Condition, FunctionNode, IfNode, SpaceGraph, SpaceOverrides, SwitchNode, Value, Variable, WindowMatch } from '~/types/space'
 import type { Flow, Port, Reach } from './reach'
-import { toCondition, toValue } from './values'
+import { fill, startingValue, toCondition, toValue } from './values'
 
 // What the analyzer hands to a translator: only steps and links, with every formula as a tree. See
 // docs/design/pipeline.md, Program.
@@ -25,7 +25,10 @@ export interface Shared {
 export type Action
   = | Exclude<CanvasNode, { kind: 'if' | 'switch' | 'goTo' | 'function' | 'functionCall' | 'group' | 'comment' }>
     | { kind: 'if', shared: Shared[], branches: { id: string, condition: Condition }[] }
-    | { kind: 'call', functionId: string, entry: string }
+    | { kind: 'call', functionId: string, entry: string, values?: ParameterValues }
+
+// What a call gives each parameter of the function, by its id.
+export type ParameterValues = Record<string, Value>
 
 export interface Step {
   id: string
@@ -51,6 +54,8 @@ export interface Entry {
   // Has to hold for the trigger to do anything.
   guard?: Guard
   first: Link
+  // For a trigger inside of a function: what its parameters start with.
+  values?: ParameterValues
 }
 
 export interface ProgramFunction {
@@ -62,6 +67,8 @@ export interface ProgramFunction {
 
 export interface Program {
   variables: Variable[]
+  // Those of every function that is used. Each call has its own values for them.
+  parameters: Variable[]
   // Every trigger only works while one of these is active.
   onlyIn?: WindowMatch[]
   overrides?: SpaceOverrides
@@ -115,7 +122,7 @@ function checksOf(node: IfNode | SwitchNode, variables: Variable[]): Extract<Act
 const all = (conditions: Condition[]) => conditions.length === 1 ? conditions[0]! : newGroup('all', conditions)
 
 // Every way through the guards before a trigger. One of them has to hold.
-function guardOf(id: string, flow: Flow, leads: Reach['leads'], variables: Variable[]): Guard | undefined {
+function guardOf(id: string, flow: Flow, leads: Reach['leads'], readable: (id: string) => Variable[]): Guard | undefined {
   const nodeIds = new Set<string>()
   const shared = new Map<string, Shared>()
 
@@ -126,7 +133,7 @@ function guardOf(id: string, flow: Flow, leads: Reach['leads'], variables: Varia
     const ways = wires.map(({ source, sourceHandle }) => {
       const node = flow.nodes.get(source) as IfNode | SwitchNode
       nodeIds.add(source)
-      const checks = checksOf(node, variables)
+      const checks = checksOf(node, readable(source))
       checks.shared.forEach(one => shared.set(one.id, one))
       // A lower row is only looked at when the ones above it don't hold.
       const at = checks.branches.findIndex(branch => branch.id === sourceHandle)
@@ -148,6 +155,7 @@ function guardOf(id: string, flow: Flow, leads: Reach['leads'], variables: Varia
 // Only for a graph without mistakes in what is reached.
 export function programOf(graph: SpaceGraph, flow: Flow, reach: Reach): Program {
   const { variables } = graph
+  const readable = (id: string) => [...variables, ...parametersAround(id, flow.nodes)]
 
   // A call is one step for each input it's entered by.
   const isCall = (node: CanvasNode) => node.kind === 'functionCall' || node.kind === 'function'
@@ -183,21 +191,43 @@ export function programOf(graph: SpaceGraph, flow: Flow, reach: Reach): Program 
     let outputs = flow.out(nodeId).map(edge => edge.sourceHandle)
     if (node.kind === 'function' || node.kind === 'functionCall') {
       const called = flow.nodes.get(node.kind === 'function' ? node.id : node.functionId) as FunctionNode
-      action = { kind: 'call', functionId: called.id, entry: handle }
+      const parameters = parametersOf(called)
+      const given = node.kind === 'functionCall' ? node.values : undefined
+      const values = parameters.map((parameter) => {
+        const text = formulaText(given?.[parameter.id])
+        return [parameter.id, text.trim() ? toValue(text, readable(nodeId), parameter.type) : startingValue(parameter)] as const
+      })
+      action = { kind: 'call', functionId: called.id, entry: handle, ...(parameters.length && { values: Object.fromEntries(values) }) }
       entered.set(called.id, { ...entered.get(called.id), [handle]: linkTo(flow.next(called.id, handle)) })
       // The wires inside of a box start at its inputs.
       outputs = outputs.filter(output => called.points.some(point => point.id === output && point.direction === 'out'))
     } else if (node.kind === 'if' || node.kind === 'switch') {
-      action = checksOf(node, variables)
+      action = checksOf(node, readable(nodeId))
     } else {
-      action = withTrees(node, variables) as Action
+      action = withTrees(node, readable(nodeId)) as Action
     }
     const next = Object.fromEntries(outputs.map(output => [output, linkTo(flow.next(nodeId, output))]))
     return { id, nodeIds: [nodeId], action, next, ...(functionId && { functionId }) }
   })
 
+  // Nothing calls the function for a trigger inside of it, so the parameters have what they start with. That's known already,
+  // and a guard has no flow to ask.
+  function entryOf(trigger: TriggerNode): Entry {
+    const parameters = parametersAround(trigger.id, flow.nodes)
+    const values = new Map(parameters.map(parameter => [parameter.id, startingValue(parameter)]))
+    return {
+      nodeIds: [trigger.id],
+      trigger: fill(withTrees(trigger, readable(trigger.id)), values),
+      guard: fill(guardOf(trigger.id, flow, reach.leads, readable), values),
+      first: linkTo(flow.next(trigger.id, 'out')),
+      ...(parameters.length && { values: Object.fromEntries(values) })
+    }
+  }
+
+  const used = new Set(steps.map(({ functionId }) => functionId))
   return {
     variables,
+    parameters: [...used].flatMap(id => parametersOf(flow.nodes.get(id ?? ''))),
     ...(graph.onlyIn && { onlyIn: graph.onlyIn }),
     ...(graph.overrides && {
       overrides: {
@@ -205,12 +235,7 @@ export function programOf(graph: SpaceGraph, flow: Flow, reach: Reach): Program 
         ...(graph.overrides.clickRegion && { clickRegion: toValue(formulaText(graph.overrides.clickRegion), variables, 'region') })
       }
     }),
-    entries: reach.triggers.map((trigger): Entry => ({
-      nodeIds: [trigger.id],
-      trigger: withTrees(trigger, variables),
-      guard: guardOf(trigger.id, flow, reach.leads, variables),
-      first: linkTo(flow.next(trigger.id, 'out'))
-    })),
+    entries: reach.triggers.map(entryOf),
     steps,
     functions: [...entered].map(([id, entries]) => ({ id, name: nodeTitle(flow.nodes.get(id)!), entries }))
   }

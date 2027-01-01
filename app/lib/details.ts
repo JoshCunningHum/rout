@@ -1,12 +1,12 @@
 import type { SpaceEditor } from '~/composables/use-space-editor'
 import { isBox } from '~/lib/editor/groups'
 import { setPath } from '~/lib/editor/paths'
-import { callable, functionAround, scopeOf } from '~/lib/editor/functions'
+import { allParameters, callable, functionAround, functionOf, parametersAround, parametersOf, scopeOf } from '~/lib/editor/functions'
 import { converted } from '~/lib/nodes/conditions'
 import { isDetection, type Screenshot } from '~/lib/nodes/detection'
 import { nodeInputs, nodeTitle } from '~/lib/nodes/registry'
 import { pathText } from '~/lib/recording/paths'
-import { emptyValue, newVariable } from '~/lib/nodes/variables'
+import { emptyValue, newVariable, type ReadVariable } from '~/lib/nodes/variables'
 import type { CanvasNode, FunctionPoint, ValueType, Variable } from '~/types/space'
 
 // What the form of a node shows, and what it can ask for. Both are plain data, because the form can be
@@ -22,6 +22,10 @@ export interface DetailsState {
   // What it's in, if anything.
   parentKind?: 'group' | 'function'
   variables: Variable[]
+  // What formulas can use: the variables, and the parameters of the function it's in.
+  readable: ReadVariable[]
+  // Of this function, or the one it calls. Without a node, those of every function.
+  parameters: ReadVariable[]
   // The nodes a Go to can continue at. Only filled in for one.
   targets: { nodeId: string, handleId: string, label: string }[]
   // The functions a call can use. Only filled in for one.
@@ -48,7 +52,8 @@ export type GraphEdit
     // Makes a call use another function.
     | { type: 'setFunction', id: string, functionId: string }
     | { type: 'addScreenshot', id: string, screenshot: Screenshot }
-    | { type: 'addVariable' }
+    // In these three, `id` can also be a parameter's. One is added to `functionId`.
+    | { type: 'addVariable', functionId?: string }
     | { type: 'variable', id: string, change: Partial<Omit<Variable, 'id'>>, typing?: boolean }
     | { type: 'removeVariable', id: string }
     // Makes a variable and picks it in a node's field, as one step.
@@ -78,6 +83,8 @@ export function detailsState(editor: SpaceEditor, nodeId: string | null, spaceId
     title: node ? nodeTitle(node, editor.summaryContext) : '',
     parentKind: parent && isBox(parent) ? parent.kind : undefined,
     variables: [...editor.variables.values()],
+    readable: [...editor.variables.values(), ...(node ? parametersAround(node.id, editor.nodes) : [])],
+    parameters: node ? parametersOf(node.kind === 'functionCall' ? functionOf(node.functionId, editor.nodes) : node) : allParameters(editor.nodes),
     targets: node?.kind === 'goTo' ? goToTargets(editor, node.id) : [],
     functions: node?.kind === 'functionCall'
       ? callable(node.parentId, editor.nodes).map(called => ({ id: called.id, label: nodeTitle(called) }))
@@ -134,7 +141,7 @@ export function applyEdit(editor: SpaceEditor, edit: GraphEdit) {
     case 'addScreenshot':
       return editor.addScreenshot(edit.id, edit.screenshot)
     case 'addVariable':
-      return editor.addVariable()
+      return editor.addVariable(edit.functionId)
     case 'variable':
       return editor.updateVariable(edit.id, edit.change, {
         mergeKey: edit.typing ? `variable:${edit.id}:${Object.keys(edit.change).join()}` : undefined
@@ -145,7 +152,7 @@ export function applyEdit(editor: SpaceEditor, edit: GraphEdit) {
       const node = editor.nodes.get(edit.id)
       if (!node) return
       const variable = {
-        ...newVariable(editor.variables.values()),
+        ...newVariable([]),
         name: edit.name,
         type: edit.valueType,
         initial: emptyValue(edit.valueType)

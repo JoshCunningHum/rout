@@ -18,7 +18,7 @@ const details = useDetails()
 
 const { text, onInput, onFocus, onBlur } = useFieldText(() => props.value, text => emit('edit', text))
 
-const problem = computed(() => formulaProblem(text.value, details.state.variables, props.rule))
+const problem = computed(() => formulaProblem(text.value, details.state.readable, props.rule))
 
 // Suggestions
 
@@ -32,7 +32,7 @@ const help = computed(() => suggestions.value?.items[highlighted.value]?.help)
 function updateSuggestions() {
   highlighted.value = 0
   const caret = area.value?.selectionStart
-  suggestions.value = caret === undefined ? null : suggest(text.value, caret, details.state.variables)
+  suggestions.value = caret === undefined ? null : suggest(text.value, caret, details.state.readable)
 }
 
 async function accept({ insert, cursor }: Suggestion) {

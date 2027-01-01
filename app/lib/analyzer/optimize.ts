@@ -1,13 +1,13 @@
 import { newGroup } from '~/lib/nodes/conditions'
 import type { Condition, Value, Variable, WindowMatch } from '~/types/space'
 import type { Action, Entry, Guard, Link, Program, Shared, Step } from './program'
-import { literal, mapInside, valuesIn } from './values'
+import { fill, literal, mapInside, variablesIn } from './values'
 
 // Takes out what a graph repeats, without changing what the script does. Each part gets a program and gives
 // a new one. See docs/design/pipeline.md, Optimizing.
 
 export function optimize(program: Program): Program {
-  const result = [fillFixed, simplify, checkAppOnce, settleGuards, dropBranches, dropUnused, joinWaits, shareGuards]
+  const result = [fillFixed, fillParameters, simplify, checkAppOnce, settleGuards, dropBranches, dropUnused, joinWaits, shareGuards]
     .reduce((result, change) => change(result), program)
   // What went away can have been the only thing that set a variable.
   return result.steps.length < program.steps.length ? optimize(result) : result
@@ -129,16 +129,6 @@ function simple<Source>(source: Source): Source {
   return (change() ?? inner) as Source
 }
 
-const variablesIn = (source: unknown) =>
-  new Set([...valuesIn(source)].flatMap(value => value.kind === 'variable' ? [value.variableId] : []))
-
-// With these values in place of the variables.
-function fill<Source>(source: Source, values: ReadonlyMap<string, Value>): Source {
-  if (typeof source !== 'object' || source === null) return source
-  const value = 'variableId' in source && 'kind' in source && source.kind === 'variable' && values.get(String(source.variableId))
-  return (value || mapInside(source, inner => fill(inner, values))) as Source
-}
-
 // A shared value that is plain goes where it's used, and one that nothing uses goes away.
 function settleShared<Source extends { shared: Shared[] }>(source: Source): Source {
   if (!source.shared.length) return source
@@ -170,6 +160,20 @@ function fillFixed(program: Program): Program {
   }))
   if (!values.size) return program
   return { ...program, ...fill({ ...(overrides && { overrides }), entries, steps }, values) }
+}
+
+// A parameter that gets the same plain value from every call, and from every trigger inside of the function. Calls still say
+// what they give, for the log.
+function fillParameters(program: Program): Program {
+  const given = [...program.entries.map(({ values }) => values), ...program.steps.map(({ action }) => action.kind === 'call' ? action.values : undefined)]
+  const values = new Map(program.parameters.flatMap(({ id }): [string, Value][] => {
+    const [first, ...others] = given.flatMap(values => values?.[id] ?? []).map(plain)
+    const isSame = first && typeof first.value !== 'object' && others.every(other => other?.type === first.type && other.value === first.value)
+    return isSame ? [[id, first]] : []
+  }))
+  const steps = fill(program.steps, values)
+  // What it's filled in to can be what a call in that function gives on.
+  return steps === program.steps ? program : fillParameters({ ...program, steps })
 }
 
 function simplify(program: Program): Program {

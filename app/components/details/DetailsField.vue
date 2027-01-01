@@ -31,13 +31,13 @@ function setFormula(text: string) {
 const formula = computed(() => formulaText(value.value as Value | undefined))
 
 // For the formula fields, which show their own mistakes.
-const rule = computed(() => fieldRule(props.node, props.field, details.state.variables))
+const rule = computed(() => fieldRule(props.node, props.field, details.state.readable))
 // A variable that is set can hold one of these too.
 const picks = computed(() => rule.value?.type === 'position' || rule.value?.type === 'region' ? rule.value.type : undefined)
 const problem = computed(() => {
   if (props.field.input === 'function' && !calledId.value) return 'This function was deleted, or can\'t be called from here'
   if (props.field.input === 'node' && targetId.value && !target.value) return 'It\'s on the other side of a function\'s border'
-  return rule.value || props.field.input === 'condition' ? undefined : fieldProblem(props.node, props.field, details.state.variables)
+  return rule.value || props.field.input === 'condition' ? undefined : fieldProblem(props.node, props.field, details.state.readable)
 })
 
 // A pattern isn't a formula, so it's saved as plain text.
@@ -101,11 +101,15 @@ function createVariable(text: string) {
   if (!name) return
   variablesOpen.value = false
   // Typed without the $, the list doesn't see that it's there already.
-  const existing = details.state.variables.find(variable => variable.name === name)
+  const existing = details.state.readable.find(variable => variable.name === name)
   if (existing) return set(existing.id)
+  if (details.state.readable.some(parameter => parameter.name === name)) {
+    toast.add({ id: 'parameter', title: `$${name} is a parameter`, description: 'Parameters can only be read.' })
+    return
+  }
 
   const given = 'value' in props.node ? formulaText(props.node.value) : ''
-  const type = props.field.creates ?? checkFormula(given, details.state.variables).type
+  const type = props.field.creates ?? checkFormula(given, details.state.readable).type
   details.edit({
     type: 'createVariable',
     id: props.node.id,
@@ -141,6 +145,11 @@ function setTarget(id: unknown) {
 
   <DetailsDetectionSetup
     v-else-if="field.input === 'detectionSetup' && isDetection(node)"
+    :node="node"
+  />
+
+  <DetailsParameters
+    v-else-if="field.input === 'parameters' && node.kind === 'function'"
     :node="node"
   />
 
@@ -269,6 +278,7 @@ function setTarget(id: unknown) {
       :min="field.min"
       :max="field.max"
       :step="field.step"
+      :placeholder="field.placeholder"
       @edit="setFormula"
     />
     <UFieldGroup
@@ -278,7 +288,7 @@ function setTarget(id: unknown) {
       <DetailsFormula
         :rule="rule!"
         :value="formula"
-        :placeholder="picks === 'position' ? '[100, 200]' : '[0, 0, 400, 300]'"
+        :placeholder="field.placeholder ?? (picks === 'position' ? '[100, 200]' : '[0, 0, 400, 300]')"
         @edit="setFormula"
       />
       <InputsCoordinateButtons
@@ -291,6 +301,7 @@ function setTarget(id: unknown) {
       v-else-if="field.input === 'color'"
       :value="formula"
       formula
+      :placeholder="field.placeholder"
       @edit="setFormula"
       @done="seal"
     />
@@ -342,7 +353,7 @@ function setTarget(id: unknown) {
       v-else-if="field.input === 'formula'"
       :rule="rule!"
       :value="formula"
-      :placeholder="node.kind === 'openUrl' ? `'https://example.com'` : undefined"
+      :placeholder="field.placeholder ?? (node.kind === 'openUrl' ? `'https://example.com'` : undefined)"
       @edit="setFormula"
     />
     <InputsKeys

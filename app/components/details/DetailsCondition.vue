@@ -18,7 +18,7 @@ const MATCHES = [{ value: 'all', label: 'All' }, { value: 'any', label: 'Any' },
 
 const text = computed(() => conditionText(props.value))
 const splittable = computed(() => isLine(props.value) && canSplit(text.value)
-  && !formulaProblem(text.value, details.state.variables, { type: 'boolean' }))
+  && !formulaProblem(text.value, details.state.readable, { type: 'boolean' }))
 
 const inner = computed(() => props.value.kind === 'group' ? unwrapped(props.value) : undefined)
 

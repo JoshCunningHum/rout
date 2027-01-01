@@ -5,14 +5,15 @@ import type { FormulaType } from '~/lib/formula/functions'
 import { tryParse, type Span } from '~/lib/formula/parse'
 import { tryRegex } from '~/lib/regex'
 import type { CanvasNode, Condition, SwitchNode, TextMatch, Value, ValueType, Variable, WindowMatch } from '~/types/space'
-import { definitionOf, type NodeField } from './registry'
+import { definitionOf, parameterFields, type NodeField } from './registry'
 import { conditionText, formulaText } from './values'
+import type { ReadVariable } from './variables'
 
 // Finds values that don't fit their field, before the script runs. Mistakes are still saved as typed.
 // Something empty isn't a mistake here, so a new node doesn't start out with errors. The exception is Find
 // image, which has no field that shows what is missing.
 
-type Variables = readonly Variable[]
+type Variables = readonly ReadVariable[]
 
 export interface FormulaRule {
   type: FormulaType
@@ -62,6 +63,7 @@ function variableSchema(variables: Variables, type: ValueType | undefined) {
     const report = (message: string) => context.addIssue({ code: 'custom', message })
     const variable = variables.find(other => other.id === id)
     if (!variable) return report('This variable was deleted')
+    if (variable.isParameter) return report(`$${variable.name} is a parameter, which can only be read`)
     if (!nameSchema.safeParse(variable.name).success) return report(`Rename $${variable.name}, so formulas can use it`)
     if (type && variable.type !== type) report(`This needs a variable that holds ${TYPE_NAMES[type]}, but $${variable.name} holds ${TYPE_NAMES[variable.type]}`)
   })
@@ -161,9 +163,9 @@ function rowProblems(node: CanvasNode, variables: Variables): string[] {
   return rows.flatMap(({ label, name, problem }, index) => problem ? [`${label || `${name} ${index + 1}`}: ${problem}`] : [])
 }
 
-// Everything wrong in a node, one line each.
-export function nodeProblems(node: CanvasNode, variables: Variables): string[] {
-  const fields = definitionOf(node.kind).fields.filter(field => field.when?.(node) ?? true)
+// Everything wrong in a node, one line each. `parameters` are those of the function it calls.
+export function nodeProblems(node: CanvasNode, variables: Variables, parameters: readonly Variable[] = []): string[] {
+  const fields = [...definitionOf(node.kind).fields.filter(field => field.when?.(node) ?? true), ...parameterFields(parameters)]
   return [
     ...(node.kind === 'detectImage' && !(node.screenshotId && node.target) ? ['Draw what to find on a screenshot'] : []),
     ...fields.flatMap((field) => {
@@ -187,9 +189,9 @@ const INITIAL_SCHEMAS: Record<ValueType, z.ZodType> = {
 }
 
 export function variableProblems(variable: Variable, variables: Variables): { name?: string, initial?: string } {
-  const taken = variables.some(other => other.id !== variable.id && other.name === variable.name)
+  const taken = variables.find(other => other.id !== variable.id && other.name === variable.name)
   return {
-    name: nameSchema.safeParse(variable.name).error?.issues[0]?.message ?? (taken ? 'Another variable has this name' : undefined),
+    name: nameSchema.safeParse(variable.name).error?.issues[0]?.message ?? (taken && `Another ${taken.isParameter ? 'parameter' : 'variable'} has this name`),
     initial: INITIAL_SCHEMAS[variable.type].safeParse(variable.initial).error?.issues[0]?.message
   }
 }

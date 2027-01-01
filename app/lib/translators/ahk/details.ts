@@ -19,8 +19,11 @@ const isFormula = (value: unknown): value is Value =>
   typeof value === 'object' && value !== null && 'kind' in value && ['variable', 'call', 'operation'].includes(String(value.kind))
 
 // The formulas of a node, with the names they have in its form.
-function fieldsOf(action: Action): Field[] {
-  if (action.kind === 'if' || action.kind === 'call') return []
+function fieldsOf(action: Action, nodeId: string, nameOf: (id: string) => string | undefined): Field[] {
+  if (action.kind === 'if') return []
+  if (action.kind === 'call') {
+    return Object.entries(action.values ?? {}).map(([id, value]) => ({ key: `${nodeId} ${id}`, label: `$${nameOf(id)}`, value }))
+  }
   return definitionOf(action.kind).fields.flatMap(({ path, label }) => {
     const value = getPath(action, path)
     return Array.isArray(value)
@@ -30,8 +33,8 @@ function fieldsOf(action: Action): Field[] {
 }
 
 // As they were typed, by node and by field or branch. Optimizing turns what never changes into plain values.
-export function typedIn({ steps, variables }: Program): Map<string, string> {
-  const names = new Map(variables.map(({ id, name }) => [id, name]))
+export function typedIn({ steps, variables, parameters }: Program): Map<string, string> {
+  const names = new Map([...variables, ...parameters].map(({ id, name }) => [id, name]))
   const nameOf = (id: string) => names.get(id)
   const typed = new Map<string, string>()
   for (const { action, nodeIds } of steps) {
@@ -40,7 +43,7 @@ export function typedIn({ steps, variables }: Program): Map<string, string> {
       continue
     }
     if (action.kind === 'loop' && action.repeat.kind === 'while') typed.set(`${action.id} while`, writtenCondition(action.repeat.condition, nameOf))
-    for (const { key, value } of fieldsOf(action)) {
+    for (const { key, value } of fieldsOf(action, nodeIds[0]!, nameOf)) {
       if (isFormula(value)) typed.set(key, writtenValue(value, nameOf))
     }
   }
@@ -49,7 +52,7 @@ export function typedIn({ steps, variables }: Program): Map<string, string> {
 
 export function createDetails({ action, nodeIds }: Step, write: Writer, variable: ActionContext['variable'], typed: ReadonlyMap<string, string> = new Map()) {
   const nameOf = (id: string) => variable(id)?.variable.name
-  const fields = fieldsOf(action)
+  const fields = fieldsOf(action, nodeIds[0]!, nameOf)
   // For each call of `flow.Show`, what is known about it already: the start of a JSON object.
   const told: string[] = []
 

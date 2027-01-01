@@ -1,4 +1,4 @@
-import { functionOf } from '~/lib/editor/functions'
+import { allParameters, functionOf } from '~/lib/editor/functions'
 import { nodeTitle, type SummaryContext } from '~/lib/nodes/registry'
 import type { CanvasNode, SpaceGraph, Variable } from '~/types/space'
 import { problemsOf, type Problem } from './problems'
@@ -20,7 +20,7 @@ export interface Analysis {
 
 // For the titles and descriptions of nodes.
 export function contextOf(variables: readonly Variable[], nodes: ReadonlyMap<string, CanvasNode>): SummaryContext {
-  const names = new Map(variables.map(({ id, name }) => [id, name]))
+  const names = new Map([...variables, ...allParameters(nodes)].map(({ id, name }) => [id, name]))
   const context: SummaryContext = {
     variableName: id => names.get(id),
     nodeTitle: id => nodes.has(id) ? nodeTitle(nodes.get(id)!, context) : undefined,

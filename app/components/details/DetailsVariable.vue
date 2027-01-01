@@ -12,7 +12,7 @@ const details = useDetails()
 // The name while it's typed. It only changes afterwards, along with every formula that uses it, and a name
 // with a mistake in it goes back.
 const typedName = ref<string | null>(null)
-const problemsWith = (name: string) => variableProblems({ ...props.variable, name }, details.state.variables)
+const problemsWith = (name: string) => variableProblems({ ...props.variable, name }, [...details.state.variables, ...details.state.parameters])
 const problems = computed(() => problemsWith(typedName.value ?? props.variable.name))
 
 function setName(name: string) {
@@ -61,8 +61,8 @@ const lines = computed(() => Array.isArray(props.variable.initial) ? props.varia
 </script>
 
 <template>
-  <div class="space-y-1 rounded-md p-1 ring ring-default">
-    <div class="flex items-center gap-1.5">
+  <div class="@container space-y-1 rounded-md p-1 ring ring-default">
+    <div class="flex flex-wrap items-center gap-1.5">
       <div class="min-w-0 flex-1">
         <DetailsText
           :value="variable.name"
@@ -85,7 +85,10 @@ const lines = computed(() => Array.isArray(props.variable.initial) ? props.varia
         @update:model-value="setType"
       />
       <!-- What takes more room is below. -->
-      <div class="w-52 shrink-0">
+      <div
+        class="order-last w-full @md:order-none @md:block @md:w-52 @md:shrink-0"
+        :class="variable.type === 'list' && 'hidden'"
+      >
         <USwitch
           v-if="variable.type === 'boolean'"
           :model-value="!!variable.initial"

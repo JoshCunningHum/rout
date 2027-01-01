@@ -1,4 +1,4 @@
-import { functionAround, linkProblems } from '~/lib/editor/functions'
+import { functionAround, linkProblems, parametersAround, parametersOf } from '~/lib/editor/functions'
 import { getPath } from '~/lib/editor/paths'
 import { isTrigger, type TriggerNode } from '~/lib/editor/triggers'
 import { tokenAt, tryParse } from '~/lib/formula/parse'
@@ -183,7 +183,8 @@ export function problemsOf(graph: SpaceGraph, flow: Flow, reach: Reach, reachabl
     const counts = reach.nodes.has(node.id)
     const add = (code: ProblemCode, messages: string[]) =>
       errors.push(...messages.map((message): Problem => ({ severity: 'error', code, message, nodeId: node.id, counts })))
-    add('mistake', nodeProblems(node, variables))
+    const called = node.kind === 'functionCall' ? parametersOf(flow.nodes.get(node.functionId)) : []
+    add('mistake', nodeProblems(node, [...variables, ...parametersAround(node.id, flow.nodes)], called))
     if (node.kind === 'triggerKey' || node.kind === 'pressKeys') add('mistake', unknownKeys(node.keys).map(key => `Keys: AutoHotkey has no key ${key}`))
     add('empty', emptyProblems(node))
     add('link', linkProblems(node, flow.nodes))
@@ -198,6 +199,16 @@ export function problemsOf(graph: SpaceGraph, flow: Flow, reach: Reach, reachabl
   for (const variable of variables) {
     for (const message of Object.values(variableProblems(variable, variables))) {
       if (message) errors.push({ severity: 'error', code: 'variable', message, variableId: variable.id, counts: true })
+    }
+  }
+
+  const inside = new Set([...reach.nodes].map(id => functionAround(id, flow.nodes)))
+  for (const node of graph.nodes) {
+    const parameters = parametersOf(node)
+    for (const parameter of parameters) {
+      for (const message of Object.values(variableProblems(parameter, [...variables, ...parameters]))) {
+        if (message) errors.push({ severity: 'error', code: 'variable', message: `Parameter ${parameter.name}: ${message}`, nodeId: node.id, counts: reach.nodes.has(node.id) || inside.has(node.id) })
+      }
     }
   }
 

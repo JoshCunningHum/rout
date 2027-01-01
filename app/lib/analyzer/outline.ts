@@ -1,5 +1,6 @@
 import { COMPARISONS, LEVELS } from '~/lib/formula/parse'
 import { definitionOf, nodeOutputs, nodeTitle, type SummaryContext } from '~/lib/nodes/registry'
+import { literalText } from '~/lib/nodes/variables'
 import { conditionLabel, draft, emptyCondition } from '~/lib/nodes/values'
 import type { CanvasNode, Condition, NodeKind, Value } from '~/types/space'
 import type { Link, Program, Shared, Step } from './program'
@@ -68,9 +69,7 @@ export function writtenValue(value: Value, nameOf: NameOf, shared: readonly Shar
 
   function writeOpen(inner: Value): string {
     switch (inner.kind) {
-      case 'literal':
-        if (inner.type !== 'text') return String(inner.value)
-        return String(inner.value).includes('\'') ? `"${inner.value}"` : `'${inner.value}'`
+      case 'literal': return literalText(inner.value, inner.type)
       case 'variable': return `$${nameOf(inner.variableId) ?? '?'}`
       case 'call': {
         const args = inner.args.map(arg => write(arg)).join(', ')
@@ -213,11 +212,13 @@ export function outlineOf(program: Program, nodes: ReadonlyMap<string, CanvasNod
     if (action.kind === 'if' || action.kind === 'call') {
       const kind = node?.kind ?? (action.kind === 'if' ? 'if' : 'functionCall')
       const inputs = action.kind === 'call' ? program.functions.find(({ id }) => id === action.functionId)?.entries : undefined
+      const entry = action.kind === 'call' && Object.keys(inputs ?? {}).length > 1 ? `by ${pointName(action.functionId, action.entry)}` : ''
+      const values = action.kind === 'call' ? Object.entries(action.values ?? {}).map(([id, value]) => `$${nameOf(id)}: ${writtenValue(value, nameOf)}`) : []
       return {
         icon: definitionOf(kind).icon,
         title: node ? nodeTitle(node, context) : definitionOf(kind).label,
-        text: action.kind === 'call' && Object.keys(inputs ?? {}).length > 1 ? `by ${pointName(action.functionId, action.entry)}` : '',
-        isFormula: false
+        text: [entry, ...values].filter(Boolean).join(', '),
+        isFormula: values.length > 0
       }
     }
     const about = describe(action)

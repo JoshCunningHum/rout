@@ -9,6 +9,8 @@ import type { Condition, Value, Variable } from '~/types/space'
 type Variables = readonly Variable[]
 
 export const literal = (type: Extract<Value, { kind: 'literal' }>['type'], value: string | number | boolean): Value => ({ kind: 'literal', type, value })
+// What a variable or a parameter starts with.
+export const startingValue = ({ type, initial }: Variable): Value => ({ kind: 'literal', type, value: initial })
 export const operation = (operator: string, ...operands: Value[]): Value => ({ kind: 'operation', operator, operands })
 
 // `...value` in a list, position or region.
@@ -64,6 +66,16 @@ export function mapInside<Source extends object>(source: Source, change: (inner:
   const entries = Object.entries(source).map(([key, value]) => [key, change(value)] as const)
   if (entries.every(([key, value]) => value === (source as Record<string, unknown>)[key])) return source
   return (Array.isArray(source) ? entries.map(([, value]) => value) : Object.fromEntries(entries)) as Source
+}
+
+export const variablesIn = (source: unknown) =>
+  new Set([...valuesIn(source)].flatMap(value => value.kind === 'variable' ? [value.variableId] : []))
+
+// With these values in place of the variables. The same object when there are none.
+export function fill<Source>(source: Source, values: ReadonlyMap<string, Value>): Source {
+  if (typeof source !== 'object' || source === null) return source
+  const value = 'variableId' in source && 'kind' in source && source.kind === 'variable' && values.get(String(source.variableId))
+  return (value || mapInside(source, inner => fill(inner, values))) as Source
 }
 
 // Renaming

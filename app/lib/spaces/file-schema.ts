@@ -152,9 +152,11 @@ const NODE_FIELDS: { [Kind in NodeKind]: Omit<Fields<NodeOf<Kind>>, 'kind'> } = 
     ...base,
     color,
     size: size.optional(),
-    points: z.array(z.object({ id, label: text, direction: z.enum(['in', 'out']), offset: number }))
+    points: z.array(z.object({ id, label: text, direction: z.enum(['in', 'out']), offset: number })),
+    // Fields of a call find them by this id.
+    parameters: z.array(variable.refine(parameter => uuid.safeParse(parameter.id).success, 'A parameter has a broken id')).optional()
   },
-  functionCall: { ...base, functionId: reference }
+  functionCall: { ...base, functionId: reference, values: z.record(uuid, value).optional() }
 }
 
 const nodeSchemas = new Map(Object.entries(NODE_FIELDS).map(([kind, fields]) => [kind, z.object({ kind: z.literal(kind), ...fields })]))
@@ -208,7 +210,9 @@ const graph = z.object({
     unexpectedWindow: z.object({ mode: z.enum(['allow', 'deny']), titles: z.array(textMatch) }).optional(),
     clickRegion: value.optional()
   }).optional()
-} satisfies Fields<SpaceGraph>).transform(withoutLoose)
+} satisfies Fields<SpaceGraph>)
+  .refine(graph => hasOwnIds([...graph.variables, ...graph.nodes.flatMap(node => node.kind === 'function' ? node.parameters ?? [] : [])]), 'Two variables have the same id')
+  .transform(withoutLoose)
 
 // Next to the graph
 

@@ -2,14 +2,14 @@
 import { formulaProblem, type FormulaRule } from '~/lib/nodes/validation'
 
 // A number, or a formula that gives one. The button switches between them.
-const props = defineProps<{ value: string, min?: number, max?: number, step?: number }>()
+const props = defineProps<{ value: string, min?: number, max?: number, step?: number, placeholder?: string }>()
 const emit = defineEmits<{ edit: [text: string] }>()
 const details = useDetails()
 
 const number = computed(() => props.value.trim() && Number.isFinite(Number(props.value)) ? Number(props.value) : undefined)
 const rule = computed((): FormulaRule => ({ type: 'number', min: props.min, max: props.max }))
 // A number field can't show one that is outside its limits either.
-const needsFormula = () => !!formulaProblem(props.value, details.state.variables, rule.value)
+const needsFormula = () => !!formulaProblem(props.value, details.state.readable, rule.value)
   || (!!props.value.trim() && number.value === undefined)
 const typing = ref(needsFormula())
 
@@ -31,7 +31,7 @@ function toggle() {
       v-if="typing"
       :value="value"
       :rule="rule"
-      placeholder="$delay * 2"
+      :placeholder="placeholder ?? '$delay * 2'"
       @edit="emit('edit', $event)"
     />
     <InputsNumber
@@ -40,6 +40,7 @@ function toggle() {
       :min="min"
       :max="max"
       :step="step"
+      :placeholder="placeholder"
       @edit="emit('edit', $event === undefined ? '' : String($event))"
       @done="details.edit({ type: 'seal' })"
     />

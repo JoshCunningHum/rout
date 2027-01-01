@@ -12,7 +12,7 @@ const details = useDetails()
 <template>
   <DetailsFormula
     :value="formulaText(value)"
-    :rule="caseRule(node, details.state.variables)"
+    :rule="caseRule(node, details.state.readable)"
     placeholder="'scout'"
     aria-label="Case"
     @edit="emit('edit', draft($event))"

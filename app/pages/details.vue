@@ -10,6 +10,8 @@ const link = String(useRoute().query.link ?? '')
 const connected = ref(false)
 // Null while another space is open.
 const state = shallowRef<DetailsState | null>(null)
+// What formulas can use in the function around the node.
+const parameters = computed(() => state.value?.readable.filter(({ isParameter }) => isParameter) ?? [])
 useHead({ title: () => state.value?.title || 'Details' })
 
 const channel = openChannel('details', link, (message) => {
@@ -27,6 +29,15 @@ defineShortcuts({
 
 <template>
   <div class="h-dvh overflow-y-auto bg-muted">
+    <section
+      v-if="parameters.length"
+      class="space-y-2 border-b border-default p-3"
+    >
+      <h3 class="text-[13px]/4.5 font-medium text-default">
+        Parameters
+      </h3>
+      <DetailsParameterList :parameters="parameters" />
+    </section>
     <DetailsPanel
       v-if="state?.node"
       :state="state"

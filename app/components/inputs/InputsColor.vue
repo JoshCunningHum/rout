@@ -4,6 +4,7 @@ const props = defineProps<{
   value: string
   // Whether a formula that gives a color works too.
   formula?: boolean
+  placeholder?: string
 }>()
 const emit = defineEmits<{ edit: [color: string], done: [] }>()
 
@@ -53,7 +54,7 @@ function onPick(next: string | undefined) {
       v-if="formula"
       :value="value"
       :rule="{ type: 'color' }"
-      placeholder="#ff8800"
+      :placeholder="placeholder ?? '#ff8800'"
       @edit="emit('edit', $event)"
     />
     <DetailsText

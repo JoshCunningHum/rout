@@ -1,8 +1,9 @@
 import type { NodeCategory } from '~/constants/nodes'
 import type { FormulaType } from '~/lib/formula/functions'
-import type { CanvasNode, FunctionNode, FunctionPoint, KeyModifier, MouseButton, NodeKind, NodeOf, Value, ValueType } from '~/types/space'
+import type { CanvasNode, FunctionNode, FunctionPoint, KeyModifier, MouseButton, NodeKind, NodeOf, Value, ValueType, Variable } from '~/types/space'
 import { newSchedule, scheduleText, WEEKDAYS } from './schedule'
 import { conditionLabel, conditionSummary, draft, emptyCondition, screenText, valueText, windowText } from './values'
+import { literalText } from './variables'
 
 // The single place that describes each kind of node. Adding a kind means adding its type to
 // types/space.ts and one entry here: the canvas, the add menu and the details panel read the rest.
@@ -48,6 +49,8 @@ export interface NodeField {
     | 'swatch'
     // The points of a function, and which one a call uses.
     | 'points' | 'function'
+    // The values that each call gives a function.
+    | 'parameters'
     // What a recording kept.
     | 'mousePath' | 'timings'
     // Opens the dialog of a detection node.
@@ -77,6 +80,8 @@ export interface NodeField {
   literal?: (text: string) => string | undefined
   // A short note under the field.
   help?: string
+  // For formulas: what shows while it's empty.
+  placeholder?: string
   // The value can be left out.
   optional?: boolean
   // Shown only when this holds.
@@ -737,7 +742,7 @@ export const NODES: { [Kind in NodeKind]: NodeDefinition<NodeOf<Kind>> } = {
     inputs: node => node.points.map(({ id, label }) => ({ id, label })),
     outputs: node => node.points.map(({ id, label }) => ({ id, label })),
     summary: () => '',
-    fields: [{ path: 'points', label: 'Points', input: 'points' }, colorField]
+    fields: [{ path: 'points', label: 'Points', input: 'points' }, { path: 'parameters', label: 'Parameters', input: 'parameters' }, colorField]
   },
 
   functionCall: {
@@ -776,6 +781,18 @@ export function definitionOf(kind: NodeKind): NodeDefinition {
 export function nodeTitle(node: CanvasNode, context = NO_CONTEXT): string {
   const called = node.kind === 'functionCall' ? context.functionOf(node.functionId) : undefined
   return node.label || (called && nodeTitle(called)) || definitionOf(node.kind).label
+}
+
+// Of a call, for each parameter of its function.
+export function parameterFields(parameters: readonly Variable[]): NodeField[] {
+  return parameters.map(({ id, name, type, initial }) => ({
+    path: `values.${id}`,
+    label: name,
+    input: type === 'number' ? 'numberFormula' : type === 'position' || type === 'region' || type === 'color' ? type : 'formula',
+    wants: type,
+    optional: true,
+    placeholder: literalText(initial, type)
+  }))
 }
 
 // Without `context`, a call has no points.

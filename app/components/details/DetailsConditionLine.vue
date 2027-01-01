@@ -9,7 +9,7 @@ const props = defineProps<{ value: Condition }>()
 const emit = defineEmits<{ edit: [value: Condition], open: [] }>()
 const details = useDetails()
 
-const problem = computed(() => isLine(props.value) ? undefined : conditionProblem(props.value, details.state.variables))
+const problem = computed(() => isLine(props.value) ? undefined : conditionProblem(props.value, details.state.readable))
 </script>
 
 <template>

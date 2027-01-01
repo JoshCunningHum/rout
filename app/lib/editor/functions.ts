@@ -1,5 +1,6 @@
 import { FUNCTION_POINT } from '~/constants/nodes'
 import { nodeInputs, nodeOutputs, type NodeOutput, type SummaryContext } from '~/lib/nodes/registry'
+import type { ReadVariable } from '~/lib/nodes/variables'
 import type { CanvasNode, FunctionNode, FunctionPoint, GraphEdge } from '~/types/space'
 import { groupsAround, withContents } from './groups'
 
@@ -24,6 +25,17 @@ export function functionAround(id: string, nodes: Nodes): string | undefined {
 export function functionFor(group: string | undefined, nodes: Nodes): string | undefined {
   return group && (functionOf(group, nodes) ? group : functionAround(group, nodes))
 }
+
+// Parameters
+
+export const parametersOf = (node: CanvasNode | undefined): ReadVariable[] =>
+  (node?.kind === 'function' && node.parameters?.map(parameter => ({ ...parameter, isParameter: true }))) || []
+
+// What formulas in this node can read besides the variables of the space.
+export const parametersAround = (id: string, nodes: Nodes): ReadVariable[] =>
+  parametersOf(nodes.get(functionAround(id, nodes) ?? ''))
+
+export const allParameters = (nodes: Nodes): ReadVariable[] => [...nodes.values()].flatMap(parametersOf)
 
 // An input is entered from outside and goes on inside, and an output is the reverse.
 const isInner = ({ direction }: FunctionPoint, end: End) => (direction === 'in') === (end === 'source')

@@ -1,4 +1,5 @@
-import type { Action, Entry, Guard, Link, Program } from '~/lib/analyzer/program'
+import type { Action, Entry, Guard, Link, ParameterValues, Program } from '~/lib/analyzer/program'
+import { variablesIn } from '~/lib/analyzer/values'
 import { splitKeys } from '~/lib/keys'
 import { fromOrigin } from '~/lib/nodes/coordinates'
 import type { Variable } from '~/types/space'
@@ -7,7 +8,7 @@ import { ACTIONS, placeOf, type ActionContext } from './actions'
 import { createDetails, LONGEST_WRITTEN } from './details'
 import { hotkeyOf, mouseHotkeyOf, scheduleCode } from './keys'
 import { comment, quoted, uniqueNames } from './text'
-import { createWriter, literalCode, matchCode, windowsCode } from './values'
+import { createWriter, literalCode, matchCode, windowsCode, type Writer } from './values'
 
 // AHK can't read a line that is too long, and a path of ten seconds has 40 000 characters.
 const PATH_PART = 4000
@@ -24,7 +25,24 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
   const variables = uniqueNames(program.variables.map(({ name }) => name), 'v_')
   const variablesById = new Map(program.variables.map((variable, index): [string, { variable: Variable, name: string }] =>
     [variable.id, { variable, name: `this.${variables[index]}` }]))
-  const write = createWriter(program.variables, new Map([...variablesById].map(([id, { name }]) => [id, name])))
+  // Each call has its own, so they are with the flow.
+  const parameterNames = uniqueNames(program.parameters.map(({ name }) => name), 'p_')
+  const parameters = new Map(program.parameters.map((variable, index) => [variable.id, { variable, key: parameterNames[index]! }]))
+  for (const [id, { variable, key }] of parameters) variablesById.set(id, { variable, name: `flow.parameters.${key}` })
+  const write = createWriter([...program.variables, ...program.parameters], new Map([...variablesById].map(([id, { name }]) => [id, name])))
+
+  const read = variablesIn(program.steps)
+  // Nothing when no step needs any. A live script has all of them, for the log, and a formula can always have a mistake in it.
+  function parametersCode(values: ParameterValues | undefined, write: Writer, isLive = false): string | undefined {
+    const parts = Object.entries(values ?? {}).flatMap(([id, value]) => {
+      const parameter = parameters.get(id)
+      if (!parameter || (!isLive && !read.has(id) && value.kind === 'literal')) return []
+      const { variable: { type }, key } = parameter
+      const code = write.value(value, type)
+      return [`${key}: ${type === 'position' || type === 'region' ? `RoutValue.Settled(${code})` : code}`]
+    })
+    return parts.length ? `{ ${parts.join(', ')} }` : undefined
+  }
 
   const steps = new Map(program.steps.map(({ id }, index) => [id, `s${index + 1}`]))
   const exits = new Map<string, string>()
@@ -98,17 +116,18 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
         return `this.c${scripts.indexOf(code) + 1}`
       }
     }
-    const lines = linesOf(action, context, next)
+    const lines = linesOf(action, context, next, isLive)
     if (details) told.set(id, details.told)
     return ['', about(nodeIds), `static ${name}(flow) {`, ...indented(lines), '}']
   })
   const [methods, liveMethods] = [methodsOf(false), methodsOf(true)]
 
-  function linesOf(action: Action, context: ActionContext, next: Record<string, Link>): string[] {
+  function linesOf(action: Action, context: ActionContext, next: Record<string, Link>, isLive: boolean): string[] {
     if (action.kind === 'call') {
       const entry = program.functions.find(({ id }) => id === action.functionId)!.entries[action.entry]
       const ways = Object.entries(next).filter(([, link]) => link).flatMap(([exit, link]) => [quoted(exitOf(exit)), linkCode(link)])
-      return [`return flow.Enter(${linkCode(entry)}, Map(${ways.join(', ')}))`]
+      const values = parametersCode(action.values, context.write, isLive)
+      return [`return flow.Enter(${linkCode(entry)}, Map(${ways.join(', ')})${values ? `, ${values}` : ''})`]
     }
     const lines = ACTIONS[action.kind] as ((action: Action, context: ActionContext) => string[]) | undefined
     if (!lines) throw new Error(`${action.kind} can't be translated yet`)
@@ -129,8 +148,10 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
     const rest = trigger.kind === 'triggerKey' ? splitKeys(trigger.keys).slice(1).map(press => quoted(hotkeyOf(press))) : []
     return `key: ${quoted(keyOf(trigger)!)}${rest.length ? `, rest: [${rest.join(', ')}]` : ''}`
   }
-  const triggers = program.entries.map(entry =>
-    `{ ${startOf(entry)}, when: ${quoted(whenOf(entry))}, first: ${linkCode(entry.first)} }`)
+  const triggers = program.entries.map((entry) => {
+    const values = parametersCode(entry.values, write)
+    return `{ ${startOf(entry)}, when: ${quoted(whenOf(entry))}, first: ${linkCode(entry.first)}${values ? `, parameters: ${values}` : ''} }`
+  })
   const waits = [...new Set(program.steps.flatMap(({ action }) => keyOf(action) ?? []))]
   const titles = program.steps.map(({ id, nodeIds }) => `${quoted(steps.get(id)!)}, ${quoted(titleOf(nodeIds[0]!))}`)
 
@@ -174,7 +195,7 @@ export function translateSpace(program: Program, { space, settings, titleOf, out
     return [`saves: ${quoted(variable.name)}`, ...(isShown ? [`value: ${quoted(name.replace('this.', ''))}`] : [])]
   }
   const messageOf = (action: Action) =>
-    action.kind === 'log' ? [`level: ${quoted(action.level)}`, `message: (this) => ${write.value(action.message, 'text')}`] : []
+    action.kind === 'log' ? [`level: ${quoted(action.level)}`, `message: (this, flow) => ${write.value(action.message, 'text')}`] : []
   const aboutLine = (name: string, nodeId: string, more: string[] = []) =>
     `${classNameOf(space.id)}.about[${quoted(name)}] := { ${[`node: ${quoted(nodeId)}`, ...more].join(', ')} }`
   const summaryPart = (nodeId: string) => {

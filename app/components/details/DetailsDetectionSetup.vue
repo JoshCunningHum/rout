@@ -25,7 +25,7 @@ const region = computed(() => {
   if (!screenshot.value) return null
   if (known.value) return regionOn(screenshot.value.shot, known.value)
   try {
-    return regionOn(screenshot.value.shot, regionOf(props.node, details.state.variables, current.value ?? {}))
+    return regionOn(screenshot.value.shot, regionOf(props.node, details.state.readable, current.value ?? {}))
   } catch {
     // Testing says what is wrong with it.
     return null

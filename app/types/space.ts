@@ -411,10 +411,14 @@ export interface FunctionNode extends NodeBase<'function'> {
   color?: GroupColor
   size?: { width: number, height: number }
   points: FunctionPoint[]
+  // What each call gives it. Only formulas directly in the function can read them.
+  parameters?: Variable[]
 }
 
 export interface FunctionCallNode extends NodeBase<'functionCall'> {
   functionId: string
+  // By the id of the parameter. One that is missing has its starting value.
+  values?: Record<string, Value>
 }
 
 // Graph

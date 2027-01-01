@@ -2,7 +2,7 @@ import { computed, shallowReactive } from 'vue'
 import { BREAK_GAP, FUNCTION_SIZE, GRAPH_VERSION, NODE_SIZE } from '~/constants/nodes'
 import { renameInFormulas } from '~/lib/analyzer/values'
 import { cloneFragment, pickFragment, type Fragment } from '~/lib/editor/clipboard'
-import { canBeFunction, canJoin, canWire, functionOf, newPoint, outerPorts, routeWires } from '~/lib/editor/functions'
+import { allParameters, canBeFunction, canJoin, canWire, functionAround, functionOf, newPoint, outerPorts, routeWires } from '~/lib/editor/functions'
 import { boundsOf, groupBoxes, groupsAround, inGroup, isBox, isWithin, moveOutside, nodeBox, outermost, sharedGroup, withContents } from '~/lib/editor/groups'
 import { HISTORY_LIMIT, invert, mergeChanges, type Change, type HistoryEntry } from '~/lib/editor/history'
 import { canDrop, drawnPositions, dropChanges, hiddenPoints, nodeHeight, stackLinks, stackOf, type Box, type Seam } from '~/lib/editor/stacks'
@@ -12,7 +12,7 @@ import { variableProblems } from '~/lib/nodes/validation'
 import { isDetection, type Screenshot } from '~/lib/nodes/detection'
 import type { MousePath } from '~/lib/recording/paths'
 import { newVariable } from '~/lib/nodes/variables'
-import type { CanvasNode, FunctionPoint, GraphEdge, NodeKind, NodeOf, SpaceGraph, SpaceOverrides, Variable, WindowMatch } from '~/types/space'
+import type { CanvasNode, FunctionNode, FunctionPoint, GraphEdge, NodeKind, NodeOf, SpaceGraph, SpaceOverrides, Variable, WindowMatch } from '~/types/space'
 
 // Owns the open graph. Every change goes through commit(), which records it for undo and saves it.
 // It knows nothing about Vue Flow, so it can be tested without a browser.
@@ -78,7 +78,7 @@ export function useSpaceEditor(graph: SpaceGraph, {
   })
 
   const summaryContext: SummaryContext = {
-    variableName: id => state.variables.get(id)?.name,
+    variableName: id => state.variables.get(id)?.name ?? ownerOf(id)?.parameters?.find(parameter => parameter.id === id)?.name,
     nodeTitle(id) {
       const node = state.nodes.get(id)
       return node && nodeTitle(node, summaryContext)
@@ -769,7 +769,7 @@ export function useSpaceEditor(graph: SpaceGraph, {
     ])
   }
 
-  // Makes a call use another function. Wires stay on points that have the same name in both.
+  // Makes a call use another function. Wires and values stay where both have the same name.
   function setFunction(id: string, functionId: string) {
     const node = state.nodes.get(id)
     if (node?.kind !== 'functionCall' || node.functionId === functionId) return
@@ -778,8 +778,13 @@ export function useSpaceEditor(graph: SpaceGraph, {
       const point = from?.points.find(point => point.id === pointId)
       return to?.points.find(({ label, direction }) => label === point?.label && direction === point.direction)?.id
     }
+    const values = Object.entries(node.values ?? {}).flatMap(([parameterId, value]) => {
+      const name = from?.parameters?.find(({ id }) => id === parameterId)?.name
+      const same = to?.parameters?.find(parameter => parameter.name === name)
+      return same ? [[same.id, value] as const] : []
+    })
     commit('Pick function', [
-      nodeChange(node, { ...node, functionId }),
+      nodeChange(node, { ...node, functionId, values: values.length ? Object.fromEntries(values) : undefined }),
       ...[...state.edges.values()].filter(edge => edge.source === id || edge.target === id).map((edge): Change => {
         const sourceHandle = edge.source === id ? matching(edge.sourceHandle) : edge.sourceHandle
         const targetHandle = edge.target === id ? matching(edge.targetHandle) : edge.targetHandle
@@ -810,39 +815,62 @@ export function useSpaceEditor(graph: SpaceGraph, {
     )
   }
 
-  // Variables. Nodes that use a removed one keep its id, so undo brings everything back.
+  // Variables, and the parameters of functions. Nodes that use a removed one keep its name, so undo brings everything back.
 
-  function addVariable(): string {
-    const variable = newVariable(state.variables.values())
-    commit('Add variable', [{ target: 'variable', id: variable.id, after: variable }])
+  // The function that has this parameter.
+  function ownerOf(id: string): FunctionNode | undefined {
+    return [...state.nodes.values()].find((node): node is FunctionNode => node.kind === 'function' && !!node.parameters?.some(parameter => parameter.id === id))
+  }
+
+  function addVariable(functionId?: string): string {
+    const owner = functionOf(functionId ?? '', state.nodes)
+    const variable = newVariable([...state.variables.values(), ...(owner?.parameters ?? allParameters(state.nodes))], owner ? 'parameter' : 'variable')
+    commit(owner ? 'Add parameter' : 'Add variable', [
+      owner ? nodeChange(owner, { ...owner, parameters: [...owner.parameters ?? [], variable] }) : { target: 'variable', id: variable.id, after: variable }
+    ])
     return variable.id
   }
 
-  // A new name also changes every formula that uses the variable.
+  // A new name also changes every formula that uses it.
   function updateVariable(id: string, change: Partial<Omit<Variable, 'id'>>, options?: CommitOptions) {
-    const before = state.variables.get(id)
+    const owner = ownerOf(id)
+    const before = state.variables.get(id) ?? owner?.parameters?.find(parameter => parameter.id === id)
     if (!before) return
     const after = { ...before, ...change }
-    commit('Edit variable', [{ target: 'variable', id, before, after }, ...renamedFormulas(before, after)], options)
+    commit(owner ? 'Edit parameter' : 'Edit variable', [
+      owner
+        ? nodeChange(owner, { ...owner, parameters: owner.parameters!.map(parameter => parameter === before ? after : parameter) })
+        : { target: 'variable', id, before, after },
+      ...renamedFormulas(before, after, owner)
+    ], options)
   }
 
-  function renamedFormulas(before: Variable, after: Variable): Change[] {
-    const variables = [...state.variables.values()]
+  // A parameter is only known directly in its function.
+  function renamedFormulas(before: Variable, after: Variable, owner?: FunctionNode): Change[] {
+    const others = [...state.variables.values(), ...(owner ? owner.parameters! : allParameters(state.nodes))]
     // With two of the same name, nobody knows which one a formula means.
-    const isShared = variables.some(other => other.id !== before.id && other.name === before.name)
-    if (before.name === after.name || isShared || variableProblems(after, variables).name) return []
+    const isShared = others.some(other => other.id !== before.id && other.name === before.name)
+    if (before.name === after.name || isShared || variableProblems(after, others).name) return []
 
     const nodes = [...state.nodes.values()].flatMap((node): Change[] => {
+      if (owner && functionAround(node.id, state.nodes) !== owner.id) return []
       const renamed = renameInFormulas(node, before.name, after.name)
       return renamed === node ? [] : [{ target: 'node', id: node.id, before: node, after: renamed }]
     })
-    const overrides = renameInFormulas(state.overrides, before.name, after.name)
+    const overrides = owner ? state.overrides : renameInFormulas(state.overrides, before.name, after.name)
     return overrides === state.overrides ? nodes : [...nodes, { target: 'overrides', id: 'overrides', before: state.overrides, after: overrides }]
   }
 
   function removeVariable(id: string) {
     const before = state.variables.get(id)
-    if (before) commit('Delete variable', [{ target: 'variable', id, before }])
+    if (before) return commit('Delete variable', [{ target: 'variable', id, before }])
+    const owner = ownerOf(id)
+    if (!owner) return
+    commit('Delete parameter', [...state.nodes.values()].flatMap((node) => {
+      if (node === owner) return nodeChange(owner, { ...owner, parameters: owner.parameters!.filter(parameter => parameter.id !== id) })
+      if (node.kind !== 'functionCall' || !node.values?.[id]) return []
+      return nodeChange(node, { ...node, values: Object.fromEntries(Object.entries(node.values).filter(([key]) => key !== id)) })
+    }))
   }
 
   // The space's own settings

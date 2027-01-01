@@ -114,7 +114,7 @@ class RoutLive {
     space := flow.start.space
     if about.HasOwnProp("message") {
       message := about.message
-      RoutLive.Log("message", about.level, flow, about, ms, message(space), RoutLive.More(flow, about))
+      RoutLive.Log("message", about.level, flow, about, ms, message(space, flow), RoutLive.More(flow, about))
       return
     }
     note := flow.note

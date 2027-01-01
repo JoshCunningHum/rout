@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { definitionOf } from '~/lib/nodes/registry'
+import { definitionOf, parameterFields } from '~/lib/nodes/registry'
 import type { CanvasNode } from '~/types/space'
 
 const props = defineProps<{ node: CanvasNode }>()
@@ -8,7 +8,10 @@ const details = useDetails()
 const definition = computed(() => definitionOf(props.node.kind))
 // Stays open while an If turns into a Switch, which has other fields.
 const conditionsOpen = ref(false)
-const fields = computed(() => definition.value.fields.filter(field => field.when?.(props.node) ?? true))
+const fields = computed(() => [
+  ...definition.value.fields.filter(field => field.when?.(props.node) ?? true),
+  ...(props.node.kind === 'functionCall' ? parameterFields(details.state.parameters) : [])
+])
 </script>
 
 <template>

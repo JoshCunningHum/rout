@@ -12,7 +12,7 @@ const details = useDetails()
 
 const { rows, set, add, remove, move } = useBranchRows(() => props.node)
 
-const valueRule = computed(() => fieldRule(props.node, { path: 'value', label: 'Value', input: 'formula' }, details.state.variables)!)
+const valueRule = computed(() => fieldRule(props.node, { path: 'value', label: 'Value', input: 'formula' }, details.state.readable)!)
 
 function setField(path: string, value: unknown) {
   details.edit({ type: 'field', id: props.node.id, path, value, typing: true })
