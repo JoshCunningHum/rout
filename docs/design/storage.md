@@ -23,6 +23,7 @@ erDiagram
     integer position
     integer enabled
     integer trigger_count
+    json only_in
     json graph
     json versions
     integer changed
@@ -60,7 +61,11 @@ erDiagram
 ```
 
 `trigger_count` is how many [triggers](./node-structure.md#triggers) start a flow in the space. It's counted on every save, so
-the sidebar can show it without reading graphs.
+the sidebar can show it without reading graphs. `only_in` has the apps the space
+[only works in](./settings.md), in the same way. The sidebar shows both as numbers, and hovering one lists the triggers or the apps.
+
+The icons of those apps are PNG files in the `icons` folder of the app data, named after the program. An icon can only be found while
+its app is open, which it is when picked with **Pick an open app**. After that, the file is used. Icons aren't in exported files.
 
 `versions` and `changed` are for [space files](#space-files).
 
