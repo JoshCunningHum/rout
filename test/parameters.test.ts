@@ -73,6 +73,25 @@ describe('editing', () => {
     expect([message(inside), fnNode().parameters![0]!.name]).toEqual(['$target', 'target'])
   })
 
+  it('renames what a dictionary starts with too', () => {
+    const lines = (text: string) => ({ type: 'dictionary' as const, initial: { kind: 'draft' as const, text } })
+    applyEdit(editor, { type: 'addVariable' })
+    applyEdit(editor, { type: 'addVariable' })
+    const [n, stats] = [...editor.variables.values()]
+    applyEdit(editor, { type: 'variable', id: n!.id, change: { name: 'n' } })
+    applyEdit(editor, { type: 'variable', id: stats!.id, change: lines('\'a\': $n') })
+    const target = addParameter({ name: 'target' })
+    addParameter({ name: 'options', ...lines('$target: $n') })
+    applyEdit(editor, { type: 'variable', id: n!.id, change: { name: 'm' } })
+    applyEdit(editor, { type: 'variable', id: target, change: { name: 'place' } })
+    expect(editor.variables.get(stats!.id)!.initial).toEqual(lines('\'a\': $m').initial)
+    expect(fnNode().parameters!.at(-1)!.initial).toEqual(lines('$place: $m').initial)
+    editor.undo()
+    editor.undo()
+    expect(editor.variables.get(stats!.id)!.initial).toEqual(lines('\'a\': $n').initial)
+    expect(fnNode().parameters!.at(-1)!.initial).toEqual(lines('$target: $n').initial)
+  })
+
   it('takes its value off every call when it goes, and undo brings both back', () => {
     const [id, other] = [addParameter({ name: 'a' }), addParameter({ name: 'b' })]
     give(id, '\'x\'')

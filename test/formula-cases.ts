@@ -11,7 +11,9 @@ export const CASE_VARIABLES: Variable[] = [
   { id: 'v5', name: 'area', type: 'region', initial: { left: 0, top: 0, right: 400, bottom: 300, origin: { kind: 'desktop' } } },
   { id: 'v6', name: 'items', type: 'list', initial: [1, 'two', true, [3, false]] },
   { id: 'v7', name: 'on', type: 'boolean', initial: true },
-  { id: 'v8', name: 'tint', type: 'color', initial: '#FF8800' }
+  { id: 'v8', name: 'tint', type: 'color', initial: '#FF8800' },
+  { id: 'v9', name: 'stats', type: 'dictionary', initial: { kind: 'draft', text: '\'hp\': $health + 20\n\n\'slot-\' + 1: {\'name\': "sword", \'on\': true}\n1: \'number\'\n\'1\': \'text\'\n1.5: $spot\n\'HP\': {1, 2}' } },
+  { id: 'v10', name: 'scores', type: 'dictionary', values: ['number'], initial: { kind: 'draft', text: '\'a\': 1\n\'b\': 2' } }
 ]
 
 export const FORMULA_CASES: [formula: string, gives: string][] = [
@@ -127,6 +129,35 @@ export const FORMULA_CASES: [formula: string, gives: string][] = [
   ['join({1, 2, 3}, \' - \')', '1 - 2 - 3'],
   ['split(\'a,b,,c\', \',\')', '[a, b, , c]'],
   ['length(split(\'\', \',\'))', '1'],
+  // Dictionaries
+  ['$stats', '{hp: 50, slot-1: {name: sword, on: true}, 1: number, 1: text, 1.5: (100, 200), HP: [1, 2]}'],
+  ['$stats.hp * 2', '100'],
+  ['$stats[\'hp\'] + $stats.HP[1]', '52'],
+  ['$stats[\'slot-\' + 1].name + $stats[1] + $stats[\'1\']', 'swordnumbertext'],
+  ['$stats[2 / 2] + $stats[3 / 2]', 'number(100, 200)'],
+  ['$stats[\'slot-1\'].on && true', 'true'],
+  ['$scores.a + $scores.b', '3'],
+  ['{\'a\': 1, \'b-\' + $health: {true}, 0: $on}', '{a: 1, b-30: [true], 0: true}'],
+  ['{\'a\': 1, \'b\': 2, \'a\': 3}', '{a: 3, b: 2}'],
+  ['{0: 1, 1: 2}[1] + {1, 2}[1]', '4'],
+  ['{{\'a\': {\'b\': 5}}}[0].a.b', '5'],
+  ['{...$scores, \'b\': 5, ...{\'c\': 6}}', '{a: 1, b: 5, c: 6}'],
+  ['{...$scores} == $scores', 'true'],
+  ['{\'b\': 2, \'a\': 1} == $scores', 'true'],
+  ['{\'b\': 2, \'A\': 1} == $scores', 'false'],
+  ['{1: \'x\'} == {\'1\': \'x\'}', 'false'],
+  ['$scores == {}', 'false'],
+  ['set_key($scores, \'c\', 3)', '{a: 1, b: 2, c: 3}'],
+  ['set_key($scores, \'a\', 9, 5, $on)', '{a: 9, b: 2, 5: true}'],
+  ['remove_key(set_key($scores, \'a\', 9), \'b\')', '{a: 9}'],
+  ['remove_key($scores, \'nope\') == $scores', 'true'],
+  ['length(set_key({}, \'a\', 9)) + length($stats)', '7'],
+  ['has_key($stats, 1) && has_key($stats, \'1\') && !has_key($stats, \'Hp\')', 'true'],
+  ['get_key($scores, \'a\', 0) + get_key($scores, \'nope\', 10)', '11'],
+  ['keys($stats)', '[hp, slot-1, 1, 1, 1.5, HP]'],
+  ['keys($stats)[2] + 1', '2'],
+  ['values($scores)', '[1, 2]'],
+  ['includes({$scores}, {\'a\': 1, \'b\': 2})', 'true'],
   // Live
   ['now() > 1700000000000', 'true'],
   ['hour() >= 0 && hour() < 24 && minute() < 60 && weekday() < 7', 'true'],
@@ -136,4 +167,4 @@ export const FORMULA_CASES: [formula: string, gives: string][] = [
 ]
 
 // These end the flow with an error.
-export const FORMULA_ERRORS = ['$health / 0', '$health % 0', '$items[9]', '$items[1] * 2', 'to_number(\'abc\')', '{...$items[1]}', 'distance([0, 0], position(0, 0, \'No such screen\'))']
+export const FORMULA_ERRORS = ['$health / 0', '$health % 0', '$items[9]', '$items[1] * 2', 'to_number(\'abc\')', '{...$items[1]}', 'distance([0, 0], position(0, 0, \'No such screen\'))', '$stats.nope * 2', '$scores[\'A\']', '$scores[1]', '$stats[1] * 2', '$items[1].a', '$items[$items[1]]', '$stats[$items[2]]', '{1: 2, ...$items[0]}']

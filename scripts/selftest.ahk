@@ -473,9 +473,9 @@ class SelfTest {
     start := { space: ScriptSpace, trigger: ScriptSpace.triggers[1], isRunning: false }
     SelfTest.problems := []
     RoutFlow(start).Run()
-    SelfTest.Expect("What a script node changed", Trim(ScriptSpace.v_trace), "12 two`nlines true (3, 4) 2 #ff8800")
+    SelfTest.Expect("What a script node changed", Trim(ScriptSpace.v_trace), "12 two`nlines true (3, 4) 2 #ff8800 {sum: 3, b: 5}")
     SelfTest.Expect("Mistakes in it", SelfTest.problems.Length ? SelfTest.problems[1] : "", "")
-    for name, value in Map("n", "x", "on", 5, "items", Map(), "spot", 1, "tint", "red")
+    for name, value in Map("n", "x", "on", 5, "items", Map(), "stats", Map("a", "x"), "spot", 1, "tint", "red")
       SelfTest.Fails("The wrong type for vars." name, ((name, value) => ScriptSpace.vars.%name% := value).Bind(name, value))
   }
 

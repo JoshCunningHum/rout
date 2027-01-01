@@ -6,6 +6,7 @@ import { SCRIPT_SETTINGS } from '../app/constants/script-settings'
 import type { Program } from '../app/lib/analyzer/program'
 import { optimize } from '../app/lib/analyzer/optimize'
 import { operation, literal, toValue } from '../app/lib/analyzer/values'
+import { workedOut } from '../app/lib/formula/evaluate'
 import { newSchedule } from '../app/lib/nodes/schedule'
 import { draft } from '../app/lib/nodes/values'
 import { ahk } from '../app/lib/translators/ahk'
@@ -47,7 +48,7 @@ const write = createWriter(CASE_VARIABLES, new Map(CASE_VARIABLES.map(({ id }, i
 const code = (formula: string) => write.value(toValue(formula, CASE_VARIABLES), 'any')
 
 const formulas = `class SelfTestValues {
-${CASE_VARIABLES.map(({ initial }, index) => `  static ${names[index]} := ${literalCode(initial)}`).join('\n')}
+${workedOut(CASE_VARIABLES).map(({ initial }, index) => `  static ${names[index]} := ${literalCode(initial)}`).join('\n')}
 }
 
 SelfTestFormulas() {
@@ -94,13 +95,19 @@ if !vars.on
   vars.on := true
 vars.spot := RoutPosition(3, 4)
 vars.items := [1, 2]
-vars.tint := "#ff8800"` }],
-  log('all', '$n + \' \' + $text + \' \' + $on + \' \' + $spot + \' \' + length($items) + \' \' + $tint')
+vars.tint := "#ff8800"
+sum := 0
+for key, value in vars.stats
+  sum += value
+vars.stats := Map("sum", sum, "a", vars.stats["a"])
+vars.stats := vars.stats.With("b", 5).Without("a")` }],
+  log('all', '$n + \' \' + $text + \' \' + $on + \' \' + $spot + \' \' + length($items) + \' \' + $tint + \' \' + $stats')
 ], ['start > script', 'script > all'], {
   variables: [
     { ...N, initial: 10 }, { id: 'text', name: 'text', type: 'text', initial: '' }, { id: 'on', name: 'on', type: 'boolean', initial: false },
     { id: 'spot', name: 'spot', type: 'position', initial: position }, { id: 'items', name: 'items', type: 'list', initial: [] },
-    { id: 'tint', name: 'tint', type: 'color', initial: '#000000' }
+    { id: 'tint', name: 'tint', type: 'color', initial: '#000000' },
+    { id: 'stats', name: 'stats', type: 'dictionary', values: ['number'], initial: { kind: 'draft', text: '\'a\': 1\n\'b\': 2' } }
   ]
 }), 'Scripts').replace(`class ${classNameOf('Scripts')} {`, 'class ScriptSpace {')
 
@@ -158,7 +165,8 @@ const mistake = translate(programOf(
     log('hello', '\'Hello\n\' + $n'), ['fail', 'setVariable', { variableId: 'n', value: draft('1 / $n') }]],
   ['start > call', 'f.in > inside', 'inside > f.done', 'call.done > move', 'move > read', 'read.found > hello', 'read.notFound > hello', 'hello > fail'], { variables: [
     N, { id: 'text', name: 'text', type: 'text', initial: 'a "b" \\\n\tc' }, { id: 'on', name: 'on', type: 'boolean', initial: true },
-    { id: 'spot', name: 'spot', type: 'position', initial: position }, { id: 'items', name: 'items', type: 'list', initial: [1, 'two', false] }
+    { id: 'spot', name: 'spot', type: 'position', initial: position }, { id: 'items', name: 'items', type: 'list', initial: [1, 'two', false] },
+    { id: 'stats', name: 'stats', type: 'dictionary', initial: { kind: 'draft', text: '\'a\': 1\n1: true' } }
   ] }
 ), 'Live')
 const live = ahk.bundle([mistake], SCRIPT_SETTINGS, { isLive: true })

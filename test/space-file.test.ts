@@ -102,7 +102,10 @@ describe('reading a file', () => {
     const kinds = Object.keys(NODES) as NodeKind[]
     const { space } = await fileOf({
       graph: graphOf(kinds.map(kind => node(kind, kind, { label: 'Name' })), {
-        variables: [{ id: 'v', name: 'items', type: 'list', initial: [1, 'two', [true]] }],
+        variables: [
+          { id: 'v', name: 'items', type: 'list', initial: [1, 'two', [true]] },
+          { id: 'w', name: 'stats', type: 'dictionary', values: ['number'], initial: { kind: 'draft', text: '\'hp\': 50\n\'oops' } }
+        ],
         edges: [{ id: 'e', source: 'wait', sourceHandle: 'out', target: 'click', targetHandle: 'in', stacked: true }],
         onlyIn: [{ exe: { compare: 'equals', text: 'game.exe', matchCase: false } }],
         overrides: { clickRegion: draft('[0, 0, 1, 1]') }

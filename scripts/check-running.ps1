@@ -129,7 +129,8 @@ Write-Host "    routd values took $($watch.ElapsedMilliseconds) ms $answer"
 # routd writes a backslash as two.
 $values = ($answer -replace '^values=', '').Replace('\\', '\') | ConvertFrom-Json
 $isRight = $values.n -eq 0 -and $values.text -ceq "a `"b`" \`n`tc" -and $values.on -eq $true -and "$($values.spot.numbers)" -eq '1 2' -and
-  $values.spot.type -eq 'position' -and $values.items.Count -eq 3 -and $values.items[1] -eq 'two' -and $values.items[2] -eq $false
+  $values.spot.type -eq 'position' -and $values.items.Count -eq 3 -and $values.items[1] -eq 'two' -and $values.items[2] -eq $false -and
+  $values.stats.entries.Count -eq 2 -and $values.stats.entries[0][0] -eq 'a' -and $values.stats.entries[1][0] -eq 1 -and $values.stats.entries[1][1] -eq $true
 if (-not $isRight) { throw 'The values of the variables are wrong' }
 Write-Host 'OK  It says the values of its variables'
 
