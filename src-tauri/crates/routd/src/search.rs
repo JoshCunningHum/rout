@@ -23,6 +23,8 @@ static READER: &[u8] = include_bytes!("../models/en_PP-OCRv5_rec_mobile.onnx");
 
 /// The shortest time from one look to the next. A screen rarely changes more often.
 const PACE: Duration = Duration::from_millis(16);
+/// The longest rest after a look.
+const LONGEST_REST: Duration = Duration::from_millis(250);
 
 /// What searches share.
 #[derive(Default)]
@@ -35,6 +37,13 @@ pub struct Tools {
 pub trait Eyes {
     /// The picture of the search's region, and how far its corner is from the origin of that region.
     fn look(&mut self) -> Result<(Picture, (i32, i32))>;
+}
+
+/// How long to rest after a look that took this long: just as long, so that waiting leaves half of the time to others. In a
+/// game every picture is new, and reading text takes a while. `left` is how long the search still goes on.
+fn rest_after(took: Duration, left: Option<Duration>) -> Duration {
+    let rest = took.min(LONGEST_REST).max(PACE.saturating_sub(took));
+    left.map_or(rest, |left| rest.min(left))
 }
 
 /// `is_gone` says whether nobody waits for the answer anymore.
@@ -74,7 +83,8 @@ pub fn run(
             };
             return Ok((answer, taken));
         }
-        sleep(PACE.saturating_sub(round.elapsed()));
+        let left = search.wait.map(|wait| wait.saturating_sub(start.elapsed()));
+        sleep(rest_after(round.elapsed(), left));
     }
 }
 
@@ -393,6 +403,35 @@ mod tests {
             asked == 3
         });
         assert_eq!((answer.unwrap().code, screen.looks), (1, 3));
+    }
+
+    #[test]
+    fn rests_as_long_as_it_looked() {
+        let ms = Duration::from_millis;
+        assert_eq!(rest_after(ms(1), None), ms(15));
+        assert_eq!(rest_after(ms(10), None), ms(10));
+        assert_eq!(rest_after(ms(80), None), ms(80));
+        assert_eq!(rest_after(ms(900), None), ms(250));
+        assert_eq!(rest_after(ms(80), Some(ms(5))), ms(5));
+    }
+
+    #[test]
+    fn a_slow_look_still_ends_on_time() {
+        struct Slow(Film);
+        impl Eyes for Slow {
+            fn look(&mut self) -> Result<(Picture, (i32, i32))> {
+                sleep(Duration::from_millis(40));
+                self.0.look()
+            }
+        }
+        let search = search("find-image --image FIXTURES/button.png --wait 400");
+        let mut eyes = Slow(film(vec![plain()]));
+        let start = Instant::now();
+        let answer = run(&search, &Tools::default(), &mut eyes, || false).unwrap();
+        assert_eq!(answer.code, 1);
+        assert!(start.elapsed() >= Duration::from_millis(400));
+        // Without a rest, it would be ten.
+        assert!((2..=7).contains(&eyes.0.looks), "{} looks", eyes.0.looks);
     }
 
     #[test]
