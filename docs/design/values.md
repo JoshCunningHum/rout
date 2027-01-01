@@ -41,7 +41,7 @@ initial value when the script [restarts](./running.md#editing-a-live-space).
 | `contains` `startsWith` `endsWith` | Text, such as `$title contains 'Ranked'` |
 | `<` `<=` `>` `>=` | Numbers |
 | `&&` `\|\|` `!` | Booleans |
-| `$list[0]` | One item of a list, counted from 0 |
+| `$list[0]` | One item of a list, counted from 0. Also one number of a position (x, y) or region (left, top, right, bottom) |
 
 Joining turns the other side into text, whatever its type: `'At ' + $pos` gives `At (100, 200)`.
 
@@ -94,7 +94,7 @@ $area + [-5, -5, 5, 5]
 | Matching | `equals_exact(a, b)` `regex_test(text, pattern)` `regex_match(text, pattern, group)` |
 | Convert | `to_text(value)` `to_number(text, fallback)` |
 | Position | `position(x, y, from)` `get_x(pos)` `get_y(pos)` `distance(a, b)` |
-| Region | `region(left, top, right, bottom, from)` `center(region)` `width(region)` `height(region)` `area_around_point(pos, radius, radius_y)` `random_point(region)` `contains_point(region, pos)` |
+| Region | `region(left, top, right, bottom, from)` `center(region)` `width(region)` `height(region)` `area_around_point(pos, radius, radius_y)` `set_sides(region, index, value, ...)` `random_point(region)` `contains_point(region, pos)` |
 | Color | `red(color)` `green(color)` `blue(color)` |
 | List | `length(list)` `push(list, item)` `set_at(list, index, item)` `remove_at(list, index)` `includes(list, item)` `join(list, separator)` `split(text, separator)` |
 | Live | `mouse_position()` `pixel_color(pos)` `key_down(key)` `active_window_title()` `active_window_exe()` `now()` `hour()` `minute()` `weekday()` |
@@ -107,6 +107,8 @@ $area + [-5, -5, 5, 5]
 These work the same in every script, whatever the language behind it does:
 
 - `now()` is in milliseconds.
+- `set_sides($region, 1, 50, 3, 250)` gives a new region with the top at 50 and the bottom at 250. `$region` itself doesn't change. What the region is measured from stays the same, which
+  `[$region[0], 50, $region[2], 250]` loses: that is measured from the focused window.
 - `area_around_point(pos, 200, 50)` goes 200 to the left and right, and 50 up and down. Without the last one, it's the same on every side.
 - `weekday()` goes from 0 for Sunday to 6 for Saturday.
 - `random(min, max)` has decimals. `round(random(1, 6))` gives whole numbers, with 1 and 6 half as often as the others.
